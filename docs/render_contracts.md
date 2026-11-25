@@ -14,7 +14,7 @@
 |---|---|---|
 | API Version | OpenGL 4.6 Core Profile | Fixed requirement, no fallback. |
 | Window Manager | SDL3 (static build) | Low overhead, zero dynlib deployment deps. |
-| Debug Context | Enabled in Debug (`RON_DEBUG=1`), disabled in Release | Synchronous debug output hooked to engine logger. |
+| Debug Context | Enabled in Debug (`RON_DEBUG=1`), disabled in Release | Synchronous debug output hooked to engine logger; GPU compute/frame latency assertions enforce hard perf caps in Release (`!RON_DEBUG`) while Debug validates finiteness and logs `[INFO]` timings without per-file `-O3` overrides. |
 | VSync Control | Adaptive (-1), VSync on (1), Immediate (0) | Configurable via CLI `--vsync`. |
 | VAO Binding | Single global empty VAO created at boot | Core profile requires a VAO bound for `glDrawArrays`. |
 | Seamless Cubemaps | `GL_TEXTURE_CUBE_MAP_SEAMLESS` enabled | Seamless filtering across cube faces. |
@@ -124,9 +124,9 @@ All graphical executables (`ron_view`, etc.) MUST call `RON_EXPORT_GPU_PREFERENC
 - **Field of View**: `CAM_FOV_Y_DEG = 45.0f` degrees.
 - **Orientation**: Yaw `0.0f` looks North (`-Z`), positive yaw rotates clockwise (East is `+X`).
 - **Ground Tracking**: Target follows ground elevation via bilinear height sampling.
-- **Reverse-Z Projection**:
-  - `m[10] = -n / (f - n)`, `m[14] = (n * f) / (f - n)`.
-  - Depth buffer maps near plane to `1.0f` and far plane to `0.0f`.
+- **Reverse-Z Projection (`src/render/rmath.cpp`)**:
+  - `m[10] = n / (f - n)`, `m[11] = -1.0f`, `m[14] = (n * f) / (f - n)`.
+  - Depth buffer maps near plane (`-n`) to `1.0f` and far plane (`-f`) to `0.0f`; linearization `z_e = (n * f) / (d * (f - n) + n)`.
 
 ## 12. CDLOD Terrain System Specification
 - **LOD Levels**: 8 levels (`L = 0` leaf 32m to `L = 7` root 4096m). Total quadtree nodes = 21,845.

@@ -753,3 +753,128 @@ RON_TEST(SimWorld_LayoutAndZeroHeapAllocHook) {
     }
     RON_EXPECT_EQ(ron::test::no_heap_alloc_depth(), 0);
 }
+
+// -------------------------------------------------------------------------
+// 9. SimWorld_MovingAttackTarget1v4v8WorkersParity
+// -------------------------------------------------------------------------
+RON_TEST(SimWorld_MovingAttackTarget1v4v8WorkersParity) {
+    constexpr u32 ENTITY_COUNT = 2048;
+    constexpr u32 TICKS = 60;
+    constexpr u64 MATCH_SEED = 0x13572468ACE0BDF1ULL;
+
+    auto run_match = [](u32 workers) -> u64 {
+        EngineMemory mem;
+        RON_ALWAYS_ASSERT(mem.init_all(workers).is_ok(), "mem.init_all");
+
+        JobSystem js;
+        RON_ALWAYS_ASSERT(js.init(workers, &mem).is_ok(), "js.init");
+
+        SimWorld world;
+        RON_ALWAYS_ASSERT(world.init(mem.match, MATCH_SEED).is_ok(), "world.init");
+
+        EntityHandle* handles = mem.match.alloc<EntityHandle>(ENTITY_COUNT);
+        RON_ALWAYS_ASSERT(handles != nullptr, "alloc handles failed");
+
+        DeterministicRng init_rng(0x24681357ULL);
+        for (u32 i = 0; i < ENTITY_COUNT; ++i) {
+            SpawnParams p{
+                .archetype_id = static_cast<u16>(i % 16),
+                .player_id = static_cast<u8>(i % 8),
+                .pos = Vec3fx{
+                    fx32::from_int(200 + static_cast<i32>(init_rng.range_u32(3600))),
+                    fx32::zero(),
+                    fx32::from_int(200 + static_cast<i32>(init_rng.range_u32(3600)))
+                },
+                .heading = Angle16{static_cast<u16>(init_rng.next_u32())},
+                .move_speed = fx32::from_ratio(init_rng.range_i32(60, 220), 10),
+                .radius = fx32::one(),
+                .max_hp = 100
+            };
+            auto res = world.entities().spawn(p);
+            RON_ALWAYS_ASSERT(res.is_ok(), "spawn failed");
+            handles[i] = res.value;
+        }
+
+        DeterministicRng cmd_rng(0x98765432ULL);
+        u32 seq = 1;
+        // Tick 0: even dense indices Move across the map; odd dense indices AttackTarget moving targets
+        // covering both td > d and td < d across all 16 128-entity chunks.
+        for (u32 i = 0; i < ENTITY_COUNT; ++i) {
+            SimCommand cmd{};
+            cmd.execute_tick = 0;
+            cmd.sequence_id = seq++;
+            cmd.subject = handles[i];
+
+            if ((i & 1u) == 0u) {
+                cmd.type = CommandType::Move;
+                cmd.target_xz = Vec2fx{
+                    fx32::from_int((i % 4u == 0u) ? 100 + static_cast<i32>(cmd_rng.range_u32(400))
+                                                  : 3500 + static_cast<i32>(cmd_rng.range_u32(400))),
+                    fx32::from_int((i % 4u == 2u) ? 100 + static_cast<i32>(cmd_rng.range_u32(400))
+                                                  : 3500 + static_cast<i32>(cmd_rng.range_u32(400)))
+                };
+            } else {
+                const u32 target_idx = (ENTITY_COUNT - 2u) - (i & ~1u);
+                cmd.type = CommandType::AttackTarget;
+                cmd.target = handles[target_idx];
+            }
+            RON_ALWAYS_ASSERT(world.command_bus().enqueue(cmd).is_ok(), "enqueue tick 0 failed");
+        }
+
+        // Mid-run retargeting and move updates at ticks 15, 30, 45 (including AttackTarget -> AttackTarget chains)
+        for (u32 c = 0; c < 512; ++c) {
+            const u32 tick = 15u * (1u + (c % 3u));
+            const u32 subj_idx = cmd_rng.range_u32(ENTITY_COUNT);
+            SimCommand cmd{};
+            cmd.execute_tick = tick;
+            cmd.sequence_id = seq++;
+            cmd.subject = handles[subj_idx];
+
+            if ((subj_idx & 1u) == 0u && tick == 30u) {
+                cmd.type = CommandType::Move;
+                cmd.target_xz = Vec2fx{
+                    fx32::from_int(200 + static_cast<i32>(cmd_rng.range_u32(3600))),
+                    fx32::from_int(200 + static_cast<i32>(cmd_rng.range_u32(3600)))
+                };
+            } else {
+                u32 target_idx = (subj_idx < ENTITY_COUNT / 2u)
+                    ? (ENTITY_COUNT / 2u + cmd_rng.range_u32(ENTITY_COUNT / 2u))
+                    : cmd_rng.range_u32(ENTITY_COUNT / 2u);
+                if (target_idx == subj_idx) {
+                    target_idx = (subj_idx + 257u) % ENTITY_COUNT;
+                }
+                cmd.type = CommandType::AttackTarget;
+                cmd.target = handles[target_idx];
+            }
+            RON_ALWAYS_ASSERT(world.command_bus().enqueue(cmd).is_ok(), "enqueue mid-sim failed");
+        }
+
+        const u64 hash_before = world.compute_state_hash();
+        {
+            ron::test::ScopedNoHeapAlloc no_alloc_guard;
+            const u64 allocs_before = ron::test::heap_alloc_count();
+            for (u32 t = 0; t < TICKS; ++t) {
+                world.step_tick(js);
+            }
+            RON_ALWAYS_ASSERT(ron::test::heap_alloc_count() == allocs_before,
+                              "Heap allocation occurred during SimWorld::step_tick");
+        }
+
+        const u64 hash_after = world.compute_state_hash();
+        RON_ALWAYS_ASSERT(hash_after != hash_before, "SimWorld state did not advance");
+
+        js.shutdown();
+        mem.shutdown_all();
+        return hash_after;
+    };
+
+    const u64 hash_1w = run_match(1);
+    const u64 hash_4w = run_match(4);
+    const u64 hash_8w = run_match(8);
+
+    RON_EXPECT_EQ(hash_1w, hash_4w);
+    RON_EXPECT_EQ(hash_1w, hash_8w);
+    RON_EXPECT_EQ(hash_4w, hash_8w);
+    std::printf("[PARITY] SimWorld_MovingAttackTarget_2k_60t (1v4v8) = 0x%016llx\n",
+                static_cast<unsigned long long>(hash_8w));
+}

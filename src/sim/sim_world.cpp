@@ -126,7 +126,12 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     }
                     break;
                 }
-                default:
+                case CommandType::Nop:
+                case CommandType::ConstructBuilding:
+                case CommandType::TrainUnit:
+                case CommandType::ResearchTech:
+                case CommandType::AdvanceAge:
+                case CommandType::StrategicPower:
                     break;
             }
         }
@@ -151,7 +156,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         EntityHandle th = entities.target_entity[d];
                         if (entities.is_alive(th)) {
                             u32 td = entities.resolve_dense(th);
-                            entities.target_pos_xz[d] = entities.curr_pos[td].xz();
+                            entities.target_pos_xz[d] = entities.prev_pos[td].xz();
                         }
                     }
 

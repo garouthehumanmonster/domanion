@@ -236,8 +236,6 @@ set(RON_RENDER_SOURCES
     src/render/marks_renderer.cpp
 )
 
-set_source_files_properties(src/render/territory_sdf.cpp tests/render/test_jfa.cpp PROPERTIES COMPILE_OPTIONS "-O3")
-
 add_library(ron_render STATIC ${RON_RENDER_SOURCES})
 
 target_include_directories(ron_render PUBLIC

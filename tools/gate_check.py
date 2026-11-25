@@ -17,9 +17,18 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SIM_BANNED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bfloat\b"), "float"),
     (re.compile(r"\bdouble\b"), "double"),
+    (re.compile(r"\bf32\b"), "f32"),
+    (re.compile(r"\bf64\b"), "f64"),
     (re.compile(r"<cmath>"), "<cmath>"),
     (re.compile(r"\bmath\.h\b"), "math.h"),
+    (re.compile(r"<random>"), "<random>"),
+    (re.compile(r"\bstd::string\b"), "std::string"),
+    (re.compile(r"\bstd::unique_ptr\b"), "std::unique_ptr"),
+    (re.compile(r"\bstd::shared_ptr\b"), "std::shared_ptr"),
+    (re.compile(r"\bstd::function\b"), "std::function"),
     (re.compile(r"\bstd::vector\b"), "std::vector"),
+    (re.compile(r"\bstd::deque\b"), "std::deque"),
+    (re.compile(r"\bstd::list\b"), "std::list"),
     (re.compile(r"\bstd::unordered_map\b"), "std::unordered_map"),
     (re.compile(r"\bstd::map\b"), "std::map"),
     (re.compile(r"\bstd::set\b"), "std::set"),
@@ -32,6 +41,7 @@ SIM_BANNED_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bto_render_f32\b"), "to_render_f32"),
     (re.compile(r"\bnew\s+(?!\()"), "non-placement new"),
     (re.compile(r"\bnew\s*\["), "new[]"),
+    (re.compile(r"(?<![A-Za-z0-9_=])\bdelete(?:\s*\[\s*\]\s*(?=[A-Za-z_(\*])|\s*[(\*]|\s+[A-Za-z_(\*])"), "delete"),
 ]
 
 RENDER_SIM_INCLUDE_RE = re.compile(r'#\s*include\s+[<"](?:[^>"]*/)?sim/')
@@ -41,6 +51,54 @@ CPP_EXTENSIONS = {".hpp", ".h", ".cpp", ".c"}
 BINDING_PREFIXES = ("BIND_UBO_", "BIND_SSBO_", "TEX_", "IMG_")
 TEX_UNIT_CAP = 32
 IMG_UNIT_CAP = 8
+
+BUILD_TIMEOUT_S = 300
+TEST_TIMEOUT_S = 120
+
+LINK_AUDIT_EXES = ("build/ron_view.exe", "build/ron_tests.exe")
+GPU_PREF_FILES = ("src/render/ron_view_main.cpp", "tests/render/test_main.cpp")
+BANNED_DLL_SUBSTRINGS = ("libstdc++", "libgcc", "libwinpthread")
+ALLOWED_WIN_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-")
+ALLOWED_WIN_SYSTEM_DLLS = {
+    "advapi32.dll",
+    "bcrypt.dll",
+    "cfgmgr32.dll",
+    "comctl32.dll",
+    "crypt32.dll",
+    "d3d11.dll",
+    "dbghelp.dll",
+    "devobj.dll",
+    "dwmapi.dll",
+    "dxgi.dll",
+    "gdi32.dll",
+    "hid.dll",
+    "imm32.dll",
+    "iphlpapi.dll",
+    "kernel32.dll",
+    "msvcrt.dll",
+    "ntdll.dll",
+    "ole32.dll",
+    "oleaut32.dll",
+    "opengl32.dll",
+    "powrprof.dll",
+    "psapi.dll",
+    "rpcrt4.dll",
+    "secur32.dll",
+    "setupapi.dll",
+    "shell32.dll",
+    "shlwapi.dll",
+    "ucrtbase.dll",
+    "user32.dll",
+    "userenv.dll",
+    "uxtheme.dll",
+    "version.dll",
+    "winmm.dll",
+    "ws2_32.dll",
+    "xinput1_4.dll",
+    "xinput9_1_0.dll",
+}
+DLL_NAME_RE = re.compile(r"DLL Name:\s*(\S+)", re.IGNORECASE)
+GPU_PREF_RE = re.compile(r"\bRON_EXPORT_GPU_PREFERENCE\s*\(\s*\)")
 
 TEST_RESULTS_RE = re.compile(r"Test results:\s*(\d+)\s+passed,\s*(\d+)\s+failed")
 PARITY_RE = re.compile(r"\[PARITY\]\s+SimWorld_16k_100t\s*=\s*(0x[0-9a-fA-F]+)")
@@ -60,8 +118,24 @@ class StageResult:
     meta: dict[str, object] = field(default_factory=dict)
 
 
+def _is_ident_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _can_start_char_literal(out: list[str]) -> bool:
+    tail = "".join(out[-4:])
+    if not tail or not _is_ident_char(tail[-1]):
+        return True
+    for prefix in ("u8", "L", "u", "U"):
+        if tail.endswith(prefix):
+            before_idx = len(tail) - len(prefix) - 1
+            if before_idx < 0 or not _is_ident_char(tail[before_idx]):
+                return True
+    return False
+
+
 def strip_cpp_comments_and_strings(text: str) -> str:
-    """Strip C/C++ comments and string/char literals while preserving line numbers and #include headers."""
+    """Strip C/C++ comments and string/char literals while preserving line numbers, pp-numbers, and #include headers."""
     out: list[str] = []
     n = len(text)
     i = 0
@@ -122,9 +196,13 @@ def strip_cpp_comments_and_strings(text: str) -> str:
                 end_pos = text.find(end_seq, start_body)
                 out.append('""')
                 if end_pos == -1:
-                    out.append("\n" * text[start_body:].count("\n"))
+                    nl_count = text[start_body:].count("\n")
+                    if nl_count:
+                        out.append("\n" * nl_count)
                     break
-                out.append("\n" * text[start_body:end_pos].count("\n"))
+                nl_count = text[start_body:end_pos].count("\n")
+                if nl_count:
+                    out.append("\n" * nl_count)
                 i = end_pos + len(end_seq)
                 continue
 
@@ -150,7 +228,27 @@ def strip_cpp_comments_and_strings(text: str) -> str:
                     i += 1
                 continue
 
-            if ch == "'":
+            last_ch = out[-1][-1] if out and out[-1] else ""
+            prev_is_ident = bool(last_ch) and _is_ident_char(last_ch)
+            if not prev_is_ident and (ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit())):
+                while i < n:
+                    cur = text[i]
+                    if _is_ident_char(cur) or cur == ".":
+                        if cur in ("e", "E", "p", "P") and i + 1 < n and text[i + 1] in ("+", "-"):
+                            out.append(text[i : i + 2])
+                            i += 2
+                            continue
+                        out.append(cur)
+                        i += 1
+                        continue
+                    if cur == "'" and i + 1 < n and _is_ident_char(text[i + 1]):
+                        out.append("'")
+                        i += 1
+                        continue
+                    break
+                continue
+
+            if ch == "'" and _can_start_char_literal(out):
                 out.append("''")
                 i += 1
                 while i < n:
@@ -178,6 +276,51 @@ def strip_cpp_comments_and_strings(text: str) -> str:
     return "".join(out)
 
 
+def scan_sim_violations(rel: str, raw: str) -> list[str]:
+    """Scan a C++ simulation source snippet/file for banned constitutional patterns."""
+    stripped = strip_cpp_comments_and_strings(raw)
+    sanitized = re.sub(
+        r"=\s*delete\b",
+        lambda m: "=" + "\n" * m.group(0).count("\n"),
+        stripped,
+    )
+    raw_lines = raw.splitlines()
+    hits: list[str] = []
+    for pattern, label in SIM_BANNED_PATTERNS:
+        for match in pattern.finditer(sanitized):
+            line_no = sanitized.count("\n", 0, match.start()) + 1
+            src_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
+            hits.append(f"{rel}:{line_no}: banned '{label}' -> {src_line[:100]}")
+    return hits
+
+
+def verify_lint_sanity() -> list[str]:
+    """Verify digit-separator lexing and banned-pattern rules against known cases."""
+    errors: list[str] = []
+
+    hits_digit = scan_sim_violations("<sanity>", "u32 x = 1'000; float y = 2'0;")
+    if not any("banned 'float'" in h for h in hits_digit):
+        errors.append("Sanity check failed: float after 1'000 digit separator was not flagged")
+
+    hits_clean_hex = scan_sim_violations("<sanity>", "u32 m = 0xFFFF'FFFFu; u64 big = 1'000'000ull;")
+    if hits_clean_hex:
+        errors.append(f"Sanity check failed: valid digit separators triggered lint: {hits_clean_hex}")
+
+    hits_eq_del = scan_sim_violations("<sanity>", "struct S { S(const S&) = delete; S& operator=(const S&) = delete; };")
+    if hits_eq_del:
+        errors.append(f"Sanity check failed: '= delete' triggered lint: {hits_eq_del}")
+
+    hits_heap_del = scan_sim_violations("<sanity>", "void f(int* p) { delete p; delete[] p; delete(p); }")
+    if len(hits_heap_del) != 3 or not all("banned 'delete'" in h for h in hits_heap_del):
+        errors.append(f"Sanity check failed: heap delete expressions expected 3 hits, got {hits_heap_del}")
+
+    hits_sv = scan_sim_violations("<sanity>", "std::string_view sv; f32 a; f64 b;")
+    if len(hits_sv) != 2:
+        errors.append(f"Sanity check failed: string_view/f32/f64 expected 2 hits, got {hits_sv}")
+
+    return errors
+
+
 def build_capsule(header: str, lines: list[str]) -> list[str]:
     """Clamp a failure capsule to CAPSULE_MAX_LINES total lines."""
     body_limit = CAPSULE_MAX_LINES - 1
@@ -190,19 +333,14 @@ def build_capsule(header: str, lines: list[str]) -> list[str]:
 def stage_lint() -> StageResult:
     """Run static constitutional lint across src/sim, src/render, and docs/*.md."""
     t0 = time.monotonic()
-    violations: list[str] = []
+    violations: list[str] = verify_lint_sanity()
 
     sim_dir = REPO_ROOT / "src" / "sim"
     sim_files = sorted(p for p in sim_dir.rglob("*") if p.is_file() and p.suffix in CPP_EXTENSIONS)
     for path in sim_files:
         rel = path.relative_to(REPO_ROOT).as_posix()
         raw = path.read_text(encoding="utf-8", errors="replace")
-        stripped = strip_cpp_comments_and_strings(raw)
-        for pattern, label in SIM_BANNED_PATTERNS:
-            for match in pattern.finditer(stripped):
-                line_no = stripped.count("\n", 0, match.start()) + 1
-                src_line = raw.splitlines()[line_no - 1].strip() if line_no <= len(raw.splitlines()) else ""
-                violations.append(f"{rel}:{line_no}: banned '{label}' -> {src_line[:100]}")
+        violations.extend(scan_sim_violations(rel, raw))
 
     render_dir = REPO_ROOT / "src" / "render"
     render_files = sorted(p for p in render_dir.rglob("*") if p.is_file() and p.suffix in CPP_EXTENSIONS)
@@ -340,19 +478,52 @@ def stage_bindings() -> StageResult:
     return StageResult(stage="BINDINGS", status="PASS", summary=summary, duration_s=dt, meta=meta)
 
 
-def run_process(cmd: list[str]) -> tuple[int, str, float]:
-    """Run subprocess in repo root and capture combined stdout/stderr."""
+def run_process(cmd: list[str], timeout_s: float = TEST_TIMEOUT_S) -> tuple[int, str, float, bool]:
+    """Run subprocess in repo root with an explicit timeout and capture combined stdout/stderr."""
     t0 = time.monotonic()
-    proc = subprocess.run(
-        cmd,
-        cwd=REPO_ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    return proc.returncode, proc.stdout, time.monotonic() - t0
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+        )
+        return proc.returncode, proc.stdout, time.monotonic() - t0, False
+    except subprocess.TimeoutExpired as exc:
+        raw_out = exc.stdout or ""
+        if isinstance(raw_out, bytes):
+            raw_out = raw_out.decode("utf-8", errors="replace")
+        return -1, raw_out, time.monotonic() - t0, True
+
+
+def stage_manifest_sync() -> StageResult:
+    """Verify docs/ARCH_MANIFEST.md matches live repository headers and build files."""
+    cmd = [sys.executable, "-B", "tools/gen_manifest.py", "--check"]
+    rc, out, dt, timed_out = run_process(cmd, timeout_s=TEST_TIMEOUT_S)
+    if timed_out:
+        lines = out.splitlines()[-20:] or [f"Timed out after {TEST_TIMEOUT_S}s"]
+        return StageResult(
+            stage="MANIFEST_SYNC",
+            status="FAIL",
+            summary=f"gen_manifest.py --check timed out after {TEST_TIMEOUT_S}s",
+            duration_s=dt,
+            capsule=build_capsule(f"[FAIL] MANIFEST_SYNC: timed out after {TEST_TIMEOUT_S}s", lines),
+        )
+    if rc != 0:
+        lines = [ln for ln in out.splitlines() if ln.strip()] or ["docs/ARCH_MANIFEST.md is missing or drifted"]
+        return StageResult(
+            stage="MANIFEST_SYNC",
+            status="FAIL",
+            summary="docs/ARCH_MANIFEST.md missing or drifted (run tools/gen_manifest.py)",
+            duration_s=dt,
+            capsule=build_capsule("[FAIL] MANIFEST_SYNC: manifest out of sync", lines),
+        )
+    summary = out.strip().splitlines()[-1] if out.strip() else "docs/ARCH_MANIFEST.md in sync"
+    return StageResult(stage="MANIFEST_SYNC", status="PASS", summary=summary, duration_s=dt)
 
 
 def extract_compile_failure(output: str) -> list[str]:
@@ -372,7 +543,16 @@ def stage_compile(stage: str, build_dir_name: str, build_type: str) -> StageResu
     build_dir = REPO_ROOT / build_dir_name
     if not (build_dir / "build.ninja").is_file():
         cfg_cmd = ["cmake", "-S", ".", "-B", build_dir_name, "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={build_type}"]
-        rc, out, _ = run_process(cfg_cmd)
+        rc, out, _, timed_out = run_process(cfg_cmd, timeout_s=BUILD_TIMEOUT_S)
+        if timed_out:
+            lines = out.splitlines()[-20:] or [f"CMake configure timed out after {BUILD_TIMEOUT_S}s"]
+            return StageResult(
+                stage=stage,
+                status="FAIL",
+                summary=f"CMake configure timed out after {BUILD_TIMEOUT_S}s ({build_dir_name})",
+                duration_s=time.monotonic() - t0,
+                capsule=build_capsule(f"[FAIL] {stage}: cmake configure timed out ({BUILD_TIMEOUT_S}s)", lines),
+            )
         if rc != 0:
             lines = extract_compile_failure(out)
             return StageResult(
@@ -383,8 +563,17 @@ def stage_compile(stage: str, build_dir_name: str, build_type: str) -> StageResu
                 capsule=build_capsule(f"[FAIL] {stage}: cmake configure failed (exit {rc})", lines),
             )
 
-    rc, out, _ = run_process(["cmake", "--build", build_dir_name])
+    rc, out, _, timed_out = run_process(["cmake", "--build", build_dir_name], timeout_s=BUILD_TIMEOUT_S)
     dt = time.monotonic() - t0
+    if timed_out:
+        lines = out.splitlines()[-20:] or [f"Build timed out after {BUILD_TIMEOUT_S}s"]
+        return StageResult(
+            stage=stage,
+            status="FAIL",
+            summary=f"Build timed out after {BUILD_TIMEOUT_S}s ({build_dir_name})",
+            duration_s=dt,
+            capsule=build_capsule(f"[FAIL] {stage}: build timed out ({BUILD_TIMEOUT_S}s)", lines),
+        )
     if rc != 0:
         lines = extract_compile_failure(out)
         return StageResult(
@@ -423,7 +612,20 @@ def stage_sim_test(stage: str, exe_rel: str) -> tuple[StageResult, str | None]:
             None,
         )
 
-    rc, out, dt = run_process([str(exe_path)])
+    rc, out, dt, timed_out = run_process([str(exe_path)], timeout_s=TEST_TIMEOUT_S)
+    if timed_out:
+        lines = out.splitlines()[-20:] or [f"Timed out after {TEST_TIMEOUT_S}s"]
+        return (
+            StageResult(
+                stage=stage,
+                status="FAIL",
+                summary=f"{exe_rel} timed out after {TEST_TIMEOUT_S}s",
+                duration_s=dt,
+                capsule=build_capsule(f"[FAIL] {stage}: {exe_rel} timed out ({TEST_TIMEOUT_S}s)", lines),
+            ),
+            None,
+        )
+
     res_m = TEST_RESULTS_RE.search(out)
     parity_m = PARITY_RE.search(out)
     parity_hash = parity_m.group(1).lower() if parity_m else None
@@ -495,6 +697,69 @@ def stage_hash_parity(debug_hash: str | None, release_hash: str | None) -> Stage
     )
 
 
+def stage_link_audit() -> StageResult:
+    """Verify static MinGW runtime linkage and GPU preference exports."""
+    t0 = time.monotonic()
+    errors: list[str] = []
+    dll_counts: dict[str, int] = {}
+
+    for exe_rel in LINK_AUDIT_EXES:
+        exe_path = REPO_ROOT / exe_rel
+        if not exe_path.is_file():
+            errors.append(f"Missing binary: {exe_rel}")
+            continue
+
+        rc, out, _, timed_out = run_process(["objdump", "-p", exe_rel], timeout_s=TEST_TIMEOUT_S)
+        if timed_out:
+            errors.append(f"objdump -p {exe_rel} timed out after {TEST_TIMEOUT_S}s")
+            continue
+        if rc != 0:
+            errors.append(f"objdump -p {exe_rel} failed (exit {rc})")
+            continue
+
+        dlls = DLL_NAME_RE.findall(out)
+        if not dlls:
+            errors.append(f"{exe_rel}: no DLL Name entries parsed from objdump -p")
+            continue
+
+        dll_counts[exe_rel] = len(dlls)
+        for dll in dlls:
+            low = dll.lower()
+            if any(b in low for b in BANNED_DLL_SUBSTRINGS):
+                errors.append(f"{exe_rel}: banned runtime DLL import '{dll}'")
+            elif not (low in ALLOWED_WIN_SYSTEM_DLLS or low.startswith(ALLOWED_WIN_DLL_PREFIXES)):
+                errors.append(f"{exe_rel}: unexpected non-system DLL import '{dll}'")
+
+    for src_rel in GPU_PREF_FILES:
+        src_path = REPO_ROOT / src_rel
+        if not src_path.is_file():
+            errors.append(f"Missing source file: {src_rel}")
+            continue
+        stripped = strip_cpp_comments_and_strings(src_path.read_text(encoding="utf-8", errors="replace"))
+        if not GPU_PREF_RE.search(stripped):
+            errors.append(f"{src_rel}: missing RON_EXPORT_GPU_PREFERENCE() invocation")
+
+    dt = time.monotonic() - t0
+    if errors:
+        return StageResult(
+            stage="LINK_AUDIT",
+            status="FAIL",
+            summary=f"{len(errors)} link/GPU export audit violation(s)",
+            duration_s=dt,
+            capsule=build_capsule(f"[FAIL] LINK_AUDIT: {len(errors)} violation(s)", errors),
+            meta={"dll_counts": dll_counts},
+        )
+
+    counts_str = ", ".join(f"{k} ({v} Win/UCRT DLLs)" for k, v in dll_counts.items())
+    return StageResult(
+        stage="LINK_AUDIT",
+        status="PASS",
+        summary=f"{counts_str}; GPU preference exports ok",
+        duration_s=dt,
+        meta={"dll_counts": dll_counts},
+    )
+
+
 def stage_render_test(stage: str, exe_rel: str) -> StageResult:
     """Run ron_render_tests.exe and assert exit 0 and 0 failed."""
     exe_path = REPO_ROOT / exe_rel
@@ -506,7 +771,17 @@ def stage_render_test(stage: str, exe_rel: str) -> StageResult:
             capsule=[f"[FAIL] {stage}: missing binary {exe_rel}"],
         )
 
-    rc, out, dt = run_process([str(exe_path)])
+    rc, out, dt, timed_out = run_process([str(exe_path)], timeout_s=TEST_TIMEOUT_S)
+    if timed_out:
+        lines = out.splitlines()[-20:] or [f"Timed out after {TEST_TIMEOUT_S}s"]
+        return StageResult(
+            stage=stage,
+            status="FAIL",
+            summary=f"{exe_rel} timed out after {TEST_TIMEOUT_S}s",
+            duration_s=dt,
+            capsule=build_capsule(f"[FAIL] {stage}: {exe_rel} timed out ({TEST_TIMEOUT_S}s)", lines),
+        )
+
     res_m = TEST_RESULTS_RE.search(out)
     if rc != 0 or not res_m or int(res_m.group(2)) != 0 or int(res_m.group(1)) <= 0:
         fail_lines = extract_render_failure(out)
@@ -544,8 +819,8 @@ def emit_stage(result: StageResult, json_mode: bool) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Dominion 2026 constitutional gate check")
     parser.add_argument("--skip-build", action="store_true", help="Skip CMake Debug/Release builds")
-    parser.add_argument("--render-debug", action="store_true", help="Also run build-debug/ron_render_tests.exe")
-    parser.add_argument("--skip-render", action="store_true", help="Skip ron_render_tests.exe")
+    parser.add_argument("--skip-render-debug", action="store_true", help="Skip build-debug/ron_render_tests.exe")
+    parser.add_argument("--skip-render", action="store_true", help="Skip ron_render_tests.exe (Release and Debug)")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON report")
     args = parser.parse_args()
 
@@ -562,6 +837,8 @@ def main() -> int:
         return True
 
     ok = record(stage_lint())
+    if ok:
+        ok = record(stage_manifest_sync())
     if ok:
         ok = record(stage_bindings())
 
@@ -584,14 +861,20 @@ def main() -> int:
         ok = record(res_rel)
     if ok:
         ok = record(stage_hash_parity(debug_hash, release_hash))
+    if ok:
+        ok = record(stage_link_audit())
 
     if ok:
         if args.skip_render:
             record(StageResult("RENDER_RELEASE", "SKIP", "--skip-render set"))
+            record(StageResult("RENDER_DEBUG", "SKIP", "--skip-render set"))
         else:
             ok = record(stage_render_test("RENDER_RELEASE", "build/ron_render_tests.exe"))
-            if ok and args.render_debug:
-                ok = record(stage_render_test("RENDER_DEBUG", "build-debug/ron_render_tests.exe"))
+            if ok:
+                if args.skip_render_debug:
+                    record(StageResult("RENDER_DEBUG", "SKIP", "--skip-render-debug set"))
+                else:
+                    ok = record(stage_render_test("RENDER_DEBUG", "build-debug/ron_render_tests.exe"))
 
     if args.json:
         payload = {

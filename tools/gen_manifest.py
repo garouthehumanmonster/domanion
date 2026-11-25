@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import pathlib
 import re
 import sys
@@ -84,14 +85,14 @@ def next_free_slot(entries: list[tuple[str, int]]) -> int:
 
 def parse_vram_caps(cpp_path: pathlib.Path, hpp_path: pathlib.Path) -> tuple[int, list[tuple[str, int]]]:
     hpp_text = hpp_path.read_text(encoding="utf-8")
-    cap_m = re.search(r"VRAM_TOTAL_CAP\s*=\s*(\d+)(?:ull)?\s*<<\s*20", hpp_text)
+    cap_m = re.search(r"VRAM_TOTAL_CAP\s*=\s*(\d+)(?:[uU][lL]{0,2})?\s*<<\s*20", hpp_text)
     total_mib = int(cap_m.group(1)) if cap_m else 2304
 
     cpp_text = cpp_path.read_text(encoding="utf-8")
     arr_m = re.search(r"K_VRAM_CATS\[.*?\]\s*=\s*\{(.*?)\};", cpp_text, re.DOTALL)
     cats: list[tuple[str, int]] = []
     if arr_m:
-        for name, mib in re.findall(r'\{\s*"([^"]+)"\s*,\s*(\d+)(?:ull)?\s*<<\s*20\s*\}', arr_m.group(1)):
+        for name, mib in re.findall(r'\{\s*"([^"]+)"\s*,\s*(\d+)(?:[uU][lL]{0,2})?\s*<<\s*20\s*\}', arr_m.group(1)):
             cats.append((name, int(mib)))
     return total_mib, cats
 
@@ -247,10 +248,28 @@ def render_manifest() -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate or verify docs/ARCH_MANIFEST.md")
+    parser.add_argument("--check", action="store_true", help="Check whether docs/ARCH_MANIFEST.md matches live sources")
+    args = parser.parse_args()
+
     manifest = render_manifest()
+    rel_path = OUT_PATH.relative_to(REPO_ROOT).as_posix()
+
+    if args.check:
+        if not OUT_PATH.is_file():
+            print(f"MISSING {rel_path}; run tools/gen_manifest.py")
+            return 1
+        existing = OUT_PATH.read_text(encoding="utf-8")
+        if existing != manifest:
+            print(f"DRIFTED {rel_path}; run tools/gen_manifest.py")
+            return 1
+        size_bytes = OUT_PATH.stat().st_size
+        print(f"In sync: {rel_path} ({size_bytes} bytes)")
+        return 0
+
     OUT_PATH.write_text(manifest, encoding="utf-8")
     size_bytes = OUT_PATH.stat().st_size
-    print(f"Wrote {OUT_PATH.relative_to(REPO_ROOT).as_posix()} ({size_bytes} bytes)")
+    print(f"Wrote {rel_path} ({size_bytes} bytes)")
     return 0
 
 

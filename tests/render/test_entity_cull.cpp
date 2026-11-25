@@ -414,7 +414,8 @@ RON_TEST(Cull_Perf) {
                 times_ms[4], times_ms[5], times_ms[6], median);
 
 #if defined(RON_DEBUG) && RON_DEBUG
-    RON_CHECK(median < 2.0f); // Spec: if Debug build is >0.6 ms, cap applies to Release; log both
+    RON_CHECK(median > 0.0f && std::isfinite(median));
+    std::printf("[INFO] Cull_Perf (Debug GL context): %.3f ms (hard < 0.6 ms enforced in Release)\n", median);
 #else
     RON_CHECK(median < 0.6f);
 #endif

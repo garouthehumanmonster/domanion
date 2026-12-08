@@ -122,6 +122,32 @@ target_compile_definitions(ron_assets PUBLIC
 
 target_link_libraries(ron_assets PUBLIC ron_core)
 
+# C++ target ron_bridge (STATIC library containing src/bridge/*.cpp)
+set(RON_BRIDGE_SOURCES
+    src/bridge/step_accumulator.cpp
+    src/bridge/sim_bridge.cpp
+)
+
+add_library(ron_bridge STATIC ${RON_BRIDGE_SOURCES})
+
+target_include_directories(ron_bridge PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_options(ron_bridge PRIVATE
+    -Wall -Wextra -Wpedantic -Wshadow -Werror=return-type
+    -march=x86-64-v2 -fno-exceptions -fno-rtti -fno-strict-aliasing
+    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<NOT:$<CONFIG:Debug>>:-O3 -fomit-frame-pointer>
+)
+
+target_compile_definitions(ron_bridge PUBLIC
+    $<$<CONFIG:Debug>:RON_DEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG RON_DEBUG=0>
+)
+
+target_link_libraries(ron_bridge PUBLIC ron_sim ron_core)
+
 # C++ executable ron_tests
 set(RON_TEST_SOURCES
     tests/test_main.cpp
@@ -133,6 +159,7 @@ set(RON_TEST_SOURCES
     tests/test_theatre.cpp
     tests/test_models.cpp
     tests/test_textures.cpp
+    tests/test_gate15_bridge.cpp
 )
 
 add_executable(ron_tests ${RON_TEST_SOURCES})
@@ -150,7 +177,7 @@ target_compile_definitions(ron_tests PRIVATE
     RON_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(ron_tests PRIVATE ron_sim ron_assets ron_core)
+target_link_libraries(ron_tests PRIVATE ron_bridge ron_sim ron_assets ron_core)
 
 if(MINGW)
     target_link_options(ron_tests PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)

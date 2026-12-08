@@ -1,0 +1,205 @@
+#include "bridge/sim_bridge.hpp"
+#include <algorithm>
+#include <cstring>
+
+namespace ron::bridge {
+
+namespace {
+constexpr float K_TWO_PI_OVER_65536 = 6.28318530717958647692f / 65536.0f;
+} // namespace
+
+float angle16_to_rad(Angle16 a) noexcept {
+    return static_cast<float>(a.raw) * K_TWO_PI_OVER_65536;
+}
+
+Result<void> SimBridge::init(MemoryArena& bridge_arena) noexcept {
+    buffers_[0] = bridge_arena.alloc<RenderSnapshot>(1u);
+    buffers_[1] = bridge_arena.alloc<RenderSnapshot>(1u);
+    if (!buffers_[0] || !buffers_[1]) {
+        buffers_[0] = nullptr;
+        buffers_[1] = nullptr;
+        return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+
+    std::memset(static_cast<void*>(buffers_[0]), 0, sizeof(RenderSnapshot));
+    std::memset(static_cast<void*>(buffers_[1]), 0, sizeof(RenderSnapshot));
+    pending_events_.clear();
+    front_idx_.store(0u, std::memory_order_release);
+    publish_count_.store(0u, std::memory_order_release);
+    return Result<void>::ok();
+}
+
+bool SimBridge::emit_event(const SimEvent& ev) noexcept {
+    return pending_events_.push(ev);
+}
+
+void SimBridge::extract_and_publish(
+    const SimState& sim,
+    const SelectionSet* selection,
+    u64 state_hash) noexcept
+{
+    if (!is_initialized()) return;
+
+    const u32 cur_front = front_idx_.load(std::memory_order_relaxed);
+    const u32 back_idx  = cur_front ^ 1u;
+    RenderSnapshot& dst = *buffers_[back_idx];
+
+    const EntityStore& es = sim.entities;
+    const u32 count = (es.active_count <= MAX_ENTITIES) ? es.active_count : MAX_ENTITIES;
+
+    dst.tick            = sim.current_tick;
+    dst.entity_count    = count;
+    dst.total_spawned   = sim.total_spawned;
+    dst.total_destroyed = sim.total_destroyed;
+    dst.state_hash      = state_hash;
+
+    u32 selected_count = 0u;
+
+    for (u32 d = 0u; d < count; ++d) {
+        render::EntityInstance& out = dst.entities[d];
+        const EntityHandle h = es.handle[d];
+        dst.entity_handles[d] = h;
+
+        // Positions (Q16.16 -> float meters, bridge-exclusive)
+        out.pos_prev[0] = fx32_to_f32(es.prev_pos[d].x);
+        out.pos_prev[1] = fx32_to_f32(es.prev_pos[d].y);
+        out.pos_prev[2] = fx32_to_f32(es.prev_pos[d].z);
+        out.yaw_prev    = angle16_to_rad(es.prev_heading[d]);
+
+        out.pos_curr[0] = fx32_to_f32(es.curr_pos[d].x);
+        out.pos_curr[1] = fx32_to_f32(es.curr_pos[d].y);
+        out.pos_curr[2] = fx32_to_f32(es.curr_pos[d].z);
+        out.yaw_curr    = angle16_to_rad(es.curr_heading[d]);
+
+        u32 render_flags = 0u;
+        if (selection && selection->contains(h)) {
+            render_flags |= render::FLAG_SELECTED;
+            ++selected_count;
+        }
+
+        const u32 model_id = static_cast<u32>(es.archetype_id[d]) % render::MAX_MODELS;
+        const u32 owner_id = static_cast<u32>(es.player_id[d]) & 0x0Fu;
+        out.ids = render::entity_pack_ids(model_id, owner_id, render_flags);
+
+        // Map simulation flags to VAT clip index (0=Idle, 1=Move, 2=Attack, 3=Die)
+        const u32 eflags = es.flags[d];
+        if ((eflags & EntityFlags::PendingDestroy) != 0u) {
+            out.clip = 3u;
+        } else if ((eflags & EntityFlags::Attacking) != 0u) {
+            out.clip = 2u;
+        } else if ((eflags & EntityFlags::Moving) != 0u) {
+            out.clip = 1u;
+        } else {
+            out.clip = 0u;
+        }
+
+        out.anim_t = static_cast<float>(es.anim_state_ticks[d]) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
+        const float r_m = fx32_to_f32(es.radius[d]);
+        out.scale = (r_m > 0.1f) ? r_m : 1.0f;
+
+        if (es.max_hp[d] > 0) {
+            const float ratio = static_cast<float>(es.hp[d]) / static_cast<float>(es.max_hp[d]);
+            out.hp = std::clamp(ratio, 0.0f, 1.0f);
+        } else {
+            out.hp = 0.0f;
+        }
+
+        out.tint = 0u;
+        out.r0   = 0u;
+        out.r1   = 0u;
+    }
+
+    dst.selected_count = selected_count;
+
+    // Transfer pending events into the published snapshot and reset pending ring
+    dst.events.count   = pending_events_.count;
+    dst.events.dropped = pending_events_.dropped;
+    if (pending_events_.count > 0u) {
+        std::memcpy(dst.events.events, pending_events_.events,
+                    static_cast<usize>(pending_events_.count) * sizeof(SimEvent));
+    }
+    pending_events_.clear();
+
+    // Atomic release publish: render thread now sees complete back buffer as front
+    front_idx_.store(back_idx, std::memory_order_release);
+    publish_count_.fetch_add(1u, std::memory_order_release);
+}
+
+Result<void> SimBridge::submit_command(SimWorld& world, const SimCommand& cmd) noexcept {
+    if (cmd.player_id > GAIA_PLAYER_ID) {
+        return Result<void>::err(ErrorCode::InvalidArgument);
+    }
+    return world.command_bus().enqueue(cmd);
+}
+
+u32 SimBridge::translate_events_to_vfx(
+    const SimEventRing& ring,
+    render::ParticleSpawn* out_spawns,
+    u32 max_out) noexcept
+{
+    if (!out_spawns || max_out == 0u) return 0u;
+
+    u32 written = 0u;
+    const u32 n = (ring.count <= BRIDGE_MAX_EVENTS) ? ring.count : BRIDGE_MAX_EVENTS;
+
+    for (u32 i = 0u; i < n && written < max_out; ++i) {
+        const SimEvent& ev = ring.events[i];
+        const float mag = (ev.magnitude > 0.1f) ? ev.magnitude : 1.0f;
+
+        switch (ev.type) {
+            case SimEventType::Explosion: {
+                // Bright additive fireburst core
+                out_spawns[written++] = render::make_particle_spawn(
+                    ev.pos[0], ev.pos[1] + 0.5f, ev.pos[2],
+                    0.0f, 3.0f, 0.0f,
+                    0.65f,
+                    4.0f * mag, 1.4f * mag, 0.25f * mag, 1.0f,
+                    1.2f * mag, 4.0f * mag,
+                    -2.0f, 1u, 1u, 0u);
+                // Trailing dark smoke plume if room
+                if (written < max_out) {
+                    out_spawns[written++] = render::make_particle_spawn(
+                        ev.pos[0], ev.pos[1] + 1.0f, ev.pos[2],
+                        0.0f, 2.2f, 0.0f,
+                        1.8f,
+                        0.22f, 0.20f, 0.18f, 0.85f,
+                        1.5f * mag, 5.5f * mag,
+                        0.4f, 0u, 0u, 0u);
+                }
+                break;
+            }
+            case SimEventType::WeaponFired: {
+                // Muzzle flash (additive)
+                out_spawns[written++] = render::make_particle_spawn(
+                    ev.pos[0], ev.pos[1], ev.pos[2],
+                    0.0f, 0.4f, 0.0f,
+                    0.18f,
+                    3.2f, 2.1f, 0.6f, 1.0f,
+                    0.5f * mag, 1.2f * mag,
+                    0.0f, 2u, 1u, 1u);
+                break;
+            }
+            case SimEventType::HitImpact: {
+                // Spark burst (additive)
+                out_spawns[written++] = render::make_particle_spawn(
+                    ev.pos[0], ev.pos[1], ev.pos[2],
+                    0.0f, 4.5f, 0.0f,
+                    0.35f,
+                    3.5f, 2.5f, 0.9f, 1.0f,
+                    0.4f * mag, 0.9f * mag,
+                    -9.8f, 3u, 1u, 0u);
+                break;
+            }
+            case SimEventType::None:
+            case SimEventType::UnitSpawned:
+            case SimEventType::UnitDestroyed:
+            case SimEventType::OrderAck:
+            case SimEventType::CraterCreated:
+                break;
+        }
+    }
+
+    return written;
+}
+
+} // namespace ron::bridge

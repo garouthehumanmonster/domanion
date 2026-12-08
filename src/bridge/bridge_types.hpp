@@ -1,0 +1,143 @@
+#pragma once
+
+#include "core/types.hpp"
+#include "sim/entity_handle.hpp"
+#include "render/entity_types.hpp"
+#include "render/vfx_types.hpp"
+#include <cstddef>
+#include <type_traits>
+
+namespace ron::bridge {
+
+inline constexpr u32 BRIDGE_MAX_EVENTS       = 2048u;
+inline constexpr u32 BRIDGE_OVERLAY_DIM      = 512u;
+inline constexpr u32 BRIDGE_OVERLAY_CELLS    = BRIDGE_OVERLAY_DIM * BRIDGE_OVERLAY_DIM; // 262,144
+inline constexpr u32 BRIDGE_MAX_SELECTION    = 256u;
+inline constexpr double BRIDGE_SIM_TICK_DT_S = 0.05; // 20 Hz
+inline constexpr u32 BRIDGE_MAX_STEPS_FRAME  = 4u;
+
+// -------------------------------------------------------------------------
+// SimEventType: Render/Audio/VFX event tags emitted by the simulation bridge
+// -------------------------------------------------------------------------
+enum class SimEventType : u16 {
+    None          = 0,
+    UnitSpawned   = 1,
+    UnitDestroyed = 2,
+    WeaponFired   = 3,
+    Explosion     = 4,
+    HitImpact     = 5,
+    OrderAck      = 6,
+    CraterCreated = 7,
+};
+
+// -------------------------------------------------------------------------
+// SimEvent: 32-Byte POD event consumed by VFX, Audio, and UI layers
+// -------------------------------------------------------------------------
+struct alignas(8) SimEvent {
+    u32          tick{0};          // offset 0
+    EntityHandle source{NULL_ENTITY}; // offset 4
+    EntityHandle target{NULL_ENTITY}; // offset 8
+    float        pos[3]{0.0f, 0.0f, 0.0f}; // offset 12 (world meters)
+    SimEventType type{SimEventType::None}; // offset 24
+    u8           player_id{0};     // offset 26
+    u8           sub_type{0};      // offset 27 (weapon/vfx/sfx variant)
+    float        magnitude{0.0f};  // offset 28 (radius/damage/intensity)
+};
+
+static_assert(sizeof(SimEvent) == 32);
+static_assert(alignof(SimEvent) == 8);
+static_assert(std::is_trivially_copyable_v<SimEvent>);
+static_assert(offsetof(SimEvent, tick) == 0);
+static_assert(offsetof(SimEvent, source) == 4);
+static_assert(offsetof(SimEvent, target) == 8);
+static_assert(offsetof(SimEvent, pos) == 12);
+static_assert(offsetof(SimEvent, type) == 24);
+static_assert(offsetof(SimEvent, player_id) == 26);
+static_assert(offsetof(SimEvent, sub_type) == 27);
+static_assert(offsetof(SimEvent, magnitude) == 28);
+
+// -------------------------------------------------------------------------
+// SimEventRing: Fixed-capacity 2048-event POD ring (64 KiB + 8 B)
+// -------------------------------------------------------------------------
+struct alignas(8) SimEventRing {
+    u32      count{0};
+    u32      dropped{0};
+    SimEvent events[BRIDGE_MAX_EVENTS]{};
+
+    void clear() noexcept {
+        count = 0u;
+        dropped = 0u;
+    }
+
+    bool push(const SimEvent& ev) noexcept {
+        if (count >= BRIDGE_MAX_EVENTS) {
+            ++dropped;
+            return false;
+        }
+        events[count++] = ev;
+        return true;
+    }
+};
+
+static_assert(std::is_trivially_copyable_v<SimEventRing>);
+
+// -------------------------------------------------------------------------
+// SelectionSet: Fixed-capacity player selection handles passed into extract
+// -------------------------------------------------------------------------
+struct SelectionSet {
+    u32          count{0};
+    EntityHandle handles[BRIDGE_MAX_SELECTION]{};
+
+    void clear() noexcept { count = 0u; }
+
+    bool add(EntityHandle h) noexcept {
+        if (h.is_null() || count >= BRIDGE_MAX_SELECTION) return false;
+        for (u32 i = 0; i < count; ++i) {
+            if (handles[i] == h) return true;
+        }
+        handles[count++] = h;
+        return true;
+    }
+
+    bool contains(EntityHandle h) const noexcept {
+        if (h.is_null()) return false;
+        for (u32 i = 0; i < count; ++i) {
+            if (handles[i] == h) return true;
+        }
+        return false;
+    }
+};
+
+// -------------------------------------------------------------------------
+// RenderSnapshot: Double-buffered POD Sim->Render snapshot (~2.69 MiB each)
+// -------------------------------------------------------------------------
+struct RON_CACHE_ALIGN RenderSnapshot {
+    u32 tick{0};
+    u32 entity_count{0};
+    u32 total_spawned{0};
+    u32 total_destroyed{0};
+    u64 state_hash{0};
+    u32 selected_count{0};
+    u32 pad_header[9]{}; // Pad header to 64 B cache line
+
+    // 32,768 * 64 B = 2.00 MiB (render-ready std430 EntityInstance array)
+    render::EntityInstance entities[MAX_ENTITIES]{};
+
+    // 32,768 * 4 B = 128 KiB (parallel dense-index -> EntityHandle lookup for UI/picking)
+    EntityHandle entity_handles[MAX_ENTITIES]{};
+
+    // 512 x 512 = 256 KiB territory owner mirror (Gate 19 sync)
+    u8 territory_owner[BRIDGE_OVERLAY_CELLS]{};
+
+    // 512 x 512 = 256 KiB fog-of-war visibility mirror (Gate 23 sync)
+    u8 fog_vis[BRIDGE_OVERLAY_CELLS]{};
+
+    // 2048 * 32 B + 8 B = ~64 KiB SimEvent ring for VFX/SFX/UI consumers
+    SimEventRing events{};
+};
+
+static_assert(std::is_trivially_copyable_v<RenderSnapshot>);
+static_assert(offsetof(RenderSnapshot, entities) == 64);
+static_assert(sizeof(RenderSnapshot) >= 2600000u && sizeof(RenderSnapshot) <= 3200000u);
+
+} // namespace ron::bridge

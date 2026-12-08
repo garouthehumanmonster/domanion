@@ -1,0 +1,88 @@
+#version 460 core
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std140, binding = BIND_UBO_VFX) uniform VfxUbo {
+    vec4 u_time_depth;   // x=dt, y=near, z=far, w=inv_soft_range
+    vec4 u_env;          // x=ocean_y, y=drag, z=time_s, w=flags(bits)
+    vec4 u_cam_right;
+    vec4 u_cam_up;
+    vec4 u_cam_pos;
+    vec4 u_screen_info;
+    uvec4 u_counts;      // x=max_particles, y=spawn_count
+    vec4 u_pad2;
+};
+
+struct Particle {
+    vec4 pos_age;
+    vec4 vel_life;
+    vec4 color_alpha;
+    vec4 size_grav_meta;
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLES) buffer ParticlePool {
+    Particle particles[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_ALIVE_A) readonly buffer AliveIn {
+    uint alive_in[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_ALIVE_B) writeonly buffer AliveOut {
+    uint alive_out[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_FREE) writeonly buffer FreeStack {
+    uint free_stack[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_CTRL) buffer ControlBuf {
+    uint draw_count;
+    uint draw_instance_count;
+    uint draw_first;
+    uint draw_base_instance;
+    uint free_top;
+    uint alive_in_count;
+    uint alive_out_count;
+    uint spawn_count;
+    uint sim_groups_x;
+    uint sim_groups_y;
+    uint sim_groups_z;
+    uint dropped_spawns;
+    uint pad[4];
+} ctrl;
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= ctrl.alive_in_count) return;
+
+    uint slot = alive_in[idx];
+    Particle p = particles[slot];
+
+    float dt = u_time_depth.x;
+    float age = p.pos_age.w + dt;
+
+    if (p.vel_life.w <= 0.0 || age >= p.vel_life.w) {
+        // Return expired slot to free stack (exact conservation)
+        uint push_idx = atomicAdd(ctrl.free_top, 1u);
+        if (push_idx < u_counts.x) {
+            free_stack[push_idx] = slot;
+        }
+        return;
+    }
+
+    vec3 vel = p.vel_life.xyz;
+    vel.y += p.size_grav_meta.z * dt;
+    float drag = max(u_env.y, 0.0);
+    vel *= max(0.0, 1.0 - drag * dt);
+
+    p.pos_age.xyz += vel * dt;
+    p.pos_age.w = age;
+    p.vel_life.xyz = vel;
+    particles[slot] = p;
+
+    uint out_idx = atomicAdd(ctrl.alive_out_count, 1u);
+    if (out_idx < u_counts.x) {
+        alive_out[out_idx] = slot;
+    }
+}

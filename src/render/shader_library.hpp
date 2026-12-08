@@ -42,6 +42,14 @@ enum class ProgramId : u32 {
     BarDraw,
     ShadowSelfTest,
     PbrSelfTest,
+    VfxSpawn,
+    VfxSim,
+    VfxFinalize,
+    ParticleDraw,
+    BloomPrefilter,
+    BloomDown,
+    BloomUp,
+    TonemapAces,
     COUNT
 };
 

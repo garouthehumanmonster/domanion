@@ -317,6 +317,78 @@ static const ShaderDesc K_DESCS[static_cast<size_t>(ProgramId::COUNT)] = {
         "pbr_selftest.comp",
         {},
         0
+    },
+    // VfxSpawn
+    ShaderDesc{
+        "VfxSpawn",
+        nullptr,
+        nullptr,
+        "vfx_spawn.comp",
+        {},
+        0
+    },
+    // VfxSim
+    ShaderDesc{
+        "VfxSim",
+        nullptr,
+        nullptr,
+        "vfx_sim.comp",
+        {},
+        0
+    },
+    // VfxFinalize
+    ShaderDesc{
+        "VfxFinalize",
+        nullptr,
+        nullptr,
+        "vfx_finalize.comp",
+        {},
+        0
+    },
+    // ParticleDraw
+    ShaderDesc{
+        "ParticleDraw",
+        "particle.vert",
+        "particle.frag",
+        nullptr,
+        {},
+        0
+    },
+    // BloomPrefilter
+    ShaderDesc{
+        "BloomPrefilter",
+        nullptr,
+        nullptr,
+        "bloom_prefilter.comp",
+        {},
+        0
+    },
+    // BloomDown
+    ShaderDesc{
+        "BloomDown",
+        nullptr,
+        nullptr,
+        "bloom_down.comp",
+        {},
+        0
+    },
+    // BloomUp
+    ShaderDesc{
+        "BloomUp",
+        nullptr,
+        nullptr,
+        "bloom_up.comp",
+        {},
+        0
+    },
+    // TonemapAces
+    ShaderDesc{
+        "TonemapAces",
+        "fullscreen.vert",
+        "tonemap.frag",
+        nullptr,
+        { "RON_POSTFX=1" },
+        1
     }
 };
 

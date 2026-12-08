@@ -1,0 +1,77 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(std140, binding = BIND_UBO_TONEMAP) uniform TonemapUbo {
+    vec4 u_params0; // x=exposure, y=bloom_intensity, z=bloom_threshold, w=bloom_knee
+    vec4 u_params1; // x=dither_strength, y=bloom_radius, z=flags(bits), w=screen_w(bits)
+    vec4 u_params2; // x=screen_h(bits), y=inv_screen_w, z=inv_screen_h, w=pad0
+    vec4 u_pad1;
+};
+
+layout(binding = TEX_HDR) uniform sampler2D u_src;
+layout(binding = IMG_BLOOM_DST, r11f_g11f_b10f) uniform writeonly image2D u_dst;
+
+layout(location = 0) uniform ivec2 u_dst_size;
+layout(location = 1) uniform vec2 u_src_texel;
+
+vec3 sanitize_hdr(vec3 c) {
+    bvec3 bad = bvec3(isnan(c.x) || isinf(c.x), isnan(c.y) || isinf(c.y), isnan(c.z) || isinf(c.z));
+    c = mix(c, vec3(0.0), bad);
+    return clamp(c, vec3(0.0), vec3(65000.0));
+}
+
+float karis_weight(vec3 c) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return 1.0 / (1.0 + l);
+}
+
+vec3 soft_threshold(vec3 c, float threshold, float knee) {
+    float br = max(c.r, max(c.g, c.b));
+    float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / max(4.0 * knee, 1e-5);
+    float contrib = max(soft, br - threshold) / max(br, 1e-5);
+    return c * max(contrib, 0.0);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= u_dst_size.x || gid.y >= u_dst_size.y) return;
+
+    vec2 uv = (vec2(gid) + 0.5) / vec2(u_dst_size);
+    vec2 t = u_src_texel;
+
+    // 13-tap CoD downsample with Karis Average firefly suppression
+    vec3 a = sanitize_hdr(textureLod(u_src, uv + vec2(-2.0, -2.0) * t, 0.0).rgb);
+    vec3 b = sanitize_hdr(textureLod(u_src, uv + vec2( 0.0, -2.0) * t, 0.0).rgb);
+    vec3 c = sanitize_hdr(textureLod(u_src, uv + vec2( 2.0, -2.0) * t, 0.0).rgb);
+
+    vec3 d = sanitize_hdr(textureLod(u_src, uv + vec2(-2.0,  0.0) * t, 0.0).rgb);
+    vec3 e = sanitize_hdr(textureLod(u_src, uv,                       0.0).rgb);
+    vec3 f = sanitize_hdr(textureLod(u_src, uv + vec2( 2.0,  0.0) * t, 0.0).rgb);
+
+    vec3 g = sanitize_hdr(textureLod(u_src, uv + vec2(-2.0,  2.0) * t, 0.0).rgb);
+    vec3 h = sanitize_hdr(textureLod(u_src, uv + vec2( 0.0,  2.0) * t, 0.0).rgb);
+    vec3 i = sanitize_hdr(textureLod(u_src, uv + vec2( 2.0,  2.0) * t, 0.0).rgb);
+
+    vec3 j = sanitize_hdr(textureLod(u_src, uv + vec2(-1.0, -1.0) * t, 0.0).rgb);
+    vec3 k = sanitize_hdr(textureLod(u_src, uv + vec2( 1.0, -1.0) * t, 0.0).rgb);
+    vec3 l = sanitize_hdr(textureLod(u_src, uv + vec2(-1.0,  1.0) * t, 0.0).rgb);
+    vec3 m = sanitize_hdr(textureLod(u_src, uv + vec2( 1.0,  1.0) * t, 0.0).rgb);
+
+    vec3 g0 = (j + k + l + m) * 0.25;
+    vec3 g1 = (a + b + d + e) * 0.25;
+    vec3 g2 = (b + c + e + f) * 0.25;
+    vec3 g3 = (d + e + g + h) * 0.25;
+    vec3 g4 = (e + f + h + i) * 0.25;
+
+    float w0 = 0.5   * karis_weight(g0);
+    float w1 = 0.125 * karis_weight(g1);
+    float w2 = 0.125 * karis_weight(g2);
+    float w3 = 0.125 * karis_weight(g3);
+    float w4 = 0.125 * karis_weight(g4);
+
+    vec3 col = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1e-5);
+    col = soft_threshold(col, u_params0.z, u_params0.w);
+    imageStore(u_dst, gid, vec4(sanitize_hdr(col), 1.0));
+}

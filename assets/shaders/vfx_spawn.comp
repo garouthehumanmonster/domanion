@@ -1,0 +1,83 @@
+#version 460 core
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std140, binding = BIND_UBO_VFX) uniform VfxUbo {
+    vec4 u_time_depth;   // x=dt, y=near, z=far, w=inv_soft_range
+    vec4 u_env;          // x=ocean_y, y=drag, z=time_s, w=flags(bits)
+    vec4 u_cam_right;
+    vec4 u_cam_up;
+    vec4 u_cam_pos;
+    vec4 u_screen_info;  // x=w, y=h, z=1/w, w=1/h
+    uvec4 u_counts;      // x=max_particles, y=spawn_count, z=pad0, w=pad1
+    vec4 u_pad2;
+};
+
+struct Particle {
+    vec4 pos_age;
+    vec4 vel_life;
+    vec4 color_alpha;
+    vec4 size_grav_meta; // x=size_start, y=size_end, z=gravity, w=uintBitsToFloat(packed_meta)
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLES) writeonly buffer ParticlePool {
+    Particle particles[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_SPAWN) readonly buffer SpawnRing {
+    Particle spawns[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_ALIVE_A) buffer AliveIn {
+    uint alive_in[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_FREE) readonly buffer FreeStack {
+    uint free_stack[];
+};
+
+layout(std430, binding = BIND_SSBO_PARTICLE_CTRL) buffer ControlBuf {
+    uint draw_count;
+    uint draw_instance_count;
+    uint draw_first;
+    uint draw_base_instance;
+    uint free_top;
+    uint alive_in_count;
+    uint alive_out_count;
+    uint spawn_count;
+    uint sim_groups_x;
+    uint sim_groups_y;
+    uint sim_groups_z;
+    uint dropped_spawns;
+    uint pad[4];
+} ctrl;
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= u_counts.y) return;
+
+    // Lock-free CAS pop from free_stack (prevents uint underflow when pool is full)
+    uint old_top = atomicAdd(ctrl.free_top, 0u);
+    bool popped = false;
+    uint slot = 0u;
+    while (old_top > 0u) {
+        uint prev = atomicCompSwap(ctrl.free_top, old_top, old_top - 1u);
+        if (prev == old_top) {
+            slot = free_stack[old_top - 1u];
+            popped = true;
+            break;
+        }
+        old_top = prev;
+    }
+
+    if (!popped) {
+        atomicAdd(ctrl.dropped_spawns, 1u);
+        return;
+    }
+
+    particles[slot] = spawns[idx];
+    uint dst = atomicAdd(ctrl.alive_in_count, 1u);
+    if (dst < u_counts.x) {
+        alive_in[dst] = slot;
+    }
+}

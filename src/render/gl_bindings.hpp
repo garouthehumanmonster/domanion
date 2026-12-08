@@ -66,7 +66,19 @@
     X(RON_SHADOW_CASCADES, 4, u32, "4") \
     X(RON_TERRAIN_SHADOW_STEPS, 48, u32, "48") \
     X(RON_TERRAIN_SHADOW_REACH, 1100.0f, float, "1100.0") \
-    X(RON_TERRAIN_SHADOW_BIAS, 0.5f, float, "0.5")
+    X(RON_TERRAIN_SHADOW_BIAS, 0.5f, float, "0.5") \
+    X(BIND_UBO_VFX, 7, u32, "7") \
+    X(BIND_UBO_TONEMAP, 8, u32, "8") \
+    X(BIND_SSBO_PARTICLES, 15, u32, "15") \
+    X(BIND_SSBO_PARTICLE_SPAWN, 16, u32, "16") \
+    X(BIND_SSBO_PARTICLE_ALIVE_A, 17, u32, "17") \
+    X(BIND_SSBO_PARTICLE_ALIVE_B, 18, u32, "18") \
+    X(BIND_SSBO_PARTICLE_FREE, 19, u32, "19") \
+    X(BIND_SSBO_PARTICLE_CTRL, 20, u32, "20") \
+    X(TEX_SCENE_DEPTH, 22, u32, "22") \
+    X(TEX_VFX_ATLAS, 23, u32, "23") \
+    X(TEX_BLOOM_SRC, 24, u32, "24") \
+    X(IMG_BLOOM_DST, 5, u32, "5")
 
 namespace ron::render {
 

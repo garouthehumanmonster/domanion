@@ -234,6 +234,9 @@ set(RON_RENDER_SOURCES
     src/render/ui_atlas.cpp
     src/render/lighting_system.cpp
     src/render/marks_renderer.cpp
+    src/render/vfx_atlas.cpp
+    src/render/particle_system.cpp
+    src/render/postfx_system.cpp
 )
 
 add_library(ron_render STATIC ${RON_RENDER_SOURCES})
@@ -290,6 +293,7 @@ set(RON_RENDER_TEST_SOURCES
     tests/render/test_light_gpu.cpp
     tests/render/test_shadow_gpu.cpp
     tests/render/test_lit_scene.cpp
+    tests/render/test_vfx_postfx.cpp
 )
 
 add_executable(ron_render_tests ${RON_RENDER_TEST_SOURCES})

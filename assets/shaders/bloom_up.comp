@@ -1,0 +1,44 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = TEX_BLOOM_SRC) uniform sampler2D u_src_up;   // bloom_up mip N+1 (or bloom_down bottom mip)
+layout(binding = TEX_HDR)       uniform sampler2D u_src_down; // bloom_down mip N
+layout(binding = IMG_BLOOM_DST, r11f_g11f_b10f) uniform writeonly image2D u_dst; // bloom_up mip N
+
+layout(location = 0) uniform ivec2 u_dst_size;
+layout(location = 1) uniform vec2 u_src_texel;
+layout(location = 2) uniform float u_src_mip;
+layout(location = 3) uniform float u_dst_mip;
+layout(location = 4) uniform float u_radius;
+
+vec3 sanitize_hdr(vec3 c) {
+    bvec3 bad = bvec3(isnan(c.x) || isinf(c.x), isnan(c.y) || isinf(c.y), isnan(c.z) || isinf(c.z));
+    c = mix(c, vec3(0.0), bad);
+    return clamp(c, vec3(0.0), vec3(65000.0));
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= u_dst_size.x || gid.y >= u_dst_size.y) return;
+
+    vec2 uv = (vec2(gid) + 0.5) / vec2(u_dst_size);
+    vec2 r = u_src_texel * u_radius;
+
+    // 9-tap tent upsample from higher mip
+    vec3 s  = textureLod(u_src_up, uv + vec2(-r.x, -r.y), u_src_mip).rgb * 1.0;
+    s      += textureLod(u_src_up, uv + vec2( 0.0, -r.y), u_src_mip).rgb * 2.0;
+    s      += textureLod(u_src_up, uv + vec2( r.x, -r.y), u_src_mip).rgb * 1.0;
+
+    s      += textureLod(u_src_up, uv + vec2(-r.x,  0.0), u_src_mip).rgb * 2.0;
+    s      += textureLod(u_src_up, uv,                    u_src_mip).rgb * 4.0;
+    s      += textureLod(u_src_up, uv + vec2( r.x,  0.0), u_src_mip).rgb * 2.0;
+
+    s      += textureLod(u_src_up, uv + vec2(-r.x,  r.y), u_src_mip).rgb * 1.0;
+    s      += textureLod(u_src_up, uv + vec2( 0.0,  r.y), u_src_mip).rgb * 2.0;
+    s      += textureLod(u_src_up, uv + vec2( r.x,  r.y), u_src_mip).rgb * 1.0;
+    s *= (1.0 / 16.0);
+
+    vec3 base = textureLod(u_src_down, uv, u_dst_mip).rgb;
+    imageStore(u_dst, gid, vec4(sanitize_hdr(base + s), 1.0));
+}

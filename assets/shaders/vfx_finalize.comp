@@ -1,0 +1,39 @@
+#version 460 core
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = BIND_SSBO_PARTICLE_CTRL) buffer ControlBuf {
+    uint draw_count;
+    uint draw_instance_count;
+    uint draw_first;
+    uint draw_base_instance;
+    uint free_top;
+    uint alive_in_count;
+    uint alive_out_count;
+    uint spawn_count;
+    uint sim_groups_x;
+    uint sim_groups_y;
+    uint sim_groups_z;
+    uint dropped_spawns;
+    uint pad[4];
+} ctrl;
+
+// u_phase == 0: prepare DispatchIndirectCommand from alive_in_count before vfx_sim.comp
+// u_phase == 1: finalize DrawArraysIndirectCommand from alive_out_count after vfx_sim.comp
+layout(location = 0) uniform uint u_phase;
+
+void main() {
+    if (u_phase == 0u) {
+        ctrl.sim_groups_x = (ctrl.alive_in_count + 63u) / 64u;
+        ctrl.sim_groups_y = 1u;
+        ctrl.sim_groups_z = 1u;
+        ctrl.alive_out_count = 0u;
+    } else {
+        ctrl.draw_count = ctrl.alive_out_count * 6u;
+        ctrl.draw_instance_count = 1u;
+        ctrl.draw_first = 0u;
+        ctrl.draw_base_instance = 0u;
+        ctrl.alive_in_count = ctrl.alive_out_count;
+        ctrl.alive_out_count = 0u;
+    }
+}

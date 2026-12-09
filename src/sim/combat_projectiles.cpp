@@ -1,0 +1,369 @@
+#include "combat_projectiles.hpp"
+#include <cstring>
+
+namespace ron {
+
+void ProjectileStore::init() noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wclass-memaccess"
+#endif
+    std::memset(this, 0, sizeof(ProjectileStore));
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+    active_count = 0u;
+    total_fired = 0u;
+    total_intercepted = 0u;
+    total_impacts = 0u;
+}
+
+Result<u32> ProjectileStore::spawn(
+    EntityHandle owner_h,
+    EntityHandle target_h,
+    u8 pid,
+    ProjectileKind pkind,
+    Vec3fx start_pos,
+    Vec3fx velocity,
+    fx32 grav,
+    i32 base_damage,
+    fx32 splash_m,
+    u16 ttl,
+    bool can_intercept) noexcept
+{
+    if (active_count >= MAX_PROJECTILES) {
+        return Result<u32>::err(ErrorCode::OutOfMemory);
+    }
+    const u32 idx = active_count++;
+    pos[idx]           = start_pos;
+    vel[idx]           = velocity;
+    gravity[idx]       = grav;
+    splash_radius[idx] = splash_m;
+    damage[idx]        = base_damage;
+    owner[idx]         = owner_h;
+    target[idx]        = target_h;
+    ttl_ticks[idx]     = ttl;
+    player_id[idx]     = pid;
+    kind[idx]          = static_cast<u8>(pkind);
+    interceptable[idx] = can_intercept ? 1u : 0u;
+    pad_slot[idx]      = 0u;
+    total_fired++;
+    return Result<u32>::ok(idx);
+}
+
+void ProjectileStore::remove_at_dense(u32 idx) noexcept {
+    if (idx >= active_count) return;
+    const u32 last = active_count - 1u;
+    if (idx != last) {
+        pos[idx]           = pos[last];
+        vel[idx]           = vel[last];
+        gravity[idx]       = gravity[last];
+        splash_radius[idx] = splash_radius[last];
+        damage[idx]        = damage[last];
+        owner[idx]         = owner[last];
+        target[idx]        = target[last];
+        ttl_ticks[idx]     = ttl_ticks[last];
+        player_id[idx]     = player_id[last];
+        kind[idx]          = kind[last];
+        interceptable[idx] = interceptable[last];
+        pad_slot[idx]      = pad_slot[last];
+    }
+    pos[last]           = {};
+    vel[last]           = {};
+    gravity[last]       = {};
+    splash_radius[last] = {};
+    damage[last]        = 0;
+    owner[last]         = NULL_ENTITY;
+    target[last]        = NULL_ENTITY;
+    ttl_ticks[last]     = 0u;
+    player_id[last]     = 0u;
+    kind[last]          = 0u;
+    interceptable[last] = 0u;
+    pad_slot[last]      = 0u;
+    active_count = last;
+}
+
+ArmorFacing classify_armor_facing(Vec3fx incoming_vel, Angle16 target_heading) noexcept {
+    const Vec2fx v_xz{ incoming_vel.x, incoming_vel.z };
+    const fx32 horiz_speed = v_xz.length();
+    // Steep plunging trajectory (e.g. top-attack ATGM / artillery) -> Top armor
+    if (incoming_vel.y.raw < -horiz_speed.raw && horiz_speed.raw >= 0) {
+        return ArmorFacing::Top;
+    }
+
+    const Vec2fx in_dir = normalize_safe(v_xz);
+    const Vec2fx fwd = Vec2fx::from_angle(target_heading, fx32::one());
+    // Incoming velocity points INTO the target:
+    // Head-on (front hit): dot(in_dir, fwd) < -0.5  (i.e. < -32768 in Q16.16)
+    // Rear hit:            dot(in_dir, fwd) > +0.5  (i.e. > +32768 in Q16.16)
+    const i64 d_q32 = in_dir.dot_exact(fwd).raw;
+    if (d_q32 <= -(1LL << 31)) return ArmorFacing::Front;
+    if (d_q32 >=  (1LL << 31)) return ArmorFacing::Rear;
+    return ArmorFacing::Side;
+}
+
+i32 apply_directional_armor(i32 base_damage, MovementDomain target_domain, ArmorFacing facing) noexcept {
+    if (base_damage <= 0) return 0;
+    if (target_domain != MovementDomain::Land_Heavy) {
+        return base_damage;
+    }
+    switch (facing) {
+        case ArmorFacing::Front: return (base_damage * 50) / 100;
+        case ArmorFacing::Side:  return base_damage;
+        case ArmorFacing::Rear:  return (base_damage * 150) / 100;
+        case ArmorFacing::Top:   return (base_damage * 175) / 100;
+    }
+    return base_damage;
+}
+
+void step_active_defense_intercepts(
+    ProjectileStore& projectiles,
+    EntityStore& entities,
+    const SpatialGrid& grid,
+    CombatTickStats& stats) noexcept
+{
+    // Recharge laser SHORAD capacitors deterministically (+5/tick up to 100)
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if (entities.archetype_id[d] == 3u && entities.capacitor_energy[d] < 100) {
+            entities.capacitor_energy[d] += 5;
+            if (entities.capacitor_energy[d] > 100) entities.capacitor_energy[d] = 100;
+        }
+    }
+
+    u32 defenders[64]{};
+    u32 i = 0u;
+    while (i < projectiles.active_count) {
+        if (projectiles.interceptable[i] == 0u) {
+            ++i;
+            continue;
+        }
+
+        const auto pkind = static_cast<ProjectileKind>(projectiles.kind[i]);
+        const u8 shooter_pid = projectiles.player_id[i];
+        const Vec2fx p_xz = projectiles.pos[i].xz();
+
+        // Query nearby defenders within 90 m (max Laser SHORAD range)
+        const u32 found = grid.query_radius(entities, p_xz, fx32::from_int(90), defenders, 64u);
+
+        bool intercepted = false;
+        for (u32 k = 0u; k < found; ++k) {
+            const u32 def_d = defenders[k];
+            if ((entities.flags[def_d] & EntityFlags::Alive) == 0u) continue;
+            if (entities.player_id[def_d] == shooter_pid) continue; // Don't intercept own shots
+
+            const Vec2fx delta = entities.curr_pos[def_d].xz() - p_xz;
+            const i64 dist_sq_m = (delta.length_sq().raw >> 32);
+
+            // 1. Laser SHORAD (archetype 3, capacitor >= 25, range <= 90 m)
+            if (entities.archetype_id[def_d] == 3u && entities.capacitor_energy[def_d] >= 25 &&
+                dist_sq_m <= 90LL * 90LL &&
+                (pkind == ProjectileKind::Atgm || pkind == ProjectileKind::Artillery || pkind == ProjectileKind::CruiseMissile))
+            {
+                entities.capacitor_energy[def_d] -= 25;
+                stats.laser_intercepts++;
+                intercepted = true;
+                break;
+            }
+
+            // 2. C-RAM (archetype 3, aps_charges > 0, range <= 60 m)
+            if (entities.archetype_id[def_d] == 3u && entities.aps_charges[def_d] > 0u &&
+                dist_sq_m <= 60LL * 60LL &&
+                (pkind == ProjectileKind::Artillery || pkind == ProjectileKind::CruiseMissile))
+            {
+                entities.aps_charges[def_d]--;
+                stats.cram_intercepts++;
+                intercepted = true;
+                break;
+            }
+
+            // 3. Hard-Kill APS (any unit with aps_charges > 0, range <= 14 m)
+            if (entities.aps_charges[def_d] > 0u && dist_sq_m <= 14LL * 14LL &&
+                (pkind == ProjectileKind::Atgm || pkind == ProjectileKind::TankShell))
+            {
+                entities.aps_charges[def_d]--;
+                stats.aps_intercepts++;
+                intercepted = true;
+                break;
+            }
+        }
+
+        if (intercepted) {
+            projectiles.total_intercepted++;
+            projectiles.remove_at_dense(i);
+        } else {
+            ++i;
+        }
+    }
+}
+
+namespace {
+
+void apply_damage_to_entity(EntityStore& entities, u32 d, i32 dmg, CombatTickStats& stats) noexcept {
+    if (dmg <= 0 || (entities.flags[d] & EntityFlags::PendingDestroy) != 0u) return;
+    if (entities.hp[d] > dmg) {
+        entities.hp[d] -= dmg;
+    } else {
+        entities.hp[d] = 0;
+        entities.flags[d] |= EntityFlags::PendingDestroy;
+        stats.kills++;
+    }
+    stats.hits_landed++;
+}
+
+} // namespace
+
+void step_projectiles_tick(
+    ProjectileStore& projectiles,
+    EntityStore& entities,
+    const SpatialGrid& grid,
+    CombatTickStats& stats) noexcept
+{
+    u32 hits[64]{};
+    u32 i = 0u;
+    while (i < projectiles.active_count) {
+        // Parabolic integration at 20 Hz (dt = 1/20 s)
+        projectiles.vel[i].y = projectiles.vel[i].y - integrate_dt_20hz(projectiles.gravity[i]);
+        projectiles.pos[i].x = projectiles.pos[i].x + integrate_dt_20hz(projectiles.vel[i].x);
+        projectiles.pos[i].y = projectiles.pos[i].y + integrate_dt_20hz(projectiles.vel[i].y);
+        projectiles.pos[i].z = projectiles.pos[i].z + integrate_dt_20hz(projectiles.vel[i].z);
+
+        bool detonated = false;
+        u32 direct_hit_d = INVALID_DENSE_IDX;
+
+        // Check direct collision against nearby enemy entities
+        const u8 shooter_pid = projectiles.player_id[i];
+        const Vec2fx p_xz = projectiles.pos[i].xz();
+        const u32 nearby = grid.query_radius(entities, p_xz, fx32::from_int(8), hits, 64u);
+        for (u32 k = 0u; k < nearby; ++k) {
+            const u32 td = hits[k];
+            if ((entities.flags[td] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.player_id[td] == shooter_pid) continue;
+
+            const fx32 r = entities.radius[td] + fx32::one();
+            const Vec2fx diff = entities.curr_pos[td].xz() - p_xz;
+            const i64 dist_sq = diff.length_sq().raw;
+            const i64 r_sq = static_cast<i64>(r.raw) * static_cast<i64>(r.raw);
+            // Altitude proximity check (within 6 m vertically)
+            const i32 dy = projectiles.pos[i].y.raw - entities.curr_pos[td].y.raw;
+            if (dist_sq <= r_sq && dy >= -(6 << 16) && dy <= (6 << 16)) {
+                direct_hit_d = td;
+                detonated = true;
+                break;
+            }
+        }
+
+        // Ground / terrain impact (y <= 0)
+        if (!detonated && projectiles.pos[i].y.raw <= 0) {
+            projectiles.pos[i].y = fx32::zero();
+            detonated = true;
+        }
+
+        if (detonated) {
+            projectiles.total_impacts++;
+            const fx32 splash = projectiles.splash_radius[i];
+            if (splash.raw > 0) {
+                const u32 splash_n = grid.query_radius(entities, p_xz, splash, hits, 64u);
+                for (u32 k = 0u; k < splash_n; ++k) {
+                    const u32 td = hits[k];
+                    if ((entities.flags[td] & EntityFlags::Alive) == 0u) continue;
+                    if (entities.player_id[td] == shooter_pid) continue;
+                    const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[td]);
+                    const i32 final_dmg = apply_directional_armor(
+                        projectiles.damage[i], static_cast<MovementDomain>(entities.domain[td]), facing);
+                    apply_damage_to_entity(entities, td, final_dmg, stats);
+                }
+            } else if (direct_hit_d != INVALID_DENSE_IDX) {
+                const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[direct_hit_d]);
+                const i32 final_dmg = apply_directional_armor(
+                    projectiles.damage[i], static_cast<MovementDomain>(entities.domain[direct_hit_d]), facing);
+                apply_damage_to_entity(entities, direct_hit_d, final_dmg, stats);
+            }
+            projectiles.remove_at_dense(i);
+            continue;
+        }
+
+        if (projectiles.ttl_ticks[i] <= 1u) {
+            projectiles.remove_at_dense(i);
+        } else {
+            projectiles.ttl_ticks[i]--;
+            ++i;
+        }
+    }
+}
+
+void step_unit_weapons_tick(
+    ProjectileStore& projectiles,
+    EntityStore& entities,
+    const SpatialGrid& grid,
+    CombatTickStats& stats) noexcept
+{
+    u32 candidates[32]{};
+    const u32 n = entities.active_count;
+    for (u32 d = 0u; d < n; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Static_Building) continue;
+        if (entities.weapon_cooldown_ticks[d] > 0u) continue;
+
+        const u8 pid = entities.player_id[d];
+        const u16 arch = entities.archetype_id[d];
+        // Supply UGV (archetype 6) is unarmed
+        if (arch == 6u) continue;
+
+        const fx32 range_m = (arch == 2u) ? fx32::from_int(75) : fx32::from_int(50);
+        const i32  dmg     = (arch == 2u) ? 45 : (arch == 1u ? 25 : 15);
+        const u16  cd      = (arch == 2u) ? 30u : 20u;
+        const auto pkind   = (arch == 2u) ? ProjectileKind::TankShell : ProjectileKind::Bullet;
+        const bool can_int = (arch == 2u);
+
+        // Prefer explicit target_entity if alive and in range
+        u32 target_d = INVALID_DENSE_IDX;
+        if (!entities.target_entity[d].is_null()) {
+            const u32 td = entities.resolve_dense(entities.target_entity[d]);
+            if (td != INVALID_DENSE_IDX && entities.player_id[td] != pid) {
+                const Vec2fx delta = entities.curr_pos[td].xz() - entities.curr_pos[d].xz();
+                if (delta.length() <= range_m) {
+                    target_d = td;
+                }
+            }
+        }
+
+        // Otherwise auto-acquire nearest enemy in range if Aggressive
+        if (target_d == INVALID_DENSE_IDX && entities.stance[d] == static_cast<u8>(StanceType::Aggressive)) {
+            const u32 found = grid.query_radius(entities, entities.curr_pos[d].xz(), range_m, candidates, 32u);
+            i64 best_dist_sq = 0x7FFFFFFFFFFFFFFFLL;
+            for (u32 k = 0u; k < found; ++k) {
+                const u32 td = candidates[k];
+                if (td == d || entities.player_id[td] == pid) continue;
+                if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u) continue;
+                const i64 dsq = (entities.curr_pos[td].xz() - entities.curr_pos[d].xz()).length_sq().raw;
+                if (dsq < best_dist_sq) {
+                    best_dist_sq = dsq;
+                    target_d = td;
+                }
+            }
+        }
+
+        if (target_d == INVALID_DENSE_IDX) continue;
+
+        const Vec2fx to_target = entities.curr_pos[target_d].xz() - entities.curr_pos[d].xz();
+        const Vec2fx dir = normalize_safe(to_target);
+        const fx32 speed = fx32::from_int(80);
+        const Vec3fx start_pos{ entities.curr_pos[d].x, entities.curr_pos[d].y + fx32::from_int(2), entities.curr_pos[d].z };
+        const Vec3fx vel{ dir.x * speed, fx32::from_int(2), dir.z * speed };
+
+        auto res = projectiles.spawn(
+            entities.handle[d], entities.handle[target_d], pid, pkind,
+            start_pos, vel, fx32::from_int(4), dmg, fx32::zero(), 60u, can_int);
+        if (res.is_ok()) {
+            entities.weapon_cooldown_ticks[d] = cd;
+            entities.turret_yaw[d] = Vec2fx::heading_of(to_target);
+            entities.flags[d] |= EntityFlags::Attacking;
+            stats.shots_fired++;
+        }
+    }
+}
+
+} // namespace ron

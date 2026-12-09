@@ -111,6 +111,34 @@ void SimBridge::extract_and_publish(
 
     dst.selected_count = selected_count;
 
+    // Gate 19: Mirror 512x512 territory_owner grid & 8-player economy HUD stats
+    std::memcpy(dst.territory_owner, sim.territory_owner, BRIDGE_OVERLAY_CELLS);
+    // Gate 23: Unpack observer player 0 Fog-of-War bitmask into 0/128/255 overlay
+    for (u32 c = 0u; c < BRIDGE_OVERLAY_CELLS; ++c) {
+        if ((sim.fow.visible_mask[c] & 1u) != 0u) {
+            dst.fog_vis[c] = 255u;
+        } else if ((sim.fow.explored_mask[c] & 1u) != 0u) {
+            dst.fog_vis[c] = 128u;
+        } else {
+            dst.fog_vis[c] = 0u;
+        }
+    }
+    dst.armageddon_clock = sim.strategic.armageddon_clock;
+    dst.match_over       = sim.strategic.match_over;
+    dst.winner_player_id = sim.strategic.winner_player_id;
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        const PlayerEconState& pe = sim.players[pid];
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+            dst.player_resources[pid][r] = pe.stockpile.milli[r] / ECON_MILLI_UNIT;
+            dst.player_income_pm[pid][r] = pe.income_per_min.milli[r] / ECON_MILLI_UNIT;
+        }
+        dst.player_pop_used[pid]        = pe.population_used;
+        dst.player_pop_cap[pid]         = pe.population_cap;
+        dst.player_territory_cells[pid] = pe.territory_cells;
+        dst.player_age[pid]             = pe.current_age;
+        dst.player_alive[pid]           = pe.alive;
+    }
+
     // Transfer pending events into the published snapshot and reset pending ring
     dst.events.count   = pending_events_.count;
     dst.events.dropped = pending_events_.dropped;

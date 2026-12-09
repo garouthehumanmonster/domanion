@@ -71,6 +71,12 @@ set(RON_SIM_SOURCES
     src/sim/game_db.cpp
     src/sim/spatial_grid.cpp
     src/sim/flowfield.cpp
+    src/sim/orca_steering.cpp
+    src/sim/economy_territory.cpp
+    src/sim/buildings_tech.cpp
+    src/sim/combat_projectiles.cpp
+    src/sim/warfare_fow.cpp
+    src/sim/strategic_ai.cpp
 )
 
 add_library(ron_sim STATIC ${RON_SIM_SOURCES})
@@ -128,6 +134,8 @@ target_link_libraries(ron_assets PUBLIC ron_core)
 set(RON_BRIDGE_SOURCES
     src/bridge/step_accumulator.cpp
     src/bridge/sim_bridge.cpp
+    src/bridge/hud_audio.cpp
+    src/bridge/replay_save.cpp
 )
 
 add_library(ron_bridge STATIC ${RON_BRIDGE_SOURCES})
@@ -164,6 +172,12 @@ set(RON_TEST_SOURCES
     tests/test_gate15_bridge.cpp
     tests/test_gate16_spatial.cpp
     tests/test_gate17_flowfield.cpp
+    tests/test_gate18_orca.cpp
+    tests/test_gate19_economy.cpp
+    tests/test_gate20_buildings.cpp
+    tests/test_gate21_22_combat.cpp
+    tests/test_gate23_24_warfare_ai.cpp
+    tests/test_gate25_29_game_systems.cpp
 )
 
 add_executable(ron_tests ${RON_TEST_SOURCES})
@@ -386,3 +400,46 @@ if(MINGW)
 endif()
 
 
+
+# Gate 26: Headless Skirmish Soak Executable (ron_soak)
+add_executable(ron_soak src/app/ron_soak_main.cpp)
+target_include_directories(ron_soak PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(ron_soak PRIVATE
+    -Wall -Wextra -Wpedantic -Wshadow -Werror=return-type
+    -march=x86-64-v2 -fno-exceptions -fno-rtti -fno-strict-aliasing
+    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<NOT:$<CONFIG:Debug>>:-O3 -fomit-frame-pointer>
+)
+target_compile_definitions(ron_soak PRIVATE
+    $<$<CONFIG:Debug>:RON_DEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG RON_DEBUG=0>
+)
+target_link_libraries(ron_soak PRIVATE ron_bridge ron_sim ron_core)
+if(MINGW)
+    target_link_options(ron_soak PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
+endif()
+
+# Gate 25-30: Playable 3D RTS Game Executable (dominion)
+add_executable(dominion src/app/dominion_main.cpp)
+target_include_directories(dominion PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include
+)
+target_compile_options(dominion PRIVATE
+    -Wall -Wextra -Wpedantic -Wshadow -Werror=return-type
+    -march=x86-64-v2 -fno-strict-aliasing
+    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<NOT:$<CONFIG:Debug>>:-O3 -fomit-frame-pointer>
+)
+target_compile_definitions(dominion PRIVATE
+    $<$<CONFIG:Debug>:RON_DEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG RON_DEBUG=0>
+    RON_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_link_libraries(dominion PRIVATE ron_render ron_bridge ron_sim glad SDL3::SDL3-static ron_core ron_assets)
+if(WIN32)
+    target_link_libraries(dominion PRIVATE winmm imm32 setupapi version ole32 oleaut32 gdi32 user32 shell32 advapi32)
+endif()
+if(MINGW)
+    target_link_options(dominion PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
+endif()

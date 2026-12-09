@@ -4,6 +4,11 @@
 #include "entity_soa.hpp"
 #include "command_bus.hpp"
 #include "spatial_grid.hpp"
+#include "economy_territory.hpp"
+#include "buildings_tech.hpp"
+#include "combat_projectiles.hpp"
+#include "warfare_fow.hpp"
+#include "strategic_ai.hpp"
 #include "core/prng.hpp"
 #include "core/task_graph.hpp"
 #include "core/job_system.hpp"
@@ -24,11 +29,21 @@ struct RON_CACHE_ALIGN SimState {
     u32              total_destroyed{0};
     u8               pad_header[24]{};
     EntityStore      entities;
+    PlayerEconState  players[MAX_PLAYERS];
+    TechState        techs[MAX_PLAYERS];
+    BuildingStore    buildings;
+    ProjectileStore  projectiles;
+    StrategicState   strategic;
+    FowGrid          fow;
+    u8               territory_owner[TERRITORY_CELLS];
 };
 
 static_assert(std::is_trivially_copyable_v<SimState>);
 static_assert(std::has_unique_object_representations_v<SimState>);
 static_assert(offsetof(SimState, entities) % CACHE_LINE_BYTES == 0);
+static_assert(offsetof(SimState, players) % CACHE_LINE_BYTES == 0);
+static_assert(offsetof(SimState, territory_owner) % CACHE_LINE_BYTES == 0);
+static_assert(sizeof(SimState) % CACHE_LINE_BYTES == 0);
 
 // -------------------------------------------------------------------------
 // SimWorld: 20 Hz Deterministic Simulation Manager

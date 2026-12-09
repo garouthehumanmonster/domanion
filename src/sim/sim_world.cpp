@@ -16,6 +16,17 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     state_->total_destroyed = 0;
     std::memset(state_->pad_header, 0, sizeof(state_->pad_header));
     state_->entities.init();
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        econ_init_player(state_->players[pid], true);
+    }
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        state_->techs[pid] = TechState{};
+    }
+    state_->buildings.init();
+    state_->projectiles.init();
+    state_->strategic.init();
+    state_->fow.init();
+    std::memset(state_->territory_owner, 0, sizeof(state_->territory_owner));
 
     auto cmd_res = cmd_bus_.init(match_arena);
     if (!cmd_res.is_ok()) {
@@ -40,6 +51,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             EntityStore& entities = world->state_->entities;
             for (u32 d = begin; d < end; ++d) {
                 entities.prev_pos[d] = entities.curr_pos[d];
+                entities.prev_velocity_xz[d] = entities.velocity_xz[d];
                 entities.prev_heading[d] = entities.curr_heading[d];
 
                 if (entities.weapon_cooldown_ticks[d] > 0) {
@@ -132,12 +144,52 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     }
                     break;
                 }
+                case CommandType::ConstructBuilding: {
+                    (void)building_place(
+                        world->state_->buildings, entities,
+                        world->state_->players, world->state_->techs,
+                        world->state_->territory_owner,
+                        cmd.player_id, static_cast<BuildingType>(cmd.param_id),
+                        cmd.target_xz, false);
+                    break;
+                }
+                case CommandType::TrainUnit: {
+                    // subject.raw carries building_uid when training from a building
+                    (void)building_enqueue_train(
+                        world->state_->buildings, world->state_->players,
+                        world->state_->techs, cmd.subject.raw,
+                        cmd.player_id, cmd.param_id);
+                    break;
+                }
+                case CommandType::ResearchTech: {
+                    if (cmd.player_id < MAX_PLAYERS) {
+                        (void)tech_try_research(
+                            world->state_->players[cmd.player_id],
+                            world->state_->techs[cmd.player_id],
+                            static_cast<u8>(cmd.param_id));
+                    }
+                    break;
+                }
+                case CommandType::AdvanceAge: {
+                    if (cmd.player_id < MAX_PLAYERS) {
+                        (void)tech_try_advance_age(
+                            world->state_->players[cmd.player_id],
+                            world->state_->techs[cmd.player_id],
+                            world->state_->buildings);
+                    }
+                    break;
+                }
+                case CommandType::StrategicPower: {
+                    if (cmd.param_id == 1u) {
+                        (void)strategic_launch_nuke(
+                            world->state_->strategic,
+                            world->state_->buildings,
+                            world->state_->projectiles,
+                            cmd.player_id, cmd.target_xz, world->state_->current_tick);
+                    }
+                    break;
+                }
                 case CommandType::Nop:
-                case CommandType::ConstructBuilding:
-                case CommandType::TrainUnit:
-                case CommandType::ResearchTech:
-                case CommandType::AdvanceAge:
-                case CommandType::StrategicPower:
                     break;
             }
         }
@@ -221,7 +273,17 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             });
         }
 
+        if (world->state_->projectiles.active_count > 0u) {
+            CombatTickStats cstats{};
+            step_active_defense_intercepts(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
+            step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
+        }
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
+        world->state_->total_spawned += buildings_step_tick(
+            world->state_->buildings, world->state_->entities,
+            world->state_->players, world->state_->techs,
+            world->state_->territory_owner, nullptr);
+        econ_step_tick(world->state_->players);
         world->state_->current_tick += 1u;
         world->state_->tick_rng.next_u64();
         world->spatial_grid_->build(world->state_->entities);

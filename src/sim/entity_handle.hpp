@@ -95,6 +95,7 @@ namespace EntityFlags {
     inline constexpr u32 Garrisoned        = 1u << 5;
     inline constexpr u32 StealthActive     = 1u << 6;
     inline constexpr u32 RadarActive       = 1u << 7;
+    inline constexpr u32 EwJamming         = 1u << 8;
 }
 
 } // namespace ron

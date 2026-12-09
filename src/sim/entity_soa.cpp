@@ -54,6 +54,7 @@ Result<EntityHandle> EntityStore::spawn(const SpawnParams& p) noexcept {
     flags[d]                 = EntityFlags::Alive;
     prev_pos[d]              = p.pos;
     curr_pos[d]              = p.pos;
+    prev_velocity_xz[d]      = {};
     velocity_xz[d]           = {};
     prev_heading[d]          = p.heading;
     curr_heading[d]          = p.heading;
@@ -93,6 +94,7 @@ void EntityStore::clear_dense_slot(u32 d) noexcept {
     flags[d]                 = 0;
     prev_pos[d]              = {};
     curr_pos[d]              = {};
+    prev_velocity_xz[d]      = {};
     velocity_xz[d]           = {};
     prev_heading[d]          = {0};
     curr_heading[d]          = {0};
@@ -123,6 +125,7 @@ void EntityStore::copy_dense_slot(u32 dst, u32 src) noexcept {
     flags[dst]                 = flags[src];
     prev_pos[dst]              = prev_pos[src];
     curr_pos[dst]              = curr_pos[src];
+    prev_velocity_xz[dst]      = prev_velocity_xz[src];
     velocity_xz[dst]           = velocity_xz[src];
     prev_heading[dst]          = prev_heading[src];
     curr_heading[dst]          = curr_heading[src];

@@ -134,6 +134,19 @@ struct RON_CACHE_ALIGN RenderSnapshot {
 
     // 2048 * 32 B + 8 B = ~64 KiB SimEvent ring for VFX/SFX/UI consumers
     SimEventRing events{};
+
+    // Gate 19 player economy HUD mirror (8 players x 6 resources in whole units + stats)
+    i64 player_resources[8][6]{};
+    i64 player_income_pm[8][6]{};
+    u32 player_pop_used[8]{};
+    u32 player_pop_cap[8]{};
+    u32 player_territory_cells[8]{};
+    u8  player_age[8]{};
+    u8  player_alive[8]{};
+    u8  armageddon_clock{12u};
+    u8  match_over{0u};
+    u8  winner_player_id{0xFFu};
+    u8  pad_strat[5]{};
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

@@ -46,6 +46,7 @@ struct RON_CACHE_ALIGN EntityStore {
     u32          flags[MAX_ENTITIES];
     Vec3fx       prev_pos[MAX_ENTITIES];
     Vec3fx       curr_pos[MAX_ENTITIES];
+    Vec2fx       prev_velocity_xz[MAX_ENTITIES];
     Vec2fx       velocity_xz[MAX_ENTITIES];
     Angle16      prev_heading[MAX_ENTITIES];
     Angle16      curr_heading[MAX_ENTITIES];

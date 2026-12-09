@@ -1,0 +1,203 @@
+#pragma once
+
+#include "economy_territory.hpp"
+#include "entity_soa.hpp"
+#include "core/result.hpp"
+#include <type_traits>
+
+namespace ron {
+
+inline constexpr u32 MAX_BUILDINGS      = 2048u;
+inline constexpr u32 BUILDING_QUEUE_CAP = 8u;
+inline constexpr u8  NUM_AGES           = 8u;
+inline constexpr u8  NUM_TECHS          = 16u;
+
+enum class BuildingType : u16 {
+    CityCenter   = 0,
+    Farm         = 1,
+    LumberCamp   = 2,
+    Mine         = 3,
+    OilWell      = 4,
+    Market       = 5,
+    University   = 6,
+    Barracks     = 7,
+    ArmorFactory = 8,
+    Airbase      = 9,
+    Fort         = 10,
+    MissileSilo  = 11,
+    Count        = 12,
+};
+
+// Tech bit indices (0..15) across 4 tracks x 4 tiers
+namespace TechBit {
+    inline constexpr u8 Civic1    = 0u;
+    inline constexpr u8 Civic2    = 1u;
+    inline constexpr u8 Civic3    = 2u;
+    inline constexpr u8 Civic4    = 3u;
+    inline constexpr u8 Military1 = 4u;
+    inline constexpr u8 Military2 = 5u;
+    inline constexpr u8 Military3 = 6u;
+    inline constexpr u8 Military4 = 7u;
+    inline constexpr u8 Commerce1 = 8u;
+    inline constexpr u8 Commerce2 = 9u;
+    inline constexpr u8 Commerce3 = 10u;
+    inline constexpr u8 Commerce4 = 11u;
+    inline constexpr u8 Science1  = 12u;
+    inline constexpr u8 Science2  = 13u;
+    inline constexpr u8 Science3  = 14u;
+    inline constexpr u8 Science4  = 15u;
+} // namespace TechBit
+
+struct AgeSpec {
+    u8             age_index{0u};
+    const char*    name{""};
+    ResourceBundle advance_cost{};
+    i64            base_commerce_cap_pm{150};
+    u32            pop_cap_bonus{0u};
+    fx32           city_border_bonus_m{};
+};
+
+struct BuildingSpec {
+    BuildingType   type{BuildingType::CityCenter};
+    u8             min_age{0u};
+    ResourceBundle cost{};
+    ResourceBundle income_pm{};
+    i32            max_hp{1000};
+    u16            build_ticks{100u};
+    fx32           radius_m{fx32::from_int(8)};
+    fx32           border_radius_m{};
+    u32            pop_cap_bonus{0u};
+};
+
+struct UnitTrainSpec {
+    u16            archetype_id{0u};
+    u8             min_age{0u};
+    u64            required_tech_mask{0ull};
+    ResourceBundle cost{};
+    u16            train_ticks{60u};
+    MovementDomain domain{MovementDomain::Land_Infantry};
+    i32            max_hp{100};
+    fx32           move_speed{fx32::from_int(8)};
+    fx32           radius_m{fx32::one()};
+    u8             aps_charges{0u};
+    i32            max_capacitor{0};
+};
+
+struct TechSpec {
+    u8             tech_id{0u};
+    u8             min_age{0u};
+    u8             track{0u}; // 0=Civic, 1=Military, 2=Commerce, 3=Science
+    u64            prereq_mask{0ull};
+    ResourceBundle cost{};
+};
+
+// -------------------------------------------------------------------------
+// TechState: 64-Byte POD per Player (8 Players = 512 B)
+// -------------------------------------------------------------------------
+struct RON_CACHE_ALIGN TechState {
+    u64 unlocked_mask{0ull};
+    u8  current_age{0u};    // 0 = Age I .. 7 = Age VIII
+    u8  civic_level{0u};
+    u8  military_level{0u};
+    u8  commerce_level{0u};
+    u8  science_level{0u};
+    u8  pad[51]{};
+
+    bool has_tech(u8 tech_id) const noexcept {
+        if (tech_id >= 64u) return false;
+        return (unlocked_mask & (1ull << tech_id)) != 0ull;
+    }
+};
+
+static_assert(sizeof(TechState) == 64);
+static_assert(std::is_trivially_copyable_v<TechState>);
+static_assert(std::has_unique_object_representations_v<TechState>);
+
+// -------------------------------------------------------------------------
+// BuildingStore: 2,048-Max Dense POD SoA inside SimState
+// -------------------------------------------------------------------------
+struct RON_CACHE_ALIGN BuildingStore {
+    u32 active_count{0u};
+    u32 next_uid{1u};
+    u8  territory_dirty{0u};
+    u8  pad_meta[55]{};
+
+    u32          uid[MAX_BUILDINGS];
+    u16          type_id[MAX_BUILDINGS];
+    u8           player_id[MAX_BUILDINGS];
+    u8           completed[MAX_BUILDINGS];
+    Vec3fx       pos[MAX_BUILDINGS];
+    fx32         radius[MAX_BUILDINGS];
+    fx32         territory_radius[MAX_BUILDINGS];
+    i32          hp[MAX_BUILDINGS];
+    i32          max_hp[MAX_BUILDINGS];
+    u16          build_progress_ticks[MAX_BUILDINGS];
+    u16          build_total_ticks[MAX_BUILDINGS];
+    u16          train_queue[MAX_BUILDINGS][BUILDING_QUEUE_CAP];
+    u8           train_queue_count[MAX_BUILDINGS];
+    u8           silo_missiles[MAX_BUILDINGS];
+    u16          train_ticks_left[MAX_BUILDINGS];
+    Vec2fx       rally_point_xz[MAX_BUILDINGS];
+    EntityHandle mirror_entity[MAX_BUILDINGS];
+
+    void init() noexcept;
+    u32 find_by_uid(u32 building_uid) const noexcept;
+    void remove_at_dense(u32 idx, EntityStore& entities) noexcept;
+};
+
+static_assert(std::is_trivially_copyable_v<BuildingStore>);
+static_assert(std::has_unique_object_representations_v<BuildingStore>);
+static_assert(sizeof(BuildingStore) % CACHE_LINE_BYTES == 0);
+
+// Static Age I-VIII, Building, Unit, and Tech data tables (zero-heap, ROM-safe)
+const AgeSpec&       get_age_spec(u8 age_index) noexcept;
+const BuildingSpec&  get_building_spec(BuildingType type) noexcept;
+const UnitTrainSpec& get_unit_train_spec(u16 archetype_id) noexcept;
+const TechSpec&      get_tech_spec(u8 tech_id) noexcept;
+
+// Place a building (validates Age, resources, territory, spawns Static_Building mirror entity).
+// Returns building UID on success.
+Result<u32> building_place(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState (&techs)[MAX_PLAYERS],
+    const u8 (&territory_owner)[TERRITORY_CELLS],
+    u8 player_id,
+    BuildingType type,
+    Vec2fx pos_xz,
+    bool instant_complete = false) noexcept;
+
+// Enqueue a unit for training at a completed building.
+Result<void> building_enqueue_train(
+    BuildingStore& buildings,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState (&techs)[MAX_PLAYERS],
+    u32 building_uid,
+    u8 player_id,
+    u16 unit_archetype_id) noexcept;
+
+// Research a tech bit for player_id (checks Age, prereqs, resources, updates bonuses).
+Result<void> tech_try_research(
+    PlayerEconState& player,
+    TechState& tech,
+    u8 tech_id) noexcept;
+
+// Advance player_id to current_age + 1 (Age I -> Age VIII).
+Result<void> tech_try_advance_age(
+    PlayerEconState& player,
+    TechState& tech,
+    BuildingStore& buildings) noexcept;
+
+// Step all buildings for one 20 Hz tick: construction progress, unit training spawns,
+// economy income/pop recalculation, and territory rebuild when dirty.
+// Returns count of units spawned this tick.
+u32 buildings_step_tick(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState (&techs)[MAX_PLAYERS],
+    u8 (&territory_owner)[TERRITORY_CELLS],
+    const u8* surface_grid_or_null = nullptr) noexcept;
+
+} // namespace ron

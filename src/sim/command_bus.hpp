@@ -31,6 +31,7 @@ namespace CommandFlags {
     inline constexpr u8 None             = 0;
     inline constexpr u8 ShiftQueueAppend = 1u << 0;
     inline constexpr u8 FormationMove    = 1u << 1;
+    inline constexpr u8 TargetSquad      = 1u << 2;
 }
 
 // -------------------------------------------------------------------------

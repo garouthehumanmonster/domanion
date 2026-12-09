@@ -70,6 +70,7 @@ set(RON_SIM_SOURCES
     src/sim/sim_world.cpp
     src/sim/game_db.cpp
     src/sim/spatial_grid.cpp
+    src/sim/flowfield.cpp
 )
 
 add_library(ron_sim STATIC ${RON_SIM_SOURCES})
@@ -162,6 +163,7 @@ set(RON_TEST_SOURCES
     tests/test_textures.cpp
     tests/test_gate15_bridge.cpp
     tests/test_gate16_spatial.cpp
+    tests/test_gate17_flowfield.cpp
 )
 
 add_executable(ron_tests ${RON_TEST_SOURCES})

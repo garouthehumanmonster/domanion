@@ -186,4 +186,112 @@ u32 apply_hostile_territory_attrition(
     return total_drained;
 }
 
+
+void ResourceNodeStore::init() noexcept {
+    std::memset(this, 0, sizeof(ResourceNodeStore));
+}
+
+void resource_nodes_populate(
+    ResourceNodeStore& nodes,
+    u64 seed,
+    const Vec2fx* capitals,
+    u32 num_players) noexcept
+{
+    nodes.init();
+    auto push_node = [&](Vec2fx pos, ResourceNodeKind k, u16 amount) {
+        if (nodes.active_count >= MAX_RESOURCE_NODES) return;
+        const i32 min_c = fx32::from_int(128).raw;
+        const i32 max_c = fx32::from_int(3968).raw;
+        if (pos.x.raw < min_c) pos.x.raw = min_c;
+        if (pos.x.raw > max_c) pos.x.raw = max_c;
+        if (pos.z.raw < min_c) pos.z.raw = min_c;
+        if (pos.z.raw > max_c) pos.z.raw = max_c;
+        const u32 idx = nodes.active_count++;
+        nodes.pos_xz[idx]           = pos;
+        nodes.kind[idx]             = static_cast<u8>(k);
+        nodes.claimed[idx]          = 0u;
+        nodes.amount_remaining[idx] = amount;
+    };
+
+    // Place local Timber & Metal near each player's starting capital
+    for (u32 p = 0u; p < num_players && capitals != nullptr; ++p) {
+        const Vec2fx cap = capitals[p];
+        push_node({ cap.x + fx32::from_int(65),  cap.z + fx32::from_int(45)  }, ResourceNodeKind::TimberForest,  5000u);
+        push_node({ cap.x - fx32::from_int(70),  cap.z - fx32::from_int(50)  }, ResourceNodeKind::MetalMountain, 4000u);
+        push_node({ cap.x + fx32::from_int(110), cap.z - fx32::from_int(90)  }, ResourceNodeKind::OilField,      3500u);
+        push_node({ cap.x - fx32::from_int(130), cap.z + fx32::from_int(120) }, ResourceNodeKind::AncientRuins,  1u);
+    }
+
+    // Place contested neutral Oil Fields and Ancient Ruins across the continent
+    u64 st = (seed ^ 0x9E3779B97F4A7C15ull) | 1ull;
+    auto next_u32 = [&]() -> u32 {
+        st ^= st << 13;
+        st ^= st >> 7;
+        st ^= st << 17;
+        return static_cast<u32>(st & 0xFFFFFFFFu);
+    };
+    for (u32 k = 0u; k < 16u; ++k) {
+        const i32 rx = 800 + static_cast<i32>(next_u32() % 2496u);
+        const i32 rz = 800 + static_cast<i32>(next_u32() % 2496u);
+        const ResourceNodeKind nk = (k % 2u == 0u) ? ResourceNodeKind::AncientRuins : ResourceNodeKind::OilField;
+        const u16 amt = (nk == ResourceNodeKind::AncientRuins) ? 1u : 4500u;
+        push_node({ fx32::from_int(rx), fx32::from_int(rz) }, nk, amt);
+    }
+}
+
+u32 step_resource_nodes_tick(
+    ResourceNodeStore& nodes,
+    const EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS]) noexcept
+{
+    u32 ruins_claimed = 0u;
+    const u32 n_ent = entities.active_count;
+    constexpr i64 HARVEST_RSQ = 24LL * 24LL; // 24 m gather radius
+    constexpr i64 RUINS_RSQ   = 20LL * 20LL; // 20 m ruins claim radius
+
+    for (u32 i = 0u; i < nodes.active_count; ++i) {
+        if (nodes.amount_remaining[i] == 0u) continue;
+        const auto nk = static_cast<ResourceNodeKind>(nodes.kind[i]);
+        if (nk == ResourceNodeKind::AncientRuins && nodes.claimed[i] != 0u) continue;
+
+        const i64 nx = static_cast<i64>(nodes.pos_xz[i].x.raw >> 16);
+        const i64 nz = static_cast<i64>(nodes.pos_xz[i].z.raw >> 16);
+
+        for (u32 d = 0u; d < n_ent; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+            const u8 pid = entities.player_id[d];
+            if (pid >= MAX_PLAYERS || players[pid].alive == 0u) continue;
+
+            const i64 ex = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+            const i64 ez = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+            const i64 dx = ex - nx;
+            const i64 dz = ez - nz;
+            const i64 dsq = dx * dx + dz * dz;
+
+            if (nk == ResourceNodeKind::AncientRuins) {
+                if (dsq <= RUINS_RSQ) {
+                    nodes.claimed[i] = 1u;
+                    nodes.amount_remaining[i] = 0u;
+                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 150LL * ECON_MILLI_UNIT;
+                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)]    += 150LL * ECON_MILLI_UNIT;
+                    ruins_claimed++;
+                    break;
+                }
+            } else if (entities.archetype_id[d] == ARCHETYPE_CITIZEN && dsq <= HARVEST_RSQ) {
+                const u32 ridx = (nk == ResourceNodeKind::TimberForest)
+                    ? static_cast<u32>(ResourceType::Timber)
+                    : (nk == ResourceNodeKind::MetalMountain
+                        ? static_cast<u32>(ResourceType::Metal)
+                        : static_cast<u32>(ResourceType::Oil));
+                players[pid].stockpile.milli[ridx] += 3LL * ECON_MILLI_UNIT;
+                if (nodes.amount_remaining[i] > 3u) nodes.amount_remaining[i] -= 3u;
+                else nodes.amount_remaining[i] = 0u;
+                if (nodes.amount_remaining[i] == 0u) break;
+            }
+        }
+    }
+    return ruins_claimed;
+}
+
 } // namespace ron

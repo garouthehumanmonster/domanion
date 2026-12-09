@@ -147,6 +147,38 @@ void SimBridge::extract_and_publish(
         rp.player_id   = sim.projectiles.player_id[i];
         rp.pad         = 0u;
     }
+
+    // Phase C+D: Mirror resource nodes & building status
+    const u32 rnc = (sim.resource_nodes.active_count <= BRIDGE_MAX_RESOURCE_NODES)
+                  ? sim.resource_nodes.active_count : BRIDGE_MAX_RESOURCE_NODES;
+    dst.resource_node_count = rnc;
+    for (u32 i = 0u; i < rnc; ++i) {
+        RenderResourceNode& rn = dst.resource_nodes[i];
+        rn.x       = fx32_to_f32(sim.resource_nodes.pos_xz[i].x);
+        rn.z       = fx32_to_f32(sim.resource_nodes.pos_xz[i].z);
+        rn.kind    = sim.resource_nodes.kind[i];
+        rn.claimed = sim.resource_nodes.claimed[i];
+        rn.amount  = sim.resource_nodes.amount_remaining[i];
+    }
+
+    const u32 bc = (sim.buildings.active_count <= BRIDGE_MAX_BUILDINGS)
+                 ? sim.buildings.active_count : BRIDGE_MAX_BUILDINGS;
+    dst.building_count = bc;
+    for (u32 i = 0u; i < bc; ++i) {
+        RenderBuildingInfo& bi = dst.buildings[i];
+        bi.x              = fx32_to_f32(sim.buildings.pos[i].x);
+        bi.z              = fx32_to_f32(sim.buildings.pos[i].z);
+        bi.rally_x        = fx32_to_f32(sim.buildings.rally_point_xz[i].x);
+        bi.rally_z        = fx32_to_f32(sim.buildings.rally_point_xz[i].z);
+        const u16 tot     = sim.buildings.build_total_ticks[i];
+        bi.progress       = (sim.buildings.completed[i] != 0u || tot == 0u)
+                          ? 1.0f
+                          : std::clamp(static_cast<float>(sim.buildings.build_progress_ticks[i]) / static_cast<float>(tot), 0.0f, 1.0f);
+        bi.player_id      = sim.buildings.player_id[i];
+        bi.type_id        = static_cast<u8>(sim.buildings.type_id[i]);
+        bi.garrison_count = sim.buildings.garrison_count[i];
+        bi.completed      = sim.buildings.completed[i];
+    }
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         const PlayerEconState& pe = sim.players[pid];
         for (u32 r = 0u; r < NUM_RESOURCES; ++r) {

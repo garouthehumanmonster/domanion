@@ -320,6 +320,37 @@ u32 RtsHudController::issue_stop_order(SimWorld& world, u8 local_player_id) noex
     return submitted;
 }
 
+u32 RtsHudController::issue_toggle_garrison(SimWorld& world, u8 local_player_id) noexcept {
+    BuildingStore& bs = world.state().buildings;
+    EntityStore& es = world.entities();
+
+    u32 target_b = bs.active_count;
+    for (u32 b = 0u; b < bs.active_count; ++b) {
+        if (bs.player_id[b] != local_player_id || bs.completed[b] == 0u) continue;
+        const auto bt = static_cast<BuildingType>(bs.type_id[b]);
+        if (bt == BuildingType::CityCenter || bt == BuildingType::Fort) {
+            target_b = b;
+            break;
+        }
+    }
+    if (target_b >= bs.active_count) return 0u;
+
+    u32 garrisoned = 0u;
+    if (selection_.count > 0u) {
+        for (u32 i = 0u; i < selection_.count; ++i) {
+            if (building_garrison_unit(bs, es, target_b, selection_.handles[i])) {
+                garrisoned++;
+            }
+        }
+        if (garrisoned > 0u) {
+            es.sweep_pending_destroys();
+            selection_.clear();
+            return garrisoned;
+        }
+    }
+    return building_ungarrison_all(bs, es, target_b);
+}
+
 Result<void> RtsHudController::issue_build(
     SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept
 {
@@ -343,7 +374,12 @@ Result<void> RtsHudController::issue_train(
     for (u32 b = 0u; b < bs.active_count; ++b) {
         if (bs.player_id[b] != player_id || bs.completed[b] == 0u) continue;
         const auto bt = static_cast<BuildingType>(bs.type_id[b]);
-        if (bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::Airbase) {
+        if (unit_archetype_id == ARCHETYPE_CITIZEN) {
+            if (bt == BuildingType::CityCenter) {
+                producer_uid = bs.uid[b];
+                break;
+            }
+        } else if (bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::Airbase) {
             producer_uid = bs.uid[b];
             break;
         }
@@ -419,7 +455,7 @@ void RtsHudController::build_command_card(
     out_slots[8]  = { "INFANTRY","T", CommandCardAction::TrainInfantry,   pop_ok && res[0] >= 50,               false };
     out_slots[9]  = { "MBT TANK","Y", CommandCardAction::TrainMbt,        pop_ok && res[2] >= 120,              false };
     out_slots[10] = { "NUKE",    "N", CommandCardAction::LaunchNuke,      age >= 6u && snap.armageddon_clock > 0u, nuke_mode_ };
-    out_slots[11] = { "STOP",    "S", CommandCardAction::StopUnits,       selection_.count > 0u,                false };
+    out_slots[11] = { "CITIZEN", "K", CommandCardAction::TrainCitizen,    pop_ok && res[0] >= 50,               false };
 }
 
 void RtsHudController::format_hud_status(

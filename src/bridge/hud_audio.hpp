@@ -65,6 +65,7 @@ enum class CommandCardAction : u8 {
     TrainMbt        = 10,
     LaunchNuke      = 11,
     StopUnits       = 12,
+    TrainCitizen    = 13,
 };
 
 struct CommandCardSlot {
@@ -134,6 +135,7 @@ public:
         bool attack_move = false) noexcept;
 
     u32 issue_stop_order(SimWorld& world, u8 local_player_id) noexcept;
+    u32 issue_toggle_garrison(SimWorld& world, u8 local_player_id) noexcept;
 
     // Hotkey command helpers
     Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept;

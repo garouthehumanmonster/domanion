@@ -268,11 +268,103 @@ RON_TEST(Game_PhaseB_ControlGroupsCommandCardAndBuildMode) {
     bridge::CommandCardSlot slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
     hud.build_command_card(br.front(), 0u, slots);
     RON_EXPECT_TRUE(slots[4].active);  // Barracks active
-    RON_EXPECT_TRUE(slots[11].enabled); // Stop enabled because 1 unit selected
+    RON_EXPECT_TRUE(slots[11].enabled); // Citizen enabled (Food >= 50 & pop headroom)
     RON_EXPECT_EQ(hud.issue_stop_order(world, 0u), 1u);
 
     hud.cancel_all_modes();
     RON_EXPECT_TRUE(!hud.has_pending_build());
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+
+RON_TEST(Game_PhaseC_ResourceNodesCitizenAndGarrison) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 3301ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    // Place a completed CityCenter for player 0
+    const Vec2fx cap_pos = { fx32::from_int(1200), fx32::from_int(1200) };
+    RON_CHECK(building_place(
+        world.state().buildings, world.entities(),
+        world.state().players, world.state().techs, world.state().territory_owner,
+        0u, BuildingType::CityCenter, cap_pos, true).is_ok());
+
+    // Populate deterministic map resource nodes
+    const Vec2fx caps[2] = { cap_pos, { fx32::from_int(2800), fx32::from_int(2800) } };
+    resource_nodes_populate(world.state().resource_nodes, 3301ull, caps, 2u);
+    RON_EXPECT_TRUE(world.state().resource_nodes.active_count >= 16u);
+
+    // Find a Timber node and an Ancient Ruins node
+    u32 timber_idx = MAX_RESOURCE_NODES;
+    u32 ruins_idx  = MAX_RESOURCE_NODES;
+    for (u32 i = 0u; i < world.state().resource_nodes.active_count; ++i) {
+        const auto k = static_cast<ResourceNodeKind>(world.state().resource_nodes.kind[i]);
+        if (k == ResourceNodeKind::TimberForest && timber_idx == MAX_RESOURCE_NODES) timber_idx = i;
+        if (k == ResourceNodeKind::AncientRuins && ruins_idx  == MAX_RESOURCE_NODES) ruins_idx  = i;
+    }
+    RON_CHECK(timber_idx < world.state().resource_nodes.active_count);
+    RON_CHECK(ruins_idx  < world.state().resource_nodes.active_count);
+
+    // Spawn a Citizen right next to the Timber node and an Infantry next to the Ruins node
+    SpawnParams sp_cit{};
+    sp_cit.player_id    = 0u;
+    sp_cit.archetype_id = ARCHETYPE_CITIZEN;
+    sp_cit.domain       = MovementDomain::Land_Infantry;
+    sp_cit.pos          = Vec3fx::from_xz(world.state().resource_nodes.pos_xz[timber_idx], fx32::zero());
+    sp_cit.radius       = fx32::one();
+    sp_cit.max_hp       = 60;
+    auto h_cit = world.entities().spawn(sp_cit);
+    RON_CHECK(h_cit.is_ok());
+
+    SpawnParams sp_inf{};
+    sp_inf.player_id    = 0u;
+    sp_inf.archetype_id = 0u;
+    sp_inf.domain       = MovementDomain::Land_Infantry;
+    sp_inf.pos          = Vec3fx::from_xz(world.state().resource_nodes.pos_xz[ruins_idx], fx32::zero());
+    sp_inf.radius       = fx32::one();
+    sp_inf.max_hp       = 100;
+    auto h_inf = world.entities().spawn(sp_inf);
+    RON_CHECK(h_inf.is_ok());
+
+    const i64 timber_before = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Timber)];
+    const i64 know_before   = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)];
+    const i64 wealth_before = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Wealth)];
+
+    const u32 claimed = step_resource_nodes_tick(
+        world.state().resource_nodes, world.entities(), world.state().players);
+    RON_EXPECT_EQ(claimed, 1u);
+    RON_EXPECT_TRUE(world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Timber)] > timber_before);
+    RON_EXPECT_EQ(world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)], know_before + 150LL * ECON_MILLI_UNIT);
+    RON_EXPECT_EQ(world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Wealth)],    wealth_before + 150LL * ECON_MILLI_UNIT);
+    RON_EXPECT_EQ(world.state().resource_nodes.claimed[ruins_idx], 1u);
+
+    // Train a Citizen via HUD controller at CityCenter
+    bridge::RtsHudController hud;
+    RON_CHECK(hud.issue_train(world, 0u, ARCHETYPE_CITIZEN).is_ok());
+
+    // Garrison the Citizen into CityCenter, verify RenderSnapshot mirrors buildings & nodes, then ungarrison
+    hud.selection().clear();
+    hud.selection().add(h_cit.value);
+    const u32 gar_in = hud.issue_toggle_garrison(world, 0u);
+    RON_EXPECT_EQ(gar_in, 1u);
+    RON_EXPECT_EQ(world.state().buildings.garrison_count[0], 1u);
+
+    br.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+    RON_EXPECT_EQ(br.front().resource_node_count, world.state().resource_nodes.active_count);
+    RON_EXPECT_EQ(br.front().building_count, 1u);
+    RON_EXPECT_EQ(br.front().buildings[0].garrison_count, 1u);
+
+    const u32 gar_out = hud.issue_toggle_garrison(world, 0u);
+    RON_EXPECT_EQ(gar_out, 1u);
+    RON_EXPECT_EQ(world.state().buildings.garrison_count[0], 0u);
 
     js.shutdown();
     mem.shutdown_all();

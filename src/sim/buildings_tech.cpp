@@ -33,7 +33,7 @@ const BuildingSpec K_BUILDINGS[static_cast<u32>(BuildingType::Count)] = {
 };
 
 // Unit archetypes 0..7 spanning Infantry, Heavy Armor, APS Tank, SHORAD, UCAV, FPV, Supply UGV, Stealth Fighter
-constexpr u32 K_NUM_UNIT_SPECS = 8u;
+constexpr u32 K_NUM_UNIT_SPECS = 9u;
 const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     // 0: Infantry Rifle Squad (Age I)
     { 0u, 0u, 0ull, ResourceBundle::from_units(40, 20, 10, 0,  0,  0), 40u, MovementDomain::Land_Infantry,        100, fx32::from_int(7),  fx32::one(),         0u, 0   },
@@ -51,6 +51,8 @@ const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     { 6u, 5u, 0ull, ResourceBundle::from_units(20, 40, 50, 10, 40, 0), 50u, MovementDomain::Land_Heavy,           200, fx32::from_int(10), fx32::from_int(2),   0u, 0   },
     // 7: Stealth Air-Superiority Fighter (Age VIII)
     { 7u, 7u, (1ull << TechBit::Science4), ResourceBundle::from_units(0, 0, 180, 80, 160, 80), 100u, MovementDomain::Air_High_Sortie, 320, fx32::from_int(30), fx32::from_int(3), 0u, 0 },
+    // 8: Citizen Builder / Gatherer (Age I, trained at CityCenter)
+    { 8u, 0u, 0ull, ResourceBundle::from_units(50, 0, 0, 0, 0, 0), 35u, MovementDomain::Land_Infantry, 60, fx32::from_int(8), fx32::one(), 0u, 0 },
 };
 
 const TechSpec K_TECHS[NUM_TECHS] = {
@@ -147,6 +149,7 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
         train_ticks_left[idx]     = train_ticks_left[last];
         rally_point_xz[idx]       = rally_point_xz[last];
         mirror_entity[idx]        = mirror_entity[last];
+        garrison_count[idx]       = garrison_count[last];
     }
 
     uid[last]                  = 0u;
@@ -168,6 +171,7 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     train_ticks_left[last]     = 0u;
     rally_point_xz[last]       = {};
     mirror_entity[last]        = NULL_ENTITY;
+    garrison_count[last]       = 0u;
     active_count = last;
 }
 
@@ -504,6 +508,58 @@ u32 buildings_step_tick(
     }
 
     return spawned_this_tick;
+}
+
+
+bool building_garrison_unit(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    u32 building_idx,
+    EntityHandle unit_handle) noexcept
+{
+    if (building_idx >= buildings.active_count || buildings.completed[building_idx] == 0u) return false;
+    const auto bt = static_cast<BuildingType>(buildings.type_id[building_idx]);
+    if (bt != BuildingType::CityCenter && bt != BuildingType::Fort) return false;
+    if (buildings.garrison_count[building_idx] >= MAX_BUILDING_GARRISON) return false;
+
+    const u32 d = entities.resolve_dense(unit_handle);
+    if (d == INVALID_DENSE_IDX) return false;
+    if (entities.player_id[d] != buildings.player_id[building_idx]) return false;
+    if (static_cast<MovementDomain>(entities.domain[d]) != MovementDomain::Land_Infantry) return false;
+
+    entities.mark_for_destroy(unit_handle);
+    buildings.garrison_count[building_idx]++;
+    return true;
+}
+
+u32 building_ungarrison_all(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    u32 building_idx) noexcept
+{
+    if (building_idx >= buildings.active_count) return 0u;
+    const u8 count = buildings.garrison_count[building_idx];
+    if (count == 0u) return 0u;
+
+    u32 spawned = 0u;
+    for (u8 i = 0u; i < count; ++i) {
+        SpawnParams sp{};
+        sp.player_id    = buildings.player_id[building_idx];
+        sp.archetype_id = 0u; // Infantry defender
+        sp.domain       = MovementDomain::Land_Infantry;
+        sp.pos          = Vec3fx::from_xz({
+            buildings.pos[building_idx].x + fx32::from_int(14 + static_cast<i32>(i) * 3),
+            buildings.pos[building_idx].z + fx32::from_int(14)
+        }, fx32::zero());
+        sp.move_speed   = fx32::from_int(7);
+        sp.radius       = fx32::one();
+        sp.max_hp       = 100;
+        if (entities.spawn(sp).is_ok()) {
+            spawned++;
+        }
+    }
+    buildings.garrison_count[building_idx] = 0u;
+    return spawned;
 }
 
 } // namespace ron

@@ -123,6 +123,33 @@ struct alignas(4) RenderProjectile {
 static_assert(sizeof(RenderProjectile) == 28);
 static_assert(std::is_trivially_copyable_v<RenderProjectile>);
 
+inline constexpr u32 BRIDGE_MAX_RESOURCE_NODES = 128u;
+inline constexpr u32 BRIDGE_MAX_BUILDINGS      = 128u;
+
+struct alignas(4) RenderResourceNode {
+    float x{0.0f};
+    float z{0.0f};
+    u8    kind{0u};
+    u8    claimed{0u};
+    u16   amount{0u};
+};
+static_assert(sizeof(RenderResourceNode) == 12);
+static_assert(std::is_trivially_copyable_v<RenderResourceNode>);
+
+struct alignas(4) RenderBuildingInfo {
+    float x{0.0f};
+    float z{0.0f};
+    float rally_x{0.0f};
+    float rally_z{0.0f};
+    float progress{1.0f};
+    u8    player_id{0u};
+    u8    type_id{0u};
+    u8    garrison_count{0u};
+    u8    completed{1u};
+};
+static_assert(sizeof(RenderBuildingInfo) == 24);
+static_assert(std::is_trivially_copyable_v<RenderBuildingInfo>);
+
 // -------------------------------------------------------------------------
 // RenderSnapshot: Double-buffered POD Sim->Render snapshot (~2.69 MiB each)
 // -------------------------------------------------------------------------
@@ -166,6 +193,12 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     // Phase A: Active ballistic projectiles for tracer VFX rendering
     u32              projectile_count{0u};
     RenderProjectile projectiles[BRIDGE_MAX_PROJECTILES]{};
+
+    // Phase C+D: Map resource nodes & building construction/garrison/rally mirror
+    u32                resource_node_count{0u};
+    RenderResourceNode resource_nodes[BRIDGE_MAX_RESOURCE_NODES]{};
+    u32                building_count{0u};
+    RenderBuildingInfo buildings[BRIDGE_MAX_BUILDINGS]{};
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

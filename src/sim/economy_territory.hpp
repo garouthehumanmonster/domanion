@@ -141,4 +141,47 @@ u32 apply_hostile_territory_attrition(
     const u8 (&owner_grid)[TERRITORY_CELLS],
     const PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
 
+
+inline constexpr u32 MAX_RESOURCE_NODES = 128u;
+inline constexpr u16 ARCHETYPE_CITIZEN  = 8u;
+
+enum class ResourceNodeKind : u8 {
+    TimberForest  = 0,
+    MetalMountain = 1,
+    OilField      = 2,
+    AncientRuins  = 3,
+};
+
+// -------------------------------------------------------------------------
+// ResourceNodeStore: 128-Max Map Resource Nodes (1600 B, Cache-Aligned POD)
+// -------------------------------------------------------------------------
+struct RON_CACHE_ALIGN ResourceNodeStore {
+    u32    active_count{0u};
+    u32    pad_meta[15]{};
+    Vec2fx pos_xz[MAX_RESOURCE_NODES]{};
+    u16    amount_remaining[MAX_RESOURCE_NODES]{};
+    u8     kind[MAX_RESOURCE_NODES]{};
+    u8     claimed[MAX_RESOURCE_NODES]{};
+
+    void init() noexcept;
+};
+
+static_assert(std::is_trivially_copyable_v<ResourceNodeStore>);
+static_assert(std::has_unique_object_representations_v<ResourceNodeStore>);
+static_assert(sizeof(ResourceNodeStore) % CACHE_LINE_BYTES == 0);
+
+// Deterministically populate Timber, Metal, Oil, and Ancient Ruins nodes around capitals & neutral map.
+void resource_nodes_populate(
+    ResourceNodeStore& nodes,
+    u64 seed,
+    const Vec2fx* capitals,
+    u32 num_players) noexcept;
+
+// Step resource node harvesting (Citizens within 22m gather resources) and Ruins claiming (any unit within 18m).
+// Call once per second (current_tick % 20 == 0). Returns count of Ancient Ruins claimed this call.
+u32 step_resource_nodes_tick(
+    ResourceNodeStore& nodes,
+    const EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
+
 } // namespace ron

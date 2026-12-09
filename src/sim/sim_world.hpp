@@ -35,6 +35,7 @@ struct RON_CACHE_ALIGN SimState {
     ProjectileStore  projectiles;
     StrategicState   strategic;
     FowGrid          fow;
+    ResourceNodeStore resource_nodes;
     u8               territory_owner[TERRITORY_CELLS];
 };
 

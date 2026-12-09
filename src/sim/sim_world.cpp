@@ -26,6 +26,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     state_->projectiles.init();
     state_->strategic.init();
     state_->fow.init();
+    state_->resource_nodes.init();
     std::memset(state_->territory_owner, 0, sizeof(state_->territory_owner));
 
     auto cmd_res = cmd_bus_.init(match_arena);

@@ -139,6 +139,7 @@ struct RON_CACHE_ALIGN BuildingStore {
     u16          train_ticks_left[MAX_BUILDINGS];
     Vec2fx       rally_point_xz[MAX_BUILDINGS];
     EntityHandle mirror_entity[MAX_BUILDINGS];
+    u8           garrison_count[MAX_BUILDINGS];
 
     void init() noexcept;
     u32 find_by_uid(u32 building_uid) const noexcept;
@@ -199,5 +200,19 @@ u32 buildings_step_tick(
     const TechState (&techs)[MAX_PLAYERS],
     u8 (&territory_owner)[TERRITORY_CELLS],
     const u8* surface_grid_or_null = nullptr) noexcept;
+
+// Phase C: CityCenter/Fort Garrisoning (max 6 units per building)
+inline constexpr u8 MAX_BUILDING_GARRISON = 6u;
+
+bool building_garrison_unit(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    u32 building_idx,
+    EntityHandle unit_handle) noexcept;
+
+u32 building_ungarrison_all(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    u32 building_idx) noexcept;
 
 } // namespace ron

@@ -32,6 +32,15 @@ enum class ArmorFacing : u8 {
 // -------------------------------------------------------------------------
 // CombatCounters: Deterministic per-tick telemetry (zero-heap, POD)
 // -------------------------------------------------------------------------
+struct CombatEventRecord {
+    Vec3fx pos{};
+    u8     kind{0u}; // 0=shot, 1=impact, 2=explosion/splash, 3=aps/laser intercept
+    u8     player_id{0u};
+    u16    magnitude_m{1u};
+};
+
+inline constexpr u32 MAX_COMBAT_TICK_EVENTS = 64u;
+
 struct CombatTickStats {
     u32 shots_fired{0u};
     u32 hits_landed{0u};
@@ -39,6 +48,14 @@ struct CombatTickStats {
     u32 aps_intercepts{0u};
     u32 cram_intercepts{0u};
     u32 laser_intercepts{0u};
+    u32 event_count{0u};
+    CombatEventRecord events[MAX_COMBAT_TICK_EVENTS]{};
+
+    void push_event(Vec3fx p, u8 k, u8 pid, u16 mag_m = 1u) noexcept {
+        if (event_count < MAX_COMBAT_TICK_EVENTS) {
+            events[event_count++] = CombatEventRecord{ p, k, pid, mag_m };
+        }
+    }
 };
 
 // -------------------------------------------------------------------------

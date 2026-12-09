@@ -156,4 +156,126 @@ RON_TEST(Game_HeadlessSkirmishSoakDeterminismAndBisector) {
     memB.shutdown_all();
 }
 
+RON_TEST(Game_PhaseA_CombatEventsAndProjectileTracers) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 3101ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    SpawnParams sp0{};
+    sp0.player_id    = 0u;
+    sp0.archetype_id = 2u; // MBT
+    sp0.domain       = MovementDomain::Land_Heavy;
+    sp0.pos          = Vec3fx::from_xz({ fx32::from_int(1200), fx32::from_int(1200) }, fx32::zero());
+    sp0.radius       = fx32::from_int(2);
+    sp0.max_hp       = 450;
+    auto h0 = world.entities().spawn(sp0);
+    RON_CHECK(h0.is_ok());
+
+    SpawnParams sp1{};
+    sp1.player_id    = 1u;
+    sp1.archetype_id = 0u; // Infantry within firing range
+    sp1.domain       = MovementDomain::Land_Infantry;
+    sp1.pos          = Vec3fx::from_xz({ fx32::from_int(1224), fx32::from_int(1200) }, fx32::zero());
+    sp1.radius       = fx32::one();
+    sp1.max_hp       = 100;
+    auto h1 = world.entities().spawn(sp1);
+    RON_CHECK(h1.is_ok());
+
+    world.spatial_grid().build(world.entities());
+
+    CombatTickStats cstats{};
+    step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats);
+    RON_EXPECT_TRUE(cstats.shots_fired >= 1u);
+    RON_EXPECT_TRUE(cstats.event_count >= 1u);
+    RON_EXPECT_EQ(cstats.events[0].kind, 0u);
+
+    // Extract into RenderSnapshot and verify projectile mirroring + tracer emission
+    br.extract_and_publish(world.state(), nullptr, world.compute_state_hash());
+    RON_EXPECT_TRUE(br.front().projectile_count >= 1u);
+
+    render::ParticleSpawn tracers[32]{};
+    const u32 tn = bridge::SimBridge::emit_projectile_tracers(br.front(), tracers, 32u);
+    RON_EXPECT_EQ(tn, br.front().projectile_count);
+    RON_EXPECT_TRUE(tracers[0].pos[0] >= 1190.0f && tracers[0].pos[0] <= 1235.0f);
+    RON_EXPECT_TRUE(tracers[0].lifetime > 0.0f);
+
+    // Advance projectiles to verify impact/explosion event emission
+    bool saw_impact_or_explosion = false;
+    for (int t = 0; t < 20; ++t) {
+        CombatTickStats pstats{};
+        step_projectiles_tick(world.state().projectiles, world.entities(), world.spatial_grid(), pstats);
+        for (u32 ei = 0u; ei < pstats.event_count; ++ei) {
+            if (pstats.events[ei].kind == 1u || pstats.events[ei].kind == 2u) {
+                saw_impact_or_explosion = true;
+            }
+        }
+        if (saw_impact_or_explosion) break;
+    }
+    RON_EXPECT_TRUE(saw_impact_or_explosion);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+
+RON_TEST(Game_PhaseB_ControlGroupsCommandCardAndBuildMode) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 3201ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    SpawnParams sp0{};
+    sp0.player_id = 0u;
+    sp0.pos = Vec3fx::from_xz({ fx32::from_int(1000), fx32::from_int(1000) }, fx32::zero());
+    auto h0 = world.entities().spawn(sp0);
+    SpawnParams sp1{};
+    sp1.player_id = 0u;
+    sp1.pos = Vec3fx::from_xz({ fx32::from_int(1020), fx32::from_int(1000) }, fx32::zero());
+    auto h1 = world.entities().spawn(sp1);
+    RON_CHECK(h0.is_ok() && h1.is_ok());
+
+    br.extract_and_publish(world.state(), nullptr, world.compute_state_hash());
+
+    bridge::RtsHudController hud;
+    RON_EXPECT_EQ(hud.box_select(br.front(), 990.0f, 990.0f, 1030.0f, 1010.0f, 0u), 2u);
+    hud.assign_control_group(1u);
+
+    float cx = 0.0f, cz = 0.0f;
+    RON_EXPECT_TRUE(hud.control_group_centroid(1u, br.front(), cx, cz));
+    RON_EXPECT_TRUE(std::fabs(cx - 1010.0f) < 0.5f && std::fabs(cz - 1000.0f) < 0.5f);
+
+    // Destroy one unit and verify control group recall prunes dead handles cleanly
+    world.entities().mark_for_destroy(h1.value); world.entities().sweep_pending_destroys();
+    br.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+    hud.selection().clear();
+    RON_EXPECT_EQ(hud.recall_control_group(1u, br.front()), 1u);
+    RON_EXPECT_TRUE(hud.selection().contains(h0.value));
+
+    // Verify build mode & 3x4 command card slot descriptors
+    hud.start_build_mode(BuildingType::Barracks);
+    RON_EXPECT_TRUE(hud.has_pending_build());
+    bridge::CommandCardSlot slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
+    hud.build_command_card(br.front(), 0u, slots);
+    RON_EXPECT_TRUE(slots[4].active);  // Barracks active
+    RON_EXPECT_TRUE(slots[11].enabled); // Stop enabled because 1 unit selected
+    RON_EXPECT_EQ(hud.issue_stop_order(world, 0u), 1u);
+
+    hud.cancel_all_modes();
+    RON_EXPECT_TRUE(!hud.has_pending_build());
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
 } // namespace ron

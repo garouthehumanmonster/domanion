@@ -37,7 +37,6 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
         const float gl = atten * (0.5f - 0.5f * pan);
         const float gr = atten * (0.5f + 0.5f * pan);
 
-        // Find free slot or round-robin steal
         u32 slot = SFX_MAX_VOICES;
         for (u32 v = 0u; v < SFX_MAX_VOICES; ++v) {
             if (voices_[v].active == 0u) { slot = v; break; }
@@ -58,12 +57,12 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
             case SimEventType::WeaponFired:
                 v.freq_hz      = 190.0f;
                 v.decay        = 0.9990f;
-                v.samples_left = 4800u; // 100 ms
+                v.samples_left = 4800u;
                 break;
             case SimEventType::Explosion:
                 v.freq_hz      = 65.0f;
                 v.decay        = 0.9997f;
-                v.samples_left = 24000u; // 500 ms
+                v.samples_left = 24000u;
                 break;
             case SimEventType::HitImpact:
                 v.freq_hz      = 420.0f;
@@ -136,7 +135,6 @@ void SfxMixer64::mix_stereo_f32(float* out_interleaved_lr, u32 frame_count, u32 
         }
     }
 
-    // Soft-clip master bus to [-1, 1]
     for (u32 i = 0u; i < frame_count * 2u; ++i) {
         out_interleaved_lr[i] = std::clamp(out_interleaved_lr[i], -1.0f, 1.0f);
     }
@@ -202,6 +200,59 @@ u32 RtsHudController::box_select(
     return selection_.count;
 }
 
+void RtsHudController::assign_control_group(u32 group_idx) noexcept {
+    if (group_idx >= HUD_CONTROL_GROUPS) return;
+    control_groups_[group_idx] = selection_;
+}
+
+u32 RtsHudController::recall_control_group(u32 group_idx, const RenderSnapshot& snap) noexcept {
+    if (group_idx >= HUD_CONTROL_GROUPS) return 0u;
+    SelectionSet& grp = control_groups_[group_idx];
+    SelectionSet alive{};
+    const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
+
+    for (u32 g = 0u; g < grp.count; ++g) {
+        const EntityHandle h = grp.handles[g];
+        for (u32 i = 0u; i < n; ++i) {
+            if (snap.entity_handles[i] == h) {
+                alive.add(h);
+                break;
+            }
+        }
+    }
+    grp = alive;
+    selection_ = alive;
+    return selection_.count;
+}
+
+bool RtsHudController::control_group_centroid(
+    u32 group_idx, const RenderSnapshot& snap, float& out_x, float& out_z) const noexcept
+{
+    if (group_idx >= HUD_CONTROL_GROUPS) return false;
+    const SelectionSet& grp = control_groups_[group_idx];
+    if (grp.count == 0u) return false;
+
+    const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
+    double sum_x = 0.0, sum_z = 0.0;
+    u32 found = 0u;
+
+    for (u32 g = 0u; g < grp.count; ++g) {
+        const EntityHandle h = grp.handles[g];
+        for (u32 i = 0u; i < n; ++i) {
+            if (snap.entity_handles[i] == h) {
+                sum_x += static_cast<double>(snap.entities[i].pos_curr[0]);
+                sum_z += static_cast<double>(snap.entities[i].pos_curr[2]);
+                found++;
+                break;
+            }
+        }
+    }
+    if (found == 0u) return false;
+    out_x = static_cast<float>(sum_x / static_cast<double>(found));
+    out_z = static_cast<float>(sum_z / static_cast<double>(found));
+    return true;
+}
+
 u32 RtsHudController::issue_right_click_order(
     SimWorld& world,
     const RenderSnapshot& snap,
@@ -212,9 +263,8 @@ u32 RtsHudController::issue_right_click_order(
 {
     if (selection_.count == 0u) return 0u;
 
-    // Check if right-click landed on an enemy entity -> AttackTarget
     EntityHandle enemy_target = NULL_ENTITY;
-    float best_dsq = 144.0f; // 12 m pick radius
+    float best_dsq = 144.0f;
     const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
     for (u32 i = 0u; i < n; ++i) {
         const render::EntityInstance& inst = snap.entities[i];
@@ -246,6 +296,23 @@ u32 RtsHudController::issue_right_click_order(
             cmd.type      = attack_move ? CommandType::AttackMove : CommandType::Move;
             cmd.target_xz = { tx, tz };
         }
+        if (SimBridge::submit_command(world, cmd).is_ok()) {
+            submitted++;
+        }
+    }
+    return submitted;
+}
+
+u32 RtsHudController::issue_stop_order(SimWorld& world, u8 local_player_id) noexcept {
+    if (selection_.count == 0u) return 0u;
+    const u32 exec_tick = world.state().current_tick;
+    u32 submitted = 0u;
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        SimCommand cmd{};
+        cmd.execute_tick = exec_tick;
+        cmd.player_id    = local_player_id;
+        cmd.subject      = selection_.handles[i];
+        cmd.type         = CommandType::Stop;
         if (SimBridge::submit_command(world, cmd).is_ok()) {
             submitted++;
         }
@@ -313,6 +380,46 @@ Result<void> RtsHudController::issue_launch_nuke(
         fx32::from_raw(static_cast<i32>(world_z * 65536.0f))
     };
     return SimBridge::submit_command(world, cmd);
+}
+
+void RtsHudController::build_command_card(
+    const RenderSnapshot& snap,
+    u8 local_player_id,
+    CommandCardSlot out_slots[HUD_COMMAND_CARD_SLOTS]) const noexcept
+{
+    const u8 pid = (local_player_id < MAX_PLAYERS) ? local_player_id : 0u;
+    const i64* res = snap.player_resources[pid];
+    const u8 age = snap.player_age[pid];
+
+    auto can_afford_bundle = [&](const ResourceBundle& cost) -> bool {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+            if (res[r] < cost.milli[r] / ECON_MILLI_UNIT) return false;
+        }
+        return true;
+    };
+
+    auto can_build = [&](BuildingType bt) -> bool {
+        const BuildingSpec& sp = get_building_spec(bt);
+        return age >= sp.min_age && can_afford_bundle(sp.cost);
+    };
+
+    const bool can_age = (age + 1u < NUM_AGES) && can_afford_bundle(get_age_spec(static_cast<u8>(age + 1u)).advance_cost);
+    const bool pop_ok  = (snap.player_pop_used[pid] < snap.player_pop_cap[pid]);
+
+    out_slots[0]  = { "FARM",    "F", CommandCardAction::BuildFarm,       can_build(BuildingType::Farm),        build_mode_ && pending_build_ == BuildingType::Farm };
+    out_slots[1]  = { "LUMBER",  "L", CommandCardAction::BuildLumber,     can_build(BuildingType::LumberCamp),  build_mode_ && pending_build_ == BuildingType::LumberCamp };
+    out_slots[2]  = { "MINE",    "M", CommandCardAction::BuildMine,       can_build(BuildingType::Mine),        build_mode_ && pending_build_ == BuildingType::Mine };
+    out_slots[3]  = { "CITY",    "C", CommandCardAction::BuildCity,       can_build(BuildingType::CityCenter),  build_mode_ && pending_build_ == BuildingType::CityCenter };
+
+    out_slots[4]  = { "BARRACKS","B", CommandCardAction::BuildBarracks,   can_build(BuildingType::Barracks),    build_mode_ && pending_build_ == BuildingType::Barracks };
+    out_slots[5]  = { "UNIV",    "U", CommandCardAction::BuildUniversity, can_build(BuildingType::University),  build_mode_ && pending_build_ == BuildingType::University };
+    out_slots[6]  = { "SILO",    "X", CommandCardAction::BuildSilo,       can_build(BuildingType::MissileSilo), build_mode_ && pending_build_ == BuildingType::MissileSilo };
+    out_slots[7]  = { "AGE UP",  "G", CommandCardAction::AdvanceAge,      can_age,                              false };
+
+    out_slots[8]  = { "INFANTRY","T", CommandCardAction::TrainInfantry,   pop_ok && res[0] >= 50,               false };
+    out_slots[9]  = { "MBT TANK","Y", CommandCardAction::TrainMbt,        pop_ok && res[2] >= 120,              false };
+    out_slots[10] = { "NUKE",    "N", CommandCardAction::LaunchNuke,      age >= 6u && snap.armageddon_clock > 0u, nuke_mode_ };
+    out_slots[11] = { "STOP",    "S", CommandCardAction::StopUnits,       selection_.count > 0u,                false };
 }
 
 void RtsHudController::format_hud_status(

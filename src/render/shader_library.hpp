@@ -50,6 +50,7 @@ enum class ProgramId : u32 {
     BloomDown,
     BloomUp,
     TonemapAces,
+    HudQuad,
     COUNT
 };
 

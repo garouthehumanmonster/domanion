@@ -9,6 +9,8 @@
 namespace ron::bridge {
 
 inline constexpr u32 SFX_MAX_VOICES = 64u;
+inline constexpr u32 HUD_COMMAND_CARD_SLOTS = 12u;
+inline constexpr u32 HUD_CONTROL_GROUPS = 10u; // indices 1..9 used
 
 // -------------------------------------------------------------------------
 // Gate 25: 64-Voice Procedural Software SFX Mixer (Consumes SimEventRing)
@@ -47,7 +49,34 @@ private:
 };
 
 // -------------------------------------------------------------------------
-// Gate 25: RTS HUD & Input Controller (Consumes RenderSnapshot -> Emits SimCommands)
+// Phase B: 3x4 Context Command Card Descriptors
+// -------------------------------------------------------------------------
+enum class CommandCardAction : u8 {
+    None            = 0,
+    BuildFarm       = 1,
+    BuildLumber     = 2,
+    BuildMine       = 3,
+    BuildCity       = 4,
+    BuildBarracks   = 5,
+    BuildUniversity = 6,
+    BuildSilo       = 7,
+    AdvanceAge      = 8,
+    TrainInfantry   = 9,
+    TrainMbt        = 10,
+    LaunchNuke      = 11,
+    StopUnits       = 12,
+};
+
+struct CommandCardSlot {
+    const char*       label{""};
+    const char*       hotkey{""};
+    CommandCardAction action{CommandCardAction::None};
+    bool              enabled{false};
+    bool              active{false};
+};
+
+// -------------------------------------------------------------------------
+// Gate 25 + Phase B: RTS HUD & Input Controller (Consumes RenderSnapshot -> Emits SimCommands)
 // -------------------------------------------------------------------------
 class RtsHudController {
 public:
@@ -57,7 +86,6 @@ public:
     const SelectionSet& selection() const noexcept { return selection_; }
 
     // Single-click world-XZ unit picking (selects nearest friendly entity within max_radius_m).
-    // Returns true if an entity was selected.
     bool select_at_world(
         const RenderSnapshot& snap,
         float world_x,
@@ -73,8 +101,30 @@ public:
         float max_x, float max_z,
         u8 local_player_id) noexcept;
 
+    // Control groups (Ctrl+1..9 assign, 1..9 recall, double-tap centroid camera jump)
+    void assign_control_group(u32 group_idx) noexcept;
+    u32  recall_control_group(u32 group_idx, const RenderSnapshot& snap) noexcept;
+    bool control_group_centroid(u32 group_idx, const RenderSnapshot& snap, float& out_x, float& out_z) const noexcept;
+
+    // Build & Nuke targeting placement modes
+    void start_build_mode(BuildingType type) noexcept {
+        pending_build_ = type;
+        build_mode_    = true;
+        nuke_mode_     = false;
+    }
+    void cancel_build_mode() noexcept { build_mode_ = false; }
+    bool has_pending_build() const noexcept { return build_mode_; }
+    BuildingType pending_build() const noexcept { return pending_build_; }
+
+    void start_nuke_mode() noexcept {
+        nuke_mode_  = true;
+        build_mode_ = false;
+    }
+    void cancel_nuke_mode() noexcept { nuke_mode_ = false; }
+    bool is_nuke_mode() const noexcept { return nuke_mode_; }
+    void cancel_all_modes() noexcept { build_mode_ = false; nuke_mode_ = false; }
+
     // Right-click order: AttackTarget if an enemy is near (world_x, world_z), else Move / AttackMove.
-    // Returns number of SimCommands submitted.
     u32 issue_right_click_order(
         SimWorld& world,
         const RenderSnapshot& snap,
@@ -83,11 +133,19 @@ public:
         u8 local_player_id,
         bool attack_move = false) noexcept;
 
+    u32 issue_stop_order(SimWorld& world, u8 local_player_id) noexcept;
+
     // Hotkey command helpers
     Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept;
     Result<void> issue_train(SimWorld& world, u8 player_id, u16 unit_archetype_id) noexcept;
     Result<void> issue_advance_age(SimWorld& world, u8 player_id) noexcept;
     Result<void> issue_launch_nuke(SimWorld& world, u8 player_id, float world_x, float world_z) noexcept;
+
+    // Build 3x4 context command card descriptors with live resource/age affordability
+    void build_command_card(
+        const RenderSnapshot& snap,
+        u8 local_player_id,
+        CommandCardSlot out_slots[HUD_COMMAND_CARD_SLOTS]) const noexcept;
 
     // Format compact HUD status line for window title / overlay bar
     void format_hud_status(
@@ -98,6 +156,10 @@ public:
 
 private:
     SelectionSet selection_{};
+    SelectionSet control_groups_[HUD_CONTROL_GROUPS]{};
+    BuildingType pending_build_{BuildingType::Barracks};
+    bool         build_mode_{false};
+    bool         nuke_mode_{false};
 };
 
 } // namespace ron::bridge

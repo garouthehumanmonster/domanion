@@ -1,0 +1,654 @@
+diff --git a/src/app/dominion_main.cpp b/src/app/dominion_main.cpp
+index 3f1474e..ad9ce35 100644
+--- a/src/app/dominion_main.cpp
++++ b/src/app/dominion_main.cpp
+@@ -21,6 +21,9 @@
+ #include "render/minimap_cpu.hpp"
+ #include "render/entity_assets.hpp"
+ #include "render/entity_renderer.hpp"
++#include "render/lighting_system.hpp"
++#include "render/particle_system.hpp"
++#include "render/postfx_system.hpp"
+ 
+ #include "assets/theatre_data.hpp"
+ #include "assets/texture_data.hpp"
+@@ -79,7 +82,7 @@ static bool raycast_terrain(
+     const float ndc_x = (2.0f * mouse_x / static_cast<float>(win_w)) - 1.0f;
+     const float ndc_y = 1.0f - (2.0f * mouse_y / static_cast<float>(win_h));
+ 
+-    // Unproject near (z=1 in reverse-Z) and far (z=0.001) points
++    // Unproject near (z=1 in reverse-Z) and far (z=0.01) points
+     auto unproj = [&](float z_ndc) -> Vec3 {
+         const float x = inv_vp.m[0] * ndc_x + inv_vp.m[4] * ndc_y + inv_vp.m[8]  * z_ndc + inv_vp.m[12];
+         const float y = inv_vp.m[1] * ndc_x + inv_vp.m[5] * ndc_y + inv_vp.m[9]  * z_ndc + inv_vp.m[13];
+@@ -97,7 +100,7 @@ static bool raycast_terrain(
+ 
+     // March along ray up to 4000 m looking for ground intersection
+     float t = 10.0f;
+-    for (int step = 0; step < 200; ++step) {
++    for (int step = 0; step < 250; ++step) {
+         const float px = eye.x + dir.x * t;
+         const float py = eye.y + dir.y * t;
+         const float pz = eye.z + dir.z * t;
+@@ -201,6 +204,7 @@ int main(int argc, char** argv) {
+ 
+     TerrainRenderer terrain_renderer;
+     if (!terrain_renderer.init(ledger, tsource, tex26, sampler, quadtree)) return 5;
++    terrain_renderer.set_shaders(&shader_lib);
+ 
+     WorldOverlays overlays;
+     if (!overlays.init(ledger, {}, &shader_lib)) return 5;
+@@ -215,6 +219,13 @@ int main(int argc, char** argv) {
+     if (!entity_assets.init(ledger, mod_path.c_str(), tex_path.c_str())) return 5;
+     if (!entity_renderer.init(ledger, entity_assets, &shader_lib)) return 5;
+     entity_renderer.set_overlays(&overlays);
++    entity_renderer.set_frustum_margin(ENTITY_FRUSTUM_MARGIN);
++
++    // Gate 13: 4-Cascade Shadows + Terrain Horizon Shadows
++    LightingSystem lighting;
++    if (!lighting.init(ledger, shader_lib)) return 5;
++    terrain_renderer.set_lighting(&lighting);
++    entity_renderer.set_lighting(&lighting);
+ 
+     RenderTarget hdr_target;
+     if (!hdr_target.create(ledger, VramCat::HdrTargets, VramCat::DepthTargets,
+@@ -223,6 +234,16 @@ int main(int argc, char** argv) {
+     GLint ssbo_align = 0, ubo_align = 0;
+     glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssbo_align);
+     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &ubo_align);
++
++    // Gate 14: GPU Particle System + Karis Bloom & ACES PostFX
++    ParticleSystem particles;
++    if (!particles.init(ledger, static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align))) return 5;
++
++    PostFxSystem postfx;
++    if (!postfx.init(ledger, width, height)) return 5;
++    postfx.set_params(1.15f, 0.25f, 1.0f, 0.5f, 1.0f,
++                      TONEMAP_FLAG_BLOOM | TONEMAP_FLAG_ACES | TONEMAP_FLAG_DITHER, 1.0f);
++
+     PersistentRing frame_ring;
+     if (!frame_ring.create(ledger, VramCat::Staging, "frame_uniforms_ring",
+                            sizeof(FrameUniforms), ssbo_align, ubo_align)) return 5;
+@@ -287,6 +308,8 @@ int main(int argc, char** argv) {
+     bridge::SfxMixer64 sfx_mixer;
+     std::vector<Blip> blips;
+     blips.reserve(1024);
++    std::vector<ParticleSpawn> vfx_spawns;
++    vfx_spawns.reserve(1024);
+ 
+     // Optional SDL3 Audio Stream for 64-voice SFX
+     SDL_AudioStream* audio_stream = nullptr;
+@@ -298,8 +321,8 @@ int main(int argc, char** argv) {
+ 
+     std::printf("DOMINION 2026 Live Skirmish Started (%d players, seed=%llu)\n",
+                 active_players, static_cast<unsigned long long>(seed));
+-    std::printf("Controls: WASD/Scroll=Camera | LMB=Select | RMB=Move/Attack | Shift+RMB=AttackMove\n");
+-    std::printf("Hotkeys:  B=Barracks F=Farm L=Lumber M=Mine U=Univ C=City X=Silo | T=Infantry Y=MBT | G=AgeUp | N=Nuke | F5/F9=Save/Load\n");
++    std::printf("Controls: WASD/Scroll=Camera | LMB/Drag=Select | RMB=Move/Attack | Shift+RMB=AttackMove | Minimap LMB/RMB\n");
++    std::printf("Hotkeys:  B=Barracks F=Farm L=Lumber M=Mine U=Univ C=City X=Silo | T=Infantry Y=MBT | G=AgeUp | N=Nuke | H=Fog V=Borders | F5/F9=Save/Load\n");
+ 
+     Mat4 last_inv_vp{};
+     Uint64 perf_freq = SDL_GetPerformanceFrequency();
+@@ -307,10 +330,15 @@ int main(int argc, char** argv) {
+     Uint64 start_time = last_time;
+     Uint64 last_title_t = last_time;
+     u64 frame_count = 0u;
++    u64 last_vfx_tick = ~0ull;
++    u32 crater_seq = 1u;
+     bool quit = false;
+     bool fog_enabled = true;
+     bool territory_enabled = true;
+     float mouse_x = 0.0f, mouse_y = 0.0f;
++    bool lmb_down = false;
++    bool dragging_minimap = false;
++    float drag_start_x = 0.0f, drag_start_y = 0.0f;
+ 
+     sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+ 
+@@ -322,6 +350,7 @@ int main(int argc, char** argv) {
+ 
+         int win_w = static_cast<int>(width), win_h = static_cast<int>(height);
+         SDL_GetWindowSizeInPixels(ctx.window(), &win_w, &win_h);
++        const PxRect minimap_rect{ 8.0f, static_cast<float>(win_h) - 8.0f - 256.0f, 256.0f, 256.0f };
+ 
+         CameraInput cam_in{};
+         SDL_Event ev;
+@@ -331,32 +360,87 @@ int main(int argc, char** argv) {
+             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                 mouse_x = ev.motion.x;
+                 mouse_y = ev.motion.y;
++                if (dragging_minimap) {
++                    float mm_wx = 0.0f, mm_wz = 0.0f;
++                    if (minimap_pick(mouse_x, mouse_y, minimap_rect, &mm_wx, &mm_wz)) {
++                        cam.target_x = mm_wx;
++                        cam.target_z = mm_wz;
++                    }
++                }
+             } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+                 cam_in.zoom_steps += ev.wheel.y;
+             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+-                float wx = cam.x, wz = cam.z;
+-                const Vec3 eye_now = camera_eye(cam, &sampler);
+-                if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
+-                    const SDL_Keymod mods = SDL_GetModState();
+-                    const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
++                const SDL_Keymod mods = SDL_GetModState();
++                const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
++                float mm_wx = 0.0f, mm_wz = 0.0f;
++                if (minimap_pick(ev.button.x, ev.button.y, minimap_rect, &mm_wx, &mm_wz)) {
+                     if (ev.button.button == SDL_BUTTON_LEFT) {
+-                        hud.select_at_world(sim_bridge.front(), wx, wz, 14.0f, 0u, shift_held);
++                        dragging_minimap = true;
++                        cam.target_x = mm_wx;
++                        cam.target_z = mm_wz;
+                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
++                        if (hud.issue_right_click_order(world, sim_bridge.front(), mm_wx, mm_wz, 0u, shift_held) > 0u) {
++                            bridge::SimEvent ack{};
++                            ack.tick = world.state().current_tick;
++                            ack.pos[0] = mm_wx;
++                            ack.pos[1] = sampler.height_m(mm_wx, mm_wz) + 1.0f;
++                            ack.pos[2] = mm_wz;
++                            ack.type = bridge::SimEventType::OrderAck;
++                            sim_bridge.emit_event(ack);
++                        }
++                    }
++                } else if (ev.button.button == SDL_BUTTON_LEFT) {
++                    lmb_down = true;
++                    drag_start_x = ev.button.x;
++                    drag_start_y = ev.button.y;
++                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
++                    float wx = cam.x, wz = cam.z;
++                    const Vec3 eye_now = camera_eye(cam, &sampler);
++                    if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
+                         if (hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, shift_held) > 0u) {
+                             bridge::SimEvent ack{};
+                             ack.tick = world.state().current_tick;
+-                            ack.pos[0] = wx; ack.pos[2] = wz;
++                            ack.pos[0] = wx;
++                            ack.pos[1] = sampler.height_m(wx, wz) + 1.0f;
++                            ack.pos[2] = wz;
+                             ack.type = bridge::SimEventType::OrderAck;
+                             sim_bridge.emit_event(ack);
+                         }
+                     }
+                 }
++            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) {
++                if (dragging_minimap) {
++                    dragging_minimap = false;
++                } else if (lmb_down) {
++                    lmb_down = false;
++                    const SDL_Keymod mods = SDL_GetModState();
++                    const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
++                    const float dx = ev.button.x - drag_start_x;
++                    const float dy = ev.button.y - drag_start_y;
++                    const Vec3 eye_now = camera_eye(cam, &sampler);
++                    if (dx * dx + dy * dy >= 64.0f) {
++                        float wx0 = 0.0f, wz0 = 0.0f, wx1 = 0.0f, wz1 = 0.0f;
++                        if (raycast_terrain(last_inv_vp, eye_now, sampler, drag_start_x, drag_start_y, win_w, win_h, wx0, wz0) &&
++                            raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx1, wz1)) {
++                            (void)hud.box_select(sim_bridge.front(),
++                                                 std::min(wx0, wx1), std::min(wz0, wz1),
++                                                 std::max(wx0, wx1), std::max(wz0, wz1), 0u);
++                        }
++                    } else {
++                        float wx = cam.x, wz = cam.z;
++                        if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
++                            hud.select_at_world(sim_bridge.front(), wx, wz, 16.0f, 0u, shift_held);
++                        }
++                    }
++                }
+             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+                 float wx = cam.x, wz = cam.z;
+                 (void)raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mouse_x, mouse_y, win_w, win_h, wx, wz);
+                 switch (ev.key.scancode) {
+                     case SDL_SCANCODE_ESCAPE: quit = true; break;
+                     case SDL_SCANCODE_SPACE:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
++                    case SDL_SCANCODE_H:      fog_enabled = !fog_enabled; break;
++                    case SDL_SCANCODE_V:      territory_enabled = !territory_enabled; break;
+                     case SDL_SCANCODE_B: (void)hud.issue_build(world, 0u, BuildingType::Barracks, wx, wz); break;
+                     case SDL_SCANCODE_F: (void)hud.issue_build(world, 0u, BuildingType::Farm, wx, wz); break;
+                     case SDL_SCANCODE_L: (void)hud.issue_build(world, 0u, BuildingType::LumberCamp, wx, wz); break;
+@@ -417,19 +501,33 @@ int main(int argc, char** argv) {
+                 }
+             }
+ 
+-            if (cstats.shots_fired > 0u) {
+-                bridge::SimEvent wev{};
+-                wev.tick = world.state().current_tick;
+-                wev.pos[0] = cam.x; wev.pos[2] = cam.z;
+-                wev.type = bridge::SimEventType::WeaponFired;
+-                sim_bridge.emit_event(wev);
+-            }
+-            if (cstats.kills > 0u) {
+-                bridge::SimEvent kev{};
+-                kev.tick = world.state().current_tick;
+-                kev.pos[0] = cam.x; kev.pos[2] = cam.z;
+-                kev.type = bridge::SimEventType::Explosion;
+-                sim_bridge.emit_event(kev);
++            // Forward world-space combat events into SimBridge VFX/SFX ring + terrain craters
++            for (u32 ei = 0u; ei < cstats.event_count; ++ei) {
++                const CombatEventRecord& ce = cstats.events[ei];
++                const float ex = bridge::fx32_to_f32(ce.pos.x);
++                const float ey = bridge::fx32_to_f32(ce.pos.y);
++                const float ez = bridge::fx32_to_f32(ce.pos.z);
++                const float ground_y = sampler.height_m(ex, ez);
++
++                bridge::SimEvent sev{};
++                sev.tick = world.state().current_tick;
++                sev.pos[0] = ex;
++                sev.pos[1] = ground_y + ey + 1.0f;
++                sev.pos[2] = ez;
++                sev.magnitude = std::clamp(static_cast<float>(ce.magnitude_m) * 0.25f, 0.75f, 6.0f);
++                sev.player_id = ce.player_id;
++                if (ce.kind == 0u) {
++                    sev.type = bridge::SimEventType::WeaponFired;
++                } else if (ce.kind == 2u) {
++                    sev.type = bridge::SimEventType::Explosion;
++                    const float radius = std::clamp(static_cast<float>(ce.magnitude_m), 4.0f, 45.0f);
++                    const float depth  = std::clamp(radius * 0.12f, 0.4f, 4.5f);
++                    (void)overlays.craters().enqueue(CraterSplat{
++                        ex, ez, radius, depth, 0.85f, 1.35f, crater_seq++, 0u });
++                } else {
++                    sev.type = bridge::SimEventType::HitImpact;
++                }
++                sim_bridge.emit_event(sev);
+             }
+ 
+             sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+@@ -461,7 +559,7 @@ int main(int argc, char** argv) {
+         overlays.set_flags(territory_enabled, fog_enabled, true);
+         overlays.update(static_cast<float>(frame_dt), time_sec);
+ 
+-        // 6. Render Frame
++        // 6. Render Frame (Gate 13 Lighting/Shadows + Gate 14 Particles/Bloom/ACES)
+         u8* ring_ptr = frame_ring.begin_frame();
+         auto* uniforms = reinterpret_cast<FrameUniforms*>(ring_ptr);
+         const float aspect = static_cast<float>(width) / static_cast<float>(height);
+@@ -472,21 +570,14 @@ int main(int argc, char** argv) {
+         const Vec3 eye = camera_eye(cam, &sampler);
+ 
+         fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
+-                            time_sec, 0.0f, alpha,
+-                            Vec3{0.30f, 0.70f, 0.65f}, 3.0f,
+-                            Vec3{1.0f, 0.95f, 0.85f});
++                            time_sec, static_cast<float>(snap.tick), alpha,
++                            Vec3{0.30f, 0.70f, 0.65f}, 1.0f,
++                            Vec3{3.0f, 2.85f, 2.55f});
++        set_sun(*uniforms, 38.0f, 135.0f);
++        uniforms->sun_dir[3] = 1.0f;
+         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
+                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
+ 
+-        terrain_renderer.frame_begin(eye, frustum_from_view_proj(view_proj));
+-
+-        const float fog_color[4] = { 0.50f, 0.62f, 0.80f, 1.0f };
+-        hdr_target.clear(fog_color);
+-        glClearDepth(0.0);
+-        glDepthMask(GL_TRUE);
+-        glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
+-        glViewport(0, 0, width, height);
+-
+         // Feed live RenderSnapshot entities grounded on terrain height + minimap blips
+         entity_renderer.begin_frame(static_cast<int>(frame_count));
+         entity_renderer.feed().clear();
+@@ -510,18 +601,54 @@ int main(int argc, char** argv) {
+         entity_renderer.upload();
+         entity_renderer.cull(*uniforms, alpha, time_sec, false);
+ 
++        // Gate 13: Update 4-cascade shadows and render shadow depth maps
++        lighting.update(*uniforms, cam, LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW);
++        lighting.render_shadows(entity_renderer, shader_lib);
++
++        // Bind HDR Scene Target & Clear
++        glDepthMask(GL_TRUE);
++        glEnable(GL_DEPTH_TEST);
++        glDepthFunc(GL_GREATER);
++        const float fog_color[4] = { 0.50f, 0.62f, 0.80f, 1.0f };
++        hdr_target.clear(fog_color);
++        glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
++        glViewport(0, 0, width, height);
++
++        terrain_renderer.frame_begin(eye, frustum_from_view_proj(view_proj));
+         terrain_renderer.draw_terrain(shader_lib.program(ProgramId::TerrainOvl));
+         entity_renderer.draw(*uniforms);
+         terrain_renderer.draw_ocean(shader_lib.program(ProgramId::OceanOvl));
+         terrain_renderer.frame_end();
+ 
+-        // Tonemap to swapchain
+-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+-        glViewport(0, 0, win_w, win_h);
+-        glBindTextureUnit(TEX_HDR, hdr_target.color_tex());
+-        glUseProgram(shader_lib.program(ProgramId::Tonemap));
+-        glUniform1f(0, 1.25f);
+-        draw_fullscreen_triangle();
++        // Gate 14: GPU Particle Simulation & Soft-Depth Draw (Combat Events + Projectile Tracers)
++        particles.begin_frame();
++        vfx_spawns.clear();
++        if (snap.tick != last_vfx_tick) {
++            ParticleSpawn ev_buf[256]{};
++            const u32 ev_n = bridge::SimBridge::translate_events_to_vfx(snap.events, ev_buf, 256u);
++            for (u32 i = 0u; i < ev_n; ++i) vfx_spawns.push_back(ev_buf[i]);
++            last_vfx_tick = snap.tick;
++        }
++        if (snap.projectile_count > 0u) {
++            ParticleSpawn tr_buf[512]{};
++            const u32 tr_n = bridge::SimBridge::emit_projectile_tracers(snap, tr_buf, 512u);
++            for (u32 i = 0u; i < tr_n; ++i) {
++                tr_buf[i].pos[1] += sampler.height_m(tr_buf[i].pos[0], tr_buf[i].pos[2]) + 1.2f;
++                vfx_spawns.push_back(tr_buf[i]);
++            }
++        }
++        if (!vfx_spawns.empty()) {
++            (void)particles.emit_batch(vfx_spawns.data(), static_cast<u32>(vfx_spawns.size()));
++        }
++        particles.simulate(static_cast<float>(frame_dt), CAM_NEAR, CAM_FAR, 1.5f, shader_lib,
++                           VFX_FLAG_SOFT_DEPTH | VFX_FLAG_OCEAN_FADE, 0.35f, 0.0f, time_sec);
++        particles.draw(hdr_target.fbo(), width, height, hdr_target.depth_tex(), shader_lib);
++        particles.end_frame();
++
++        // Gate 14: 5-Mip Karis Bloom + ACES Filmic Tonemap -> Swapchain
++        postfx.run_bloom(hdr_target.color_tex(), shader_lib);
++        postfx.present_aces(hdr_target.color_tex(), 0u,
++                            static_cast<u32>(win_w), static_cast<u32>(win_h), shader_lib);
+ 
+         // Minimap overlay
+         float quad_xz[8]{};
+@@ -533,7 +660,7 @@ int main(int argc, char** argv) {
+         msc.blip_count = static_cast<int>(blips.size());
+         msc.fog_on = fog_enabled;
+         minimap.render(msc, time_sec);
+-        minimap.blit(PxRect{ 8.0f, static_cast<float>(win_h) - 8.0f - 256.0f, 256.0f, 256.0f }, win_w, win_h);
++        minimap.blit(minimap_rect, win_w, win_h);
+ 
+         frame_ring.end_frame();
+         ctx.swap();
+diff --git a/src/bridge/bridge_types.hpp b/src/bridge/bridge_types.hpp
+index 44c4807..fc649be 100644
+--- a/src/bridge/bridge_types.hpp
++++ b/src/bridge/bridge_types.hpp
+@@ -13,6 +13,7 @@ inline constexpr u32 BRIDGE_MAX_EVENTS       = 2048u;
+ inline constexpr u32 BRIDGE_OVERLAY_DIM      = 512u;
+ inline constexpr u32 BRIDGE_OVERLAY_CELLS    = BRIDGE_OVERLAY_DIM * BRIDGE_OVERLAY_DIM; // 262,144
+ inline constexpr u32 BRIDGE_MAX_SELECTION    = 256u;
++inline constexpr u32 BRIDGE_MAX_PROJECTILES  = 1024u;
+ inline constexpr double BRIDGE_SIM_TICK_DT_S = 0.05; // 20 Hz
+ inline constexpr u32 BRIDGE_MAX_STEPS_FRAME  = 4u;
+ 
+@@ -108,6 +109,20 @@ struct SelectionSet {
+     }
+ };
+ 
++
++// -------------------------------------------------------------------------
++// RenderProjectile: 28-Byte POD projectile mirror for visible tracers/arcs
++// -------------------------------------------------------------------------
++struct alignas(4) RenderProjectile {
++    float pos_prev[3]{0.0f, 0.0f, 0.0f};
++    float pos_curr[3]{0.0f, 0.0f, 0.0f};
++    u8    kind{0u};
++    u8    player_id{0u};
++    u16   pad{0u};
++};
++static_assert(sizeof(RenderProjectile) == 28);
++static_assert(std::is_trivially_copyable_v<RenderProjectile>);
++
+ // -------------------------------------------------------------------------
+ // RenderSnapshot: Double-buffered POD Sim->Render snapshot (~2.69 MiB each)
+ // -------------------------------------------------------------------------
+@@ -147,6 +162,10 @@ struct RON_CACHE_ALIGN RenderSnapshot {
+     u8  match_over{0u};
+     u8  winner_player_id{0xFFu};
+     u8  pad_strat[5]{};
++
++    // Phase A: Active ballistic projectiles for tracer VFX rendering
++    u32              projectile_count{0u};
++    RenderProjectile projectiles[BRIDGE_MAX_PROJECTILES]{};
+ };
+ 
+ static_assert(std::is_trivially_copyable_v<RenderSnapshot>);
+diff --git a/src/bridge/sim_bridge.cpp b/src/bridge/sim_bridge.cpp
+index ec5d90f..b9ff153 100644
+--- a/src/bridge/sim_bridge.cpp
++++ b/src/bridge/sim_bridge.cpp
+@@ -126,6 +126,27 @@ void SimBridge::extract_and_publish(
+     dst.armageddon_clock = sim.strategic.armageddon_clock;
+     dst.match_over       = sim.strategic.match_over;
+     dst.winner_player_id = sim.strategic.winner_player_id;
++
++    // Phase A: Mirror active projectiles into RenderSnapshot
++    const u32 pcount = (sim.projectiles.active_count <= BRIDGE_MAX_PROJECTILES)
++                     ? sim.projectiles.active_count : BRIDGE_MAX_PROJECTILES;
++    dst.projectile_count = pcount;
++    for (u32 i = 0u; i < pcount; ++i) {
++        RenderProjectile& rp = dst.projectiles[i];
++        const float cx = fx32_to_f32(sim.projectiles.pos[i].x);
++        const float cy = fx32_to_f32(sim.projectiles.pos[i].y);
++        const float cz = fx32_to_f32(sim.projectiles.pos[i].z);
++        const float vx = fx32_to_f32(sim.projectiles.vel[i].x);
++        const float vy = fx32_to_f32(sim.projectiles.vel[i].y);
++        const float vz = fx32_to_f32(sim.projectiles.vel[i].z);
++        rp.pos_curr[0] = cx; rp.pos_curr[1] = cy; rp.pos_curr[2] = cz;
++        rp.pos_prev[0] = cx - vx * 0.05f;
++        rp.pos_prev[1] = cy - vy * 0.05f;
++        rp.pos_prev[2] = cz - vz * 0.05f;
++        rp.kind        = sim.projectiles.kind[i];
++        rp.player_id   = sim.projectiles.player_id[i];
++        rp.pad         = 0u;
++    }
+     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+         const PlayerEconState& pe = sim.players[pid];
+         for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+@@ -230,4 +251,39 @@ u32 SimBridge::translate_events_to_vfx(
+     return written;
+ }
+ 
++
++u32 SimBridge::emit_projectile_tracers(
++    const RenderSnapshot& snap,
++    render::ParticleSpawn* out_spawns,
++    u32 max_out) noexcept
++{
++    if (!out_spawns || max_out == 0u) return 0u;
++    u32 written = 0u;
++    const u32 n = (snap.projectile_count <= BRIDGE_MAX_PROJECTILES) ? snap.projectile_count : BRIDGE_MAX_PROJECTILES;
++
++    for (u32 i = 0u; i < n && written < max_out; ++i) {
++        const RenderProjectile& rp = snap.projectiles[i];
++        const auto kind = static_cast<ProjectileKind>(rp.kind);
++        float r = 3.5f, g = 2.4f, b = 0.7f, sz = 0.6f, life = 0.14f;
++        if (kind == ProjectileKind::NuclearIcbm) {
++            r = 6.0f; g = 3.0f; b = 0.8f; sz = 3.5f; life = 0.45f;
++        } else if (kind == ProjectileKind::Artillery || kind == ProjectileKind::CruiseMissile) {
++            r = 4.2f; g = 1.8f; b = 0.4f; sz = 1.4f; life = 0.25f;
++        } else if (kind == ProjectileKind::Atgm || kind == ProjectileKind::TankShell) {
++            r = 4.0f; g = 2.6f; b = 0.6f; sz = 0.9f; life = 0.16f;
++        } else if (kind == ProjectileKind::LaserBeam) {
++            r = 0.6f; g = 3.5f; b = 5.0f; sz = 0.7f; life = 0.12f;
++        }
++
++        out_spawns[written++] = render::make_particle_spawn(
++            rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
++            0.0f, 0.3f, 0.0f,
++            life,
++            r, g, b, 1.0f,
++            sz, sz * 0.4f,
++            0.0f, 2u, 1u, 1u);
++    }
++    return written;
++}
++
+ } // namespace ron::bridge
+diff --git a/src/bridge/sim_bridge.hpp b/src/bridge/sim_bridge.hpp
+index 132f26d..dd270b4 100644
+--- a/src/bridge/sim_bridge.hpp
++++ b/src/bridge/sim_bridge.hpp
+@@ -71,6 +71,12 @@ public:
+         render::ParticleSpawn* out_spawns,
+         u32 max_out) noexcept;
+ 
++    // Emit glowing tracer / exhaust ParticleSpawn records for active flying projectiles.
++    static u32 emit_projectile_tracers(
++        const RenderSnapshot& snap,
++        render::ParticleSpawn* out_spawns,
++        u32 max_out) noexcept;
++
+     u64 publish_count() const noexcept { return publish_count_.load(std::memory_order_acquire); }
+ 
+ private:
+diff --git a/src/sim/combat_projectiles.cpp b/src/sim/combat_projectiles.cpp
+index 3673f29..082eab4 100644
+--- a/src/sim/combat_projectiles.cpp
++++ b/src/sim/combat_projectiles.cpp
+@@ -162,6 +162,7 @@ void step_active_defense_intercepts(
+             {
+                 entities.capacitor_energy[def_d] -= 25;
+                 stats.laser_intercepts++;
++                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
+                 intercepted = true;
+                 break;
+             }
+@@ -173,6 +174,7 @@ void step_active_defense_intercepts(
+             {
+                 entities.aps_charges[def_d]--;
+                 stats.cram_intercepts++;
++                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
+                 intercepted = true;
+                 break;
+             }
+@@ -183,6 +185,7 @@ void step_active_defense_intercepts(
+             {
+                 entities.aps_charges[def_d]--;
+                 stats.aps_intercepts++;
++                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
+                 intercepted = true;
+                 break;
+             }
+@@ -262,6 +265,9 @@ void step_projectiles_tick(
+ 
+         if (detonated) {
+             projectiles.total_impacts++;
++            const bool is_splash = (projectiles.splash_radius[i].raw > 0);
++            const u16 mag_m = is_splash ? static_cast<u16>((projectiles.splash_radius[i].raw >> 16) > 1 ? (projectiles.splash_radius[i].raw >> 16) : 1) : 1u;
++            stats.push_event(projectiles.pos[i], is_splash ? 2u : 1u, shooter_pid, mag_m);
+             const fx32 splash = projectiles.splash_radius[i];
+             if (splash.raw > 0) {
+                 const u32 splash_n = grid.query_radius(entities, p_xz, splash, hits, 64u);
+@@ -362,6 +368,7 @@ void step_unit_weapons_tick(
+             entities.turret_yaw[d] = Vec2fx::heading_of(to_target);
+             entities.flags[d] |= EntityFlags::Attacking;
+             stats.shots_fired++;
++            stats.push_event(start_pos, 0u, pid, 1u);
+         }
+     }
+ }
+diff --git a/src/sim/combat_projectiles.hpp b/src/sim/combat_projectiles.hpp
+index 0acb7bc..024d7ae 100644
+--- a/src/sim/combat_projectiles.hpp
++++ b/src/sim/combat_projectiles.hpp
+@@ -32,6 +32,15 @@ enum class ArmorFacing : u8 {
+ // -------------------------------------------------------------------------
+ // CombatCounters: Deterministic per-tick telemetry (zero-heap, POD)
+ // -------------------------------------------------------------------------
++struct CombatEventRecord {
++    Vec3fx pos{};
++    u8     kind{0u}; // 0=shot, 1=impact, 2=explosion/splash, 3=aps/laser intercept
++    u8     player_id{0u};
++    u16    magnitude_m{1u};
++};
++
++inline constexpr u32 MAX_COMBAT_TICK_EVENTS = 64u;
++
+ struct CombatTickStats {
+     u32 shots_fired{0u};
+     u32 hits_landed{0u};
+@@ -39,6 +48,14 @@ struct CombatTickStats {
+     u32 aps_intercepts{0u};
+     u32 cram_intercepts{0u};
+     u32 laser_intercepts{0u};
++    u32 event_count{0u};
++    CombatEventRecord events[MAX_COMBAT_TICK_EVENTS]{};
++
++    void push_event(Vec3fx p, u8 k, u8 pid, u16 mag_m = 1u) noexcept {
++        if (event_count < MAX_COMBAT_TICK_EVENTS) {
++            events[event_count++] = CombatEventRecord{ p, k, pid, mag_m };
++        }
++    }
+ };
+ 
+ // -------------------------------------------------------------------------
+diff --git a/tests/test_gate25_29_game_systems.cpp b/tests/test_gate25_29_game_systems.cpp
+index 3917d08..2b6484e 100644
+--- a/tests/test_gate25_29_game_systems.cpp
++++ b/tests/test_gate25_29_game_systems.cpp
+@@ -156,4 +156,71 @@ RON_TEST(Game_HeadlessSkirmishSoakDeterminismAndBisector) {
+     memB.shutdown_all();
+ }
+ 
++RON_TEST(Game_PhaseA_CombatEventsAndProjectileTracers) {
++    EngineMemory mem;
++    RON_CHECK(mem.init_all(1).is_ok());
++    JobSystem js;
++    RON_CHECK(js.init(1, &mem).is_ok());
++
++    SimWorld world;
++    RON_CHECK(world.init(mem.match, 3101ull).is_ok());
++    bridge::SimBridge br;
++    RON_CHECK(br.init(mem.match).is_ok());
++
++    SpawnParams sp0{};
++    sp0.player_id    = 0u;
++    sp0.archetype_id = 2u; // MBT
++    sp0.domain       = MovementDomain::Land_Heavy;
++    sp0.pos          = Vec3fx::from_xz({ fx32::from_int(1200), fx32::from_int(1200) }, fx32::zero());
++    sp0.radius       = fx32::from_int(2);
++    sp0.max_hp       = 450;
++    auto h0 = world.entities().spawn(sp0);
++    RON_CHECK(h0.is_ok());
++
++    SpawnParams sp1{};
++    sp1.player_id    = 1u;
++    sp1.archetype_id = 0u; // Infantry within firing range
++    sp1.domain       = MovementDomain::Land_Infantry;
++    sp1.pos          = Vec3fx::from_xz({ fx32::from_int(1224), fx32::from_int(1200) }, fx32::zero());
++    sp1.radius       = fx32::one();
++    sp1.max_hp       = 100;
++    auto h1 = world.entities().spawn(sp1);
++    RON_CHECK(h1.is_ok());
++
++    world.spatial_grid().build(world.entities());
++
++    CombatTickStats cstats{};
++    step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats);
++    RON_EXPECT_TRUE(cstats.shots_fired >= 1u);
++    RON_EXPECT_TRUE(cstats.event_count >= 1u);
++    RON_EXPECT_EQ(cstats.events[0].kind, 0u);
++
++    // Extract into RenderSnapshot and verify projectile mirroring + tracer emission
++    br.extract_and_publish(world.state(), nullptr, world.compute_state_hash());
++    RON_EXPECT_TRUE(br.front().projectile_count >= 1u);
++
++    render::ParticleSpawn tracers[32]{};
++    const u32 tn = bridge::SimBridge::emit_projectile_tracers(br.front(), tracers, 32u);
++    RON_EXPECT_EQ(tn, br.front().projectile_count);
++    RON_EXPECT_TRUE(tracers[0].pos[0] >= 1190.0f && tracers[0].pos[0] <= 1235.0f);
++    RON_EXPECT_TRUE(tracers[0].lifetime > 0.0f);
++
++    // Advance projectiles to verify impact/explosion event emission
++    bool saw_impact_or_explosion = false;
++    for (int t = 0; t < 20; ++t) {
++        CombatTickStats pstats{};
++        step_projectiles_tick(world.state().projectiles, world.entities(), world.spatial_grid(), pstats);
++        for (u32 ei = 0u; ei < pstats.event_count; ++ei) {
++            if (pstats.events[ei].kind == 1u || pstats.events[ei].kind == 2u) {
++                saw_impact_or_explosion = true;
++            }
++        }
++        if (saw_impact_or_explosion) break;
++    }
++    RON_EXPECT_TRUE(saw_impact_or_explosion);
++
++    js.shutdown();
++    mem.shutdown_all();
++}
++
+ } // namespace ron

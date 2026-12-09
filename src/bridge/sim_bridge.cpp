@@ -126,6 +126,27 @@ void SimBridge::extract_and_publish(
     dst.armageddon_clock = sim.strategic.armageddon_clock;
     dst.match_over       = sim.strategic.match_over;
     dst.winner_player_id = sim.strategic.winner_player_id;
+
+    // Phase A: Mirror active projectiles into RenderSnapshot
+    const u32 pcount = (sim.projectiles.active_count <= BRIDGE_MAX_PROJECTILES)
+                     ? sim.projectiles.active_count : BRIDGE_MAX_PROJECTILES;
+    dst.projectile_count = pcount;
+    for (u32 i = 0u; i < pcount; ++i) {
+        RenderProjectile& rp = dst.projectiles[i];
+        const float cx = fx32_to_f32(sim.projectiles.pos[i].x);
+        const float cy = fx32_to_f32(sim.projectiles.pos[i].y);
+        const float cz = fx32_to_f32(sim.projectiles.pos[i].z);
+        const float vx = fx32_to_f32(sim.projectiles.vel[i].x);
+        const float vy = fx32_to_f32(sim.projectiles.vel[i].y);
+        const float vz = fx32_to_f32(sim.projectiles.vel[i].z);
+        rp.pos_curr[0] = cx; rp.pos_curr[1] = cy; rp.pos_curr[2] = cz;
+        rp.pos_prev[0] = cx - vx * 0.05f;
+        rp.pos_prev[1] = cy - vy * 0.05f;
+        rp.pos_prev[2] = cz - vz * 0.05f;
+        rp.kind        = sim.projectiles.kind[i];
+        rp.player_id   = sim.projectiles.player_id[i];
+        rp.pad         = 0u;
+    }
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         const PlayerEconState& pe = sim.players[pid];
         for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
@@ -227,6 +248,41 @@ u32 SimBridge::translate_events_to_vfx(
         }
     }
 
+    return written;
+}
+
+
+u32 SimBridge::emit_projectile_tracers(
+    const RenderSnapshot& snap,
+    render::ParticleSpawn* out_spawns,
+    u32 max_out) noexcept
+{
+    if (!out_spawns || max_out == 0u) return 0u;
+    u32 written = 0u;
+    const u32 n = (snap.projectile_count <= BRIDGE_MAX_PROJECTILES) ? snap.projectile_count : BRIDGE_MAX_PROJECTILES;
+
+    for (u32 i = 0u; i < n && written < max_out; ++i) {
+        const RenderProjectile& rp = snap.projectiles[i];
+        const auto kind = static_cast<ProjectileKind>(rp.kind);
+        float r = 3.5f, g = 2.4f, b = 0.7f, sz = 0.6f, life = 0.14f;
+        if (kind == ProjectileKind::NuclearIcbm) {
+            r = 6.0f; g = 3.0f; b = 0.8f; sz = 3.5f; life = 0.45f;
+        } else if (kind == ProjectileKind::Artillery || kind == ProjectileKind::CruiseMissile) {
+            r = 4.2f; g = 1.8f; b = 0.4f; sz = 1.4f; life = 0.25f;
+        } else if (kind == ProjectileKind::Atgm || kind == ProjectileKind::TankShell) {
+            r = 4.0f; g = 2.6f; b = 0.6f; sz = 0.9f; life = 0.16f;
+        } else if (kind == ProjectileKind::LaserBeam) {
+            r = 0.6f; g = 3.5f; b = 5.0f; sz = 0.7f; life = 0.12f;
+        }
+
+        out_spawns[written++] = render::make_particle_spawn(
+            rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
+            0.0f, 0.3f, 0.0f,
+            life,
+            r, g, b, 1.0f,
+            sz, sz * 0.4f,
+            0.0f, 2u, 1u, 1u);
+    }
     return written;
 }
 

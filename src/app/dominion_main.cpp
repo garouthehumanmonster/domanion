@@ -21,6 +21,10 @@
 #include "render/minimap_cpu.hpp"
 #include "render/entity_assets.hpp"
 #include "render/entity_renderer.hpp"
+#include "render/lighting_system.hpp"
+#include "render/particle_system.hpp"
+#include "render/postfx_system.hpp"
+#include "render/hud_renderer.hpp"
 
 #include "assets/theatre_data.hpp"
 #include "assets/texture_data.hpp"
@@ -79,7 +83,6 @@ static bool raycast_terrain(
     const float ndc_x = (2.0f * mouse_x / static_cast<float>(win_w)) - 1.0f;
     const float ndc_y = 1.0f - (2.0f * mouse_y / static_cast<float>(win_h));
 
-    // Unproject near (z=1 in reverse-Z) and far (z=0.001) points
     auto unproj = [&](float z_ndc) -> Vec3 {
         const float x = inv_vp.m[0] * ndc_x + inv_vp.m[4] * ndc_y + inv_vp.m[8]  * z_ndc + inv_vp.m[12];
         const float y = inv_vp.m[1] * ndc_x + inv_vp.m[5] * ndc_y + inv_vp.m[9]  * z_ndc + inv_vp.m[13];
@@ -95,9 +98,8 @@ static bool raycast_terrain(
     if (len < 1e-5f) return false;
     dir.x /= len; dir.y /= len; dir.z /= len;
 
-    // March along ray up to 4000 m looking for ground intersection
     float t = 10.0f;
-    for (int step = 0; step < 200; ++step) {
+    for (int step = 0; step < 250; ++step) {
         const float px = eye.x + dir.x * t;
         const float py = eye.y + dir.y * t;
         const float pz = eye.z + dir.z * t;
@@ -112,6 +114,67 @@ static bool raycast_terrain(
         t += 16.0f;
     }
     return false;
+}
+
+static bool project_world_to_screen(
+    const Mat4& vp, float wx, float wy, float wz,
+    int win_w, int win_h, float& out_sx, float& out_sy)
+{
+    const float cx = vp.m[0] * wx + vp.m[4] * wy + vp.m[8]  * wz + vp.m[12];
+    const float cy = vp.m[1] * wx + vp.m[5] * wy + vp.m[9]  * wz + vp.m[13];
+    const float cw = vp.m[3] * wx + vp.m[7] * wy + vp.m[11] * wz + vp.m[15];
+    if (cw <= 0.05f) return false;
+    const float ndc_x = cx / cw;
+    const float ndc_y = cy / cw;
+    out_sx = (ndc_x * 0.5f + 0.5f) * static_cast<float>(win_w);
+    out_sy = (0.5f - ndc_y * 0.5f) * static_cast<float>(win_h);
+    return true;
+}
+
+static bool pt_in_rect(float px, float py, float x, float y, float w, float h) {
+    return px >= x && px <= (x + w) && py >= y && py <= (y + h);
+}
+
+static const char* building_short_name(BuildingType bt) {
+    switch (bt) {
+        case BuildingType::CityCenter:   return "CITY CENTER";
+        case BuildingType::Farm:         return "FARM";
+        case BuildingType::LumberCamp:   return "LUMBER CAMP";
+        case BuildingType::Mine:         return "MINE";
+        case BuildingType::OilWell:      return "OIL WELL";
+        case BuildingType::Market:       return "MARKET";
+        case BuildingType::University:   return "UNIVERSITY";
+        case BuildingType::Barracks:     return "BARRACKS";
+        case BuildingType::ArmorFactory: return "ARMOR FACTORY";
+        case BuildingType::Airbase:      return "AIRBASE";
+        case BuildingType::Fort:         return "FORT";
+        case BuildingType::MissileSilo:  return "MISSILE SILO";
+        case BuildingType::Count:        return "BUILDING";
+    }
+    return "BUILDING";
+}
+
+static void execute_command_action(
+    bridge::CommandCardAction act,
+    bridge::RtsHudController& hud,
+    SimWorld& world,
+    u8 local_pid)
+{
+    switch (act) {
+        case bridge::CommandCardAction::BuildFarm:       hud.start_build_mode(BuildingType::Farm); break;
+        case bridge::CommandCardAction::BuildLumber:     hud.start_build_mode(BuildingType::LumberCamp); break;
+        case bridge::CommandCardAction::BuildMine:       hud.start_build_mode(BuildingType::Mine); break;
+        case bridge::CommandCardAction::BuildCity:       hud.start_build_mode(BuildingType::CityCenter); break;
+        case bridge::CommandCardAction::BuildBarracks:   hud.start_build_mode(BuildingType::Barracks); break;
+        case bridge::CommandCardAction::BuildUniversity: hud.start_build_mode(BuildingType::University); break;
+        case bridge::CommandCardAction::BuildSilo:       hud.start_build_mode(BuildingType::MissileSilo); break;
+        case bridge::CommandCardAction::AdvanceAge:      (void)hud.issue_advance_age(world, local_pid); break;
+        case bridge::CommandCardAction::TrainInfantry:   (void)hud.issue_train(world, local_pid, 0u); break;
+        case bridge::CommandCardAction::TrainMbt:        (void)hud.issue_train(world, local_pid, 2u); break;
+        case bridge::CommandCardAction::LaunchNuke:      hud.start_nuke_mode(); break;
+        case bridge::CommandCardAction::StopUnits:       (void)hud.issue_stop_order(world, local_pid); break;
+        case bridge::CommandCardAction::None:            break;
+    }
 }
 
 int main(int argc, char** argv) {
@@ -201,6 +264,7 @@ int main(int argc, char** argv) {
 
     TerrainRenderer terrain_renderer;
     if (!terrain_renderer.init(ledger, tsource, tex26, sampler, quadtree)) return 5;
+    terrain_renderer.set_shaders(&shader_lib);
 
     WorldOverlays overlays;
     if (!overlays.init(ledger, {}, &shader_lib)) return 5;
@@ -215,6 +279,13 @@ int main(int argc, char** argv) {
     if (!entity_assets.init(ledger, mod_path.c_str(), tex_path.c_str())) return 5;
     if (!entity_renderer.init(ledger, entity_assets, &shader_lib)) return 5;
     entity_renderer.set_overlays(&overlays);
+    entity_renderer.set_frustum_margin(ENTITY_FRUSTUM_MARGIN);
+
+    // Gate 13: 4-Cascade Shadows + Terrain Horizon Shadows
+    LightingSystem lighting;
+    if (!lighting.init(ledger, shader_lib)) return 5;
+    terrain_renderer.set_lighting(&lighting);
+    entity_renderer.set_lighting(&lighting);
 
     RenderTarget hdr_target;
     if (!hdr_target.create(ledger, VramCat::HdrTargets, VramCat::DepthTargets,
@@ -223,6 +294,20 @@ int main(int argc, char** argv) {
     GLint ssbo_align = 0, ubo_align = 0;
     glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssbo_align);
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &ubo_align);
+
+    // Gate 14: GPU Particle System + Karis Bloom & ACES PostFX
+    ParticleSystem particles;
+    if (!particles.init(ledger, static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align))) return 5;
+
+    PostFxSystem postfx;
+    if (!postfx.init(ledger, width, height)) return 5;
+    postfx.set_params(1.15f, 0.25f, 1.0f, 0.5f, 1.0f,
+                      TONEMAP_FLAG_BLOOM | TONEMAP_FLAG_ACES | TONEMAP_FLAG_DITHER, 1.0f);
+
+    // Phase B: In-Viewport 2D HUD & Bitmap Font Renderer
+    HudRenderer hud_gfx;
+    if (!hud_gfx.init(ledger)) return 5;
+
     PersistentRing frame_ring;
     if (!frame_ring.create(ledger, VramCat::Staging, "frame_uniforms_ring",
                            sizeof(FrameUniforms), ssbo_align, ubo_align)) return 5;
@@ -272,7 +357,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Initial tick to bake territory & FoW
     world.step_tick(job_sys);
     fow_update_tick(world.state().fow, world.entities(), world.state().buildings);
 
@@ -287,8 +371,9 @@ int main(int argc, char** argv) {
     bridge::SfxMixer64 sfx_mixer;
     std::vector<Blip> blips;
     blips.reserve(1024);
+    std::vector<ParticleSpawn> vfx_spawns;
+    vfx_spawns.reserve(1024);
 
-    // Optional SDL3 Audio Stream for 64-voice SFX
     SDL_AudioStream* audio_stream = nullptr;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         SDL_AudioSpec aspec{ SDL_AUDIO_F32, 2, 48000 };
@@ -298,19 +383,27 @@ int main(int argc, char** argv) {
 
     std::printf("DOMINION 2026 Live Skirmish Started (%d players, seed=%llu)\n",
                 active_players, static_cast<unsigned long long>(seed));
-    std::printf("Controls: WASD/Scroll=Camera | LMB=Select | RMB=Move/Attack | Shift+RMB=AttackMove\n");
-    std::printf("Hotkeys:  B=Barracks F=Farm L=Lumber M=Mine U=Univ C=City X=Silo | T=Infantry Y=MBT | G=AgeUp | N=Nuke | F5/F9=Save/Load\n");
+    std::printf("Controls: WASD/Scroll=Camera | LMB/Drag=Select | RMB=Move/Attack | Ctrl+1..9=Groups | Minimap LMB/RMB\n");
+    std::printf("Hotkeys:  F=Farm L=Lumber M=Mine C=City B=Barracks U=Univ X=Silo | T=Inf Y=MBT | G=AgeUp | N=Nuke | S=Stop | F5/F9=Save/Load\n");
 
+    Mat4 last_vp{};
     Mat4 last_inv_vp{};
     Uint64 perf_freq = SDL_GetPerformanceFrequency();
     Uint64 last_time = SDL_GetPerformanceCounter();
     Uint64 start_time = last_time;
     Uint64 last_title_t = last_time;
+    Uint64 last_group_tap_t = 0u;
+    u32    last_group_tap_idx = 0u;
     u64 frame_count = 0u;
+    u64 last_vfx_tick = ~0ull;
+    u32 crater_seq = 1u;
     bool quit = false;
     bool fog_enabled = true;
     bool territory_enabled = true;
     float mouse_x = 0.0f, mouse_y = 0.0f;
+    bool lmb_down = false;
+    bool dragging_minimap = false;
+    float drag_start_x = 0.0f, drag_start_y = 0.0f;
 
     sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
 
@@ -323,6 +416,21 @@ int main(int argc, char** argv) {
         int win_w = static_cast<int>(width), win_h = static_cast<int>(height);
         SDL_GetWindowSizeInPixels(ctx.window(), &win_w, &win_h);
 
+        // HUD layout rectangles (top-down pixels)
+        constexpr float TOP_BAR_H = 36.0f;
+        const PxRect minimap_rect{ 8.0f, static_cast<float>(win_h) - 8.0f - 256.0f, 256.0f, 256.0f };
+        constexpr float CARD_W = 340.0f;
+        constexpr float CARD_H = 192.0f;
+        const float card_x = static_cast<float>(win_w) - CARD_W - 8.0f;
+        const float card_y = static_cast<float>(win_h) - CARD_H - 8.0f;
+        const float age_btn_x = static_cast<float>(win_w) - 315.0f;
+        const float age_btn_y = 5.0f;
+        const float age_btn_w = 135.0f;
+        const float age_btn_h = 26.0f;
+
+        bridge::CommandCardSlot cmd_slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
+        hud.build_command_card(sim_bridge.front(), 0u, cmd_slots);
+
         CameraInput cam_in{};
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -331,43 +439,182 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 mouse_x = ev.motion.x;
                 mouse_y = ev.motion.y;
+                if (dragging_minimap) {
+                    float mm_wx = 0.0f, mm_wz = 0.0f;
+                    if (minimap_pick(mouse_x, mouse_y, minimap_rect, &mm_wx, &mm_wz)) {
+                        cam.target_x = mm_wx;
+                        cam.target_z = mm_wz;
+                    }
+                }
             } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
                 cam_in.zoom_steps += ev.wheel.y;
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                float wx = cam.x, wz = cam.z;
-                const Vec3 eye_now = camera_eye(cam, &sampler);
-                if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
-                    const SDL_Keymod mods = SDL_GetModState();
-                    const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
+                const SDL_Keymod mods = SDL_GetModState();
+                const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
+                const float mx = ev.button.x;
+                const float my = ev.button.y;
+
+                // 1. Top bar click check (Age-Up button)
+                if (my <= TOP_BAR_H) {
+                    if (ev.button.button == SDL_BUTTON_LEFT &&
+                        pt_in_rect(mx, my, age_btn_x, age_btn_y, age_btn_w, age_btn_h)) {
+                        (void)hud.issue_advance_age(world, 0u);
+                    }
+                    continue;
+                }
+
+                // 2. Bottom-right 3x4 Command Card click check
+                if (pt_in_rect(mx, my, card_x, card_y, CARD_W, CARD_H)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        hud.select_at_world(sim_bridge.front(), wx, wz, 14.0f, 0u, shift_held);
+                        const float pad = 6.0f;
+                        const float cell_w = (CARD_W - pad * 5.0f) / 4.0f;
+                        const float cell_h = (CARD_H - pad * 4.0f) / 3.0f;
+                        for (u32 idx = 0u; idx < bridge::HUD_COMMAND_CARD_SLOTS; ++idx) {
+                            const u32 col = idx % 4u;
+                            const u32 row = idx / 4u;
+                            const float bx = card_x + pad + static_cast<float>(col) * (cell_w + pad);
+                            const float by = card_y + pad + static_cast<float>(row) * (cell_h + pad);
+                            if (pt_in_rect(mx, my, bx, by, cell_w, cell_h)) {
+                                execute_command_action(cmd_slots[idx].action, hud, world, 0u);
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                // 3. Minimap click check
+                float mm_wx = 0.0f, mm_wz = 0.0f;
+                if (minimap_pick(mx, my, minimap_rect, &mm_wx, &mm_wz)) {
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        dragging_minimap = true;
+                        cam.target_x = mm_wx;
+                        cam.target_z = mm_wz;
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                        if (hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, shift_held) > 0u) {
+                        if (hud.has_pending_build() || hud.is_nuke_mode()) {
+                            hud.cancel_all_modes();
+                        } else if (hud.issue_right_click_order(world, sim_bridge.front(), mm_wx, mm_wz, 0u, shift_held) > 0u) {
                             bridge::SimEvent ack{};
                             ack.tick = world.state().current_tick;
-                            ack.pos[0] = wx; ack.pos[2] = wz;
+                            ack.pos[0] = mm_wx;
+                            ack.pos[1] = sampler.height_m(mm_wx, mm_wz) + 1.0f;
+                            ack.pos[2] = mm_wz;
                             ack.type = bridge::SimEventType::OrderAck;
                             sim_bridge.emit_event(ack);
                         }
                     }
+                    continue;
+                }
+
+                // 4. World viewport clicks
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    if (hud.has_pending_build()) {
+                        float wx = cam.x, wz = cam.z;
+                        if (raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mx, my, win_w, win_h, wx, wz)) {
+                            if (sampler.height_m(wx, wz) >= 0.5f) {
+                                (void)hud.issue_build(world, 0u, hud.pending_build(), wx, wz);
+                                if (!shift_held) hud.cancel_build_mode();
+                            }
+                        }
+                    } else if (hud.is_nuke_mode()) {
+                        float wx = cam.x, wz = cam.z;
+                        if (raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mx, my, win_w, win_h, wx, wz)) {
+                            (void)hud.issue_launch_nuke(world, 0u, wx, wz);
+                            hud.cancel_nuke_mode();
+                        }
+                    } else {
+                        lmb_down = true;
+                        drag_start_x = mx;
+                        drag_start_y = my;
+                    }
+                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                    if (hud.has_pending_build() || hud.is_nuke_mode()) {
+                        hud.cancel_all_modes();
+                    } else {
+                        float wx = cam.x, wz = cam.z;
+                        const Vec3 eye_now = camera_eye(cam, &sampler);
+                        if (raycast_terrain(last_inv_vp, eye_now, sampler, mx, my, win_w, win_h, wx, wz)) {
+                            if (hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, shift_held) > 0u) {
+                                bridge::SimEvent ack{};
+                                ack.tick = world.state().current_tick;
+                                ack.pos[0] = wx;
+                                ack.pos[1] = sampler.height_m(wx, wz) + 1.0f;
+                                ack.pos[2] = wz;
+                                ack.type = bridge::SimEventType::OrderAck;
+                                sim_bridge.emit_event(ack);
+                            }
+                        }
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) {
+                if (dragging_minimap) {
+                    dragging_minimap = false;
+                } else if (lmb_down) {
+                    lmb_down = false;
+                    const SDL_Keymod mods = SDL_GetModState();
+                    const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
+                    const float dx = ev.button.x - drag_start_x;
+                    const float dy = ev.button.y - drag_start_y;
+                    const Vec3 eye_now = camera_eye(cam, &sampler);
+                    if (dx * dx + dy * dy >= 64.0f) {
+                        float wx0 = 0.0f, wz0 = 0.0f, wx1 = 0.0f, wz1 = 0.0f;
+                        if (raycast_terrain(last_inv_vp, eye_now, sampler, drag_start_x, drag_start_y, win_w, win_h, wx0, wz0) &&
+                            raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx1, wz1)) {
+                            (void)hud.box_select(sim_bridge.front(),
+                                                 std::min(wx0, wx1), std::min(wz0, wz1),
+                                                 std::max(wx0, wx1), std::max(wz0, wz1), 0u);
+                        }
+                    } else {
+                        float wx = cam.x, wz = cam.z;
+                        if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
+                            hud.select_at_world(sim_bridge.front(), wx, wz, 16.0f, 0u, shift_held);
+                        }
+                    }
                 }
             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
-                float wx = cam.x, wz = cam.z;
-                (void)raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mouse_x, mouse_y, win_w, win_h, wx, wz);
+                const SDL_Keymod mods = SDL_GetModState();
+                const bool ctrl_held = (mods & SDL_KMOD_CTRL) != 0;
+
+                // Control groups 1..9 (Ctrl+1..9 assign, 1..9 recall, double-tap jumps camera)
+                if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
+                    const u32 grp = static_cast<u32>(ev.key.scancode - SDL_SCANCODE_1) + 1u;
+                    if (ctrl_held) {
+                        hud.assign_control_group(grp);
+                    } else {
+                        (void)hud.recall_control_group(grp, sim_bridge.front());
+                        const double tap_dt = static_cast<double>(now - last_group_tap_t) / static_cast<double>(perf_freq);
+                        if (last_group_tap_idx == grp && tap_dt < 0.35) {
+                            float gx = 0.0f, gz = 0.0f;
+                            if (hud.control_group_centroid(grp, sim_bridge.front(), gx, gz)) {
+                                cam.target_x = gx;
+                                cam.target_z = gz;
+                            }
+                        }
+                        last_group_tap_t = now;
+                        last_group_tap_idx = grp;
+                    }
+                    continue;
+                }
+
                 switch (ev.key.scancode) {
-                    case SDL_SCANCODE_ESCAPE: quit = true; break;
-                    case SDL_SCANCODE_SPACE:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
-                    case SDL_SCANCODE_B: (void)hud.issue_build(world, 0u, BuildingType::Barracks, wx, wz); break;
-                    case SDL_SCANCODE_F: (void)hud.issue_build(world, 0u, BuildingType::Farm, wx, wz); break;
-                    case SDL_SCANCODE_L: (void)hud.issue_build(world, 0u, BuildingType::LumberCamp, wx, wz); break;
-                    case SDL_SCANCODE_M: (void)hud.issue_build(world, 0u, BuildingType::Mine, wx, wz); break;
-                    case SDL_SCANCODE_U: (void)hud.issue_build(world, 0u, BuildingType::University, wx, wz); break;
-                    case SDL_SCANCODE_C: (void)hud.issue_build(world, 0u, BuildingType::CityCenter, wx, wz); break;
-                    case SDL_SCANCODE_X: (void)hud.issue_build(world, 0u, BuildingType::MissileSilo, wx, wz); break;
-                    case SDL_SCANCODE_T: (void)hud.issue_train(world, 0u, 0u); break;
-                    case SDL_SCANCODE_Y: (void)hud.issue_train(world, 0u, 2u); break;
-                    case SDL_SCANCODE_G: (void)hud.issue_advance_age(world, 0u); break;
-                    case SDL_SCANCODE_N: (void)hud.issue_launch_nuke(world, 0u, wx, wz); break;
+                    case SDL_SCANCODE_ESCAPE:
+                        if (hud.has_pending_build() || hud.is_nuke_mode()) hud.cancel_all_modes();
+                        else quit = true;
+                        break;
+                    case SDL_SCANCODE_SPACE: camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
+                    case SDL_SCANCODE_H:     fog_enabled = !fog_enabled; break;
+                    case SDL_SCANCODE_V:     territory_enabled = !territory_enabled; break;
+                    case SDL_SCANCODE_B:     hud.start_build_mode(BuildingType::Barracks); break;
+                    case SDL_SCANCODE_F:     hud.start_build_mode(BuildingType::Farm); break;
+                    case SDL_SCANCODE_L:     hud.start_build_mode(BuildingType::LumberCamp); break;
+                    case SDL_SCANCODE_M:     hud.start_build_mode(BuildingType::Mine); break;
+                    case SDL_SCANCODE_U:     hud.start_build_mode(BuildingType::University); break;
+                    case SDL_SCANCODE_C:     hud.start_build_mode(BuildingType::CityCenter); break;
+                    case SDL_SCANCODE_X:     hud.start_build_mode(BuildingType::MissileSilo); break;
+                    case SDL_SCANCODE_T:     (void)hud.issue_train(world, 0u, 0u); break;
+                    case SDL_SCANCODE_Y:     (void)hud.issue_train(world, 0u, 2u); break;
+                    case SDL_SCANCODE_G:     (void)hud.issue_advance_age(world, 0u); break;
+                    case SDL_SCANCODE_N:     hud.start_nuke_mode(); break;
                     case SDL_SCANCODE_F5:
                         if (bridge::save_match_atomic(world, "quicksave.dn26", engine_mem.match).is_ok()) {
                             RON_LOG_INFO("Saved match to quicksave.dn26");
@@ -400,7 +647,6 @@ int main(int argc, char** argv) {
             CombatTickStats cstats{};
             WarfareTickStats wstats{};
             for (u32 st = 0u; st < sim_steps; ++st) {
-                // Step 3-tier AI for players 1..active_players-1
                 for (int pid = 1; pid < active_players; ++pid) {
                     (void)ai_step_3tier_readonly(
                         world.state(), static_cast<u8>(pid),
@@ -417,19 +663,32 @@ int main(int argc, char** argv) {
                 }
             }
 
-            if (cstats.shots_fired > 0u) {
-                bridge::SimEvent wev{};
-                wev.tick = world.state().current_tick;
-                wev.pos[0] = cam.x; wev.pos[2] = cam.z;
-                wev.type = bridge::SimEventType::WeaponFired;
-                sim_bridge.emit_event(wev);
-            }
-            if (cstats.kills > 0u) {
-                bridge::SimEvent kev{};
-                kev.tick = world.state().current_tick;
-                kev.pos[0] = cam.x; kev.pos[2] = cam.z;
-                kev.type = bridge::SimEventType::Explosion;
-                sim_bridge.emit_event(kev);
+            for (u32 ei = 0u; ei < cstats.event_count; ++ei) {
+                const CombatEventRecord& ce = cstats.events[ei];
+                const float ex = bridge::fx32_to_f32(ce.pos.x);
+                const float ey = bridge::fx32_to_f32(ce.pos.y);
+                const float ez = bridge::fx32_to_f32(ce.pos.z);
+                const float ground_y = sampler.height_m(ex, ez);
+
+                bridge::SimEvent sev{};
+                sev.tick = world.state().current_tick;
+                sev.pos[0] = ex;
+                sev.pos[1] = ground_y + ey + 1.0f;
+                sev.pos[2] = ez;
+                sev.magnitude = std::clamp(static_cast<float>(ce.magnitude_m) * 0.25f, 0.75f, 6.0f);
+                sev.player_id = ce.player_id;
+                if (ce.kind == 0u) {
+                    sev.type = bridge::SimEventType::WeaponFired;
+                } else if (ce.kind == 2u) {
+                    sev.type = bridge::SimEventType::Explosion;
+                    const float radius = std::clamp(static_cast<float>(ce.magnitude_m), 4.0f, 45.0f);
+                    const float depth  = std::clamp(radius * 0.12f, 0.4f, 4.5f);
+                    (void)overlays.craters().enqueue(CraterSplat{
+                        ex, ez, radius, depth, 0.85f, 1.35f, crater_seq++, 0u });
+                } else {
+                    sev.type = bridge::SimEventType::HitImpact;
+                }
+                sim_bridge.emit_event(sev);
             }
 
             sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
@@ -437,7 +696,6 @@ int main(int argc, char** argv) {
             sfx_mixer.consume_events(sim_bridge.front().events, cam.x, cam.z);
         }
 
-        // Feed 64-voice audio stream if low
         if (audio_stream && SDL_GetAudioStreamQueued(audio_stream) < 4096 * 2 * static_cast<int>(sizeof(float))) {
             float pcm[1024 * 2]{};
             sfx_mixer.mix_stereo_f32(pcm, 1024u, 48000u);
@@ -447,7 +705,6 @@ int main(int argc, char** argv) {
         const bridge::RenderSnapshot& snap = sim_bridge.front();
         const float alpha = step_res.alpha;
 
-        // Update FoW overlay from player 0 units
         if (fog_enabled) {
             overlays.fog().begin_frame();
             for (u32 i = 0u; i < snap.entity_count; ++i) {
@@ -461,33 +718,26 @@ int main(int argc, char** argv) {
         overlays.set_flags(territory_enabled, fog_enabled, true);
         overlays.update(static_cast<float>(frame_dt), time_sec);
 
-        // 6. Render Frame
+        // 6. Render Frame (Gate 13 Lighting/Shadows + Gate 14 Particles/Bloom/ACES)
         u8* ring_ptr = frame_ring.begin_frame();
         auto* uniforms = reinterpret_cast<FrameUniforms*>(ring_ptr);
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         const Mat4 view = camera_view(cam, &sampler);
         const Mat4 proj = camera_proj(aspect);
         const Mat4 view_proj = mat4_mul(proj, view);
+        last_vp = view_proj;
         mat4_inverse(view_proj, last_inv_vp);
         const Vec3 eye = camera_eye(cam, &sampler);
 
         fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
-                            time_sec, 0.0f, alpha,
-                            Vec3{0.30f, 0.70f, 0.65f}, 3.0f,
-                            Vec3{1.0f, 0.95f, 0.85f});
+                            time_sec, static_cast<float>(snap.tick), alpha,
+                            Vec3{0.30f, 0.70f, 0.65f}, 1.0f,
+                            Vec3{3.0f, 2.85f, 2.55f});
+        set_sun(*uniforms, 38.0f, 135.0f);
+        uniforms->sun_dir[3] = 1.0f;
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
 
-        terrain_renderer.frame_begin(eye, frustum_from_view_proj(view_proj));
-
-        const float fog_color[4] = { 0.50f, 0.62f, 0.80f, 1.0f };
-        hdr_target.clear(fog_color);
-        glClearDepth(0.0);
-        glDepthMask(GL_TRUE);
-        glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
-        glViewport(0, 0, width, height);
-
-        // Feed live RenderSnapshot entities grounded on terrain height + minimap blips
         entity_renderer.begin_frame(static_cast<int>(frame_count));
         entity_renderer.feed().clear();
         blips.clear();
@@ -510,18 +760,52 @@ int main(int argc, char** argv) {
         entity_renderer.upload();
         entity_renderer.cull(*uniforms, alpha, time_sec, false);
 
+        lighting.update(*uniforms, cam, LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW);
+        lighting.render_shadows(entity_renderer, shader_lib);
+
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_GREATER);
+        const float fog_color[4] = { 0.50f, 0.62f, 0.80f, 1.0f };
+        hdr_target.clear(fog_color);
+        glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
+        glViewport(0, 0, width, height);
+
+        terrain_renderer.frame_begin(eye, frustum_from_view_proj(view_proj));
         terrain_renderer.draw_terrain(shader_lib.program(ProgramId::TerrainOvl));
         entity_renderer.draw(*uniforms);
         terrain_renderer.draw_ocean(shader_lib.program(ProgramId::OceanOvl));
         terrain_renderer.frame_end();
 
-        // Tonemap to swapchain
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, win_w, win_h);
-        glBindTextureUnit(TEX_HDR, hdr_target.color_tex());
-        glUseProgram(shader_lib.program(ProgramId::Tonemap));
-        glUniform1f(0, 1.25f);
-        draw_fullscreen_triangle();
+        // Gate 14: GPU Particles (Combat Events + Projectile Tracers)
+        particles.begin_frame();
+        vfx_spawns.clear();
+        if (snap.tick != last_vfx_tick) {
+            ParticleSpawn ev_buf[256]{};
+            const u32 ev_n = bridge::SimBridge::translate_events_to_vfx(snap.events, ev_buf, 256u);
+            for (u32 i = 0u; i < ev_n; ++i) vfx_spawns.push_back(ev_buf[i]);
+            last_vfx_tick = snap.tick;
+        }
+        if (snap.projectile_count > 0u) {
+            ParticleSpawn tr_buf[512]{};
+            const u32 tr_n = bridge::SimBridge::emit_projectile_tracers(snap, tr_buf, 512u);
+            for (u32 i = 0u; i < tr_n; ++i) {
+                tr_buf[i].pos[1] += sampler.height_m(tr_buf[i].pos[0], tr_buf[i].pos[2]) + 1.2f;
+                vfx_spawns.push_back(tr_buf[i]);
+            }
+        }
+        if (!vfx_spawns.empty()) {
+            (void)particles.emit_batch(vfx_spawns.data(), static_cast<u32>(vfx_spawns.size()));
+        }
+        particles.simulate(static_cast<float>(frame_dt), CAM_NEAR, CAM_FAR, 1.5f, shader_lib,
+                           VFX_FLAG_SOFT_DEPTH | VFX_FLAG_OCEAN_FADE, 0.35f, 0.0f, time_sec);
+        particles.draw(hdr_target.fbo(), width, height, hdr_target.depth_tex(), shader_lib);
+        particles.end_frame();
+
+        // Gate 14: Bloom + ACES Tonemap -> Swapchain
+        postfx.run_bloom(hdr_target.color_tex(), shader_lib);
+        postfx.present_aces(hdr_target.color_tex(), 0u,
+                            static_cast<u32>(win_w), static_cast<u32>(win_h), shader_lib);
 
         // Minimap overlay
         float quad_xz[8]{};
@@ -533,7 +817,177 @@ int main(int argc, char** argv) {
         msc.blip_count = static_cast<int>(blips.size());
         msc.fog_on = fog_enabled;
         minimap.render(msc, time_sec);
-        minimap.blit(PxRect{ 8.0f, static_cast<float>(win_h) - 8.0f - 256.0f, 256.0f, 256.0f }, win_w, win_h);
+        minimap.blit(minimap_rect, win_w, win_h);
+
+        // 7. Phase B: In-Viewport 2D HUD Pass
+        hud_gfx.begin(win_w, win_h);
+
+        // 7a. Screen-space selection brackets for currently selected friendly units
+        for (u32 i = 0u; i < snap.entity_count; ++i) {
+            if (!hud.selection().contains(snap.entity_handles[i])) continue;
+            const auto& inst = snap.entities[i];
+            const float wy = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]) + 1.5f;
+            float sx = 0.0f, sy = 0.0f;
+            if (project_world_to_screen(last_vp, inst.pos_curr[0], wy, inst.pos_curr[2], win_w, win_h, sx, sy)) {
+                const float r = (inst.scale > 4.0f) ? 24.0f : 12.0f;
+                hud_gfx.rect_outline(sx - r, sy - r, r * 2.0f, r * 2.0f, 1.5f, Vec4{0.20f, 0.95f, 0.35f, 0.90f});
+            }
+        }
+
+        // 7b. Build / Nuke placement ghost under cursor
+        if (hud.has_pending_build() || hud.is_nuke_mode()) {
+            float gx = 0.0f, gz = 0.0f;
+            if (raycast_terrain(last_inv_vp, eye, sampler, mouse_x, mouse_y, win_w, win_h, gx, gz)) {
+                const float gy = sampler.height_m(gx, gz);
+                float sx = 0.0f, sy = 0.0f;
+                if (project_world_to_screen(last_vp, gx, gy + 0.5f, gz, win_w, win_h, sx, sy)) {
+                    if (hud.has_pending_build()) {
+                        const bool valid = (gy >= 0.5f);
+                        const Vec4 fill = valid ? Vec4{0.15f, 0.85f, 0.30f, 0.28f} : Vec4{0.92f, 0.18f, 0.18f, 0.32f};
+                        const Vec4 edge = valid ? Vec4{0.30f, 1.00f, 0.45f, 0.95f} : Vec4{1.00f, 0.30f, 0.30f, 0.95f};
+                        hud_gfx.rect(sx - 28.0f, sy - 20.0f, 56.0f, 40.0f, fill);
+                        hud_gfx.rect_outline(sx - 28.0f, sy - 20.0f, 56.0f, 40.0f, 2.0f, edge);
+                        hud_gfx.text(sx - 28.0f, sy - 34.0f, 1.5f, edge, building_short_name(hud.pending_build()));
+                    } else {
+                        const Vec4 red{1.00f, 0.22f, 0.18f, 0.95f};
+                        hud_gfx.rect(sx - 36.0f, sy - 36.0f, 72.0f, 72.0f, Vec4{0.95f, 0.15f, 0.10f, 0.22f});
+                        hud_gfx.rect_outline(sx - 36.0f, sy - 36.0f, 72.0f, 72.0f, 2.0f, red);
+                        hud_gfx.text(sx - 36.0f, sy - 50.0f, 1.5f, red, "NUKE TARGET");
+                    }
+                }
+            }
+        }
+
+        // 7c. LMB Drag-Box Selection Marquee
+        if (lmb_down) {
+            const float dx = mouse_x - drag_start_x;
+            const float dy = mouse_y - drag_start_y;
+            if (dx * dx + dy * dy >= 64.0f) {
+                const float rx = std::min(drag_start_x, mouse_x);
+                const float ry = std::min(drag_start_y, mouse_y);
+                const float rw = std::fabs(dx);
+                const float rh = std::fabs(dy);
+                hud_gfx.rect(rx, ry, rw, rh, Vec4{0.18f, 0.85f, 0.35f, 0.16f});
+                hud_gfx.rect_outline(rx, ry, rw, rh, 1.5f, Vec4{0.30f, 1.00f, 0.45f, 0.92f});
+            }
+        }
+
+        // 7d. Top Bar: 6 Resources + Pop + Age-Up Button + Armageddon Clock + Time
+        hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), TOP_BAR_H, Vec4{0.07f, 0.09f, 0.13f, 0.88f});
+        hud_gfx.rect(0.0f, TOP_BAR_H - 2.0f, static_cast<float>(win_w), 2.0f, Vec4{0.30f, 0.40f, 0.52f, 0.85f});
+
+        static const char* K_RES_LABELS[6] = { "FD", "TM", "MT", "OL", "WL", "KN" };
+        static const Vec4  K_RES_COLORS[6] = {
+            Vec4{0.95f, 0.62f, 0.30f, 1.0f}, // Food
+            Vec4{0.58f, 0.82f, 0.40f, 1.0f}, // Timber
+            Vec4{0.72f, 0.78f, 0.86f, 1.0f}, // Metal
+            Vec4{0.45f, 0.65f, 0.95f, 1.0f}, // Oil
+            Vec4{0.98f, 0.84f, 0.25f, 1.0f}, // Wealth
+            Vec4{0.68f, 0.56f, 0.98f, 1.0f}, // Knowledge
+        };
+        float rx = 12.0f;
+        for (u32 r = 0u; r < 6u; ++r) {
+            char rbuf[48]{};
+            std::snprintf(rbuf, sizeof(rbuf), "%s:%lld(+%lld)",
+                          K_RES_LABELS[r],
+                          static_cast<long long>(snap.player_resources[0][r]),
+                          static_cast<long long>(snap.player_income_pm[0][r]));
+            hud_gfx.text(rx, 11.0f, 1.5f, K_RES_COLORS[r], rbuf);
+            rx += 120.0f;
+        }
+        {
+            char pop_buf[32]{};
+            std::snprintf(pop_buf, sizeof(pop_buf), "POP:%u/%u", snap.player_pop_used[0], snap.player_pop_cap[0]);
+            hud_gfx.text(rx, 11.0f, 1.5f, Vec4{0.92f, 0.94f, 0.96f, 1.0f}, pop_buf);
+        }
+
+        // Clickable Age-Up button in top bar
+        const bool age_ready = cmd_slots[7].enabled;
+        const bool age_hover = pt_in_rect(mouse_x, mouse_y, age_btn_x, age_btn_y, age_btn_w, age_btn_h);
+        const Vec4 age_bg = age_ready
+            ? (age_hover ? Vec4{0.20f, 0.55f, 0.28f, 0.95f} : Vec4{0.14f, 0.42f, 0.22f, 0.92f})
+            : Vec4{0.14f, 0.17f, 0.22f, 0.90f};
+        hud_gfx.rect(age_btn_x, age_btn_y, age_btn_w, age_btn_h, age_bg);
+        hud_gfx.rect_outline(age_btn_x, age_btn_y, age_btn_w, age_btn_h, 1.5f,
+                             age_ready ? Vec4{0.40f, 0.95f, 0.50f, 0.95f} : Vec4{0.35f, 0.40f, 0.48f, 0.80f});
+        {
+            char abuf[32]{};
+            std::snprintf(abuf, sizeof(abuf), "AGE %u [G]", static_cast<unsigned>(snap.player_age[0]) + 1u);
+            hud_gfx.text(age_btn_x + 12.0f, age_btn_y + 8.0f, 1.5f,
+                         age_ready ? Vec4{0.95f, 1.0f, 0.95f, 1.0f} : Vec4{0.75f, 0.78f, 0.82f, 1.0f}, abuf);
+        }
+
+        // Armageddon Clock & Match Timer (top-right)
+        {
+            const Vec4 arm_col = (snap.armageddon_clock <= 3u)
+                ? Vec4{1.0f, 0.28f, 0.22f, 1.0f}
+                : Vec4{0.95f, 0.78f, 0.30f, 1.0f};
+            char cbuf[48]{};
+            const u32 total_sec = snap.tick / 20u;
+            std::snprintf(cbuf, sizeof(cbuf), "ARM:%u  %02u:%02u",
+                          static_cast<unsigned>(snap.armageddon_clock),
+                          total_sec / 60u, total_sec % 60u);
+            hud_gfx.text(static_cast<float>(win_w) - 168.0f, 11.0f, 1.5f, arm_col, cbuf);
+        }
+
+        // 7e. Bottom-Center Selection / Placement Mode Bar
+        {
+            const float sel_w = 380.0f;
+            const float sel_h = 54.0f;
+            const float sel_x = (static_cast<float>(win_w) - sel_w) * 0.5f;
+            const float sel_y = static_cast<float>(win_h) - sel_h - 8.0f;
+            hud_gfx.rect(sel_x, sel_y, sel_w, sel_h, Vec4{0.07f, 0.09f, 0.13f, 0.86f});
+            hud_gfx.rect_outline(sel_x, sel_y, sel_w, sel_h, 1.5f, Vec4{0.30f, 0.40f, 0.52f, 0.85f});
+            char sbuf[96]{};
+            if (hud.has_pending_build()) {
+                std::snprintf(sbuf, sizeof(sbuf), "PLACE %s: LMB=BUILD  RMB=CANCEL",
+                              building_short_name(hud.pending_build()));
+                hud_gfx.text(sel_x + 12.0f, sel_y + 12.0f, 1.5f, Vec4{0.40f, 1.0f, 0.50f, 1.0f}, sbuf);
+            } else if (hud.is_nuke_mode()) {
+                hud_gfx.text(sel_x + 12.0f, sel_y + 12.0f, 1.5f, Vec4{1.0f, 0.35f, 0.25f, 1.0f},
+                             "NUKE STRIKE: LMB=TARGET  RMB=CANCEL");
+            } else {
+                const char* age_name = get_age_spec(snap.player_age[0]).name;
+                std::snprintf(sbuf, sizeof(sbuf), "%s | SELECTED: %u", age_name, hud.selection().count);
+                hud_gfx.text(sel_x + 12.0f, sel_y + 10.0f, 1.5f, Vec4{0.92f, 0.94f, 0.98f, 1.0f}, sbuf);
+                hud_gfx.text(sel_x + 12.0f, sel_y + 30.0f, 1.25f, Vec4{0.65f, 0.72f, 0.82f, 1.0f},
+                             "CTRL+1..9 GROUP | SHIFT+RMB ATK-MOVE | H FOG");
+            }
+        }
+
+        // 7f. Bottom-Right 3x4 Context Command Card
+        hud_gfx.rect(card_x, card_y, CARD_W, CARD_H, Vec4{0.07f, 0.09f, 0.13f, 0.88f});
+        hud_gfx.rect_outline(card_x, card_y, CARD_W, CARD_H, 1.5f, Vec4{0.30f, 0.40f, 0.52f, 0.88f});
+        {
+            const float pad = 6.0f;
+            const float cell_w = (CARD_W - pad * 5.0f) / 4.0f;
+            const float cell_h = (CARD_H - pad * 4.0f) / 3.0f;
+            for (u32 idx = 0u; idx < bridge::HUD_COMMAND_CARD_SLOTS; ++idx) {
+                const u32 col = idx % 4u;
+                const u32 row = idx / 4u;
+                const float bx = card_x + pad + static_cast<float>(col) * (cell_w + pad);
+                const float by = card_y + pad + static_cast<float>(row) * (cell_h + pad);
+                const auto& slot = cmd_slots[idx];
+                const bool hover = pt_in_rect(mouse_x, mouse_y, bx, by, cell_w, cell_h);
+
+                Vec4 bg = slot.active
+                    ? Vec4{0.22f, 0.52f, 0.28f, 0.95f}
+                    : (slot.enabled
+                        ? (hover ? Vec4{0.22f, 0.30f, 0.42f, 0.95f} : Vec4{0.13f, 0.17f, 0.24f, 0.92f})
+                        : Vec4{0.10f, 0.11f, 0.14f, 0.82f});
+                Vec4 border = slot.active
+                    ? Vec4{0.40f, 1.0f, 0.50f, 1.0f}
+                    : (slot.enabled ? Vec4{0.42f, 0.56f, 0.72f, 0.90f} : Vec4{0.22f, 0.25f, 0.30f, 0.75f});
+                Vec4 fg = slot.enabled ? Vec4{0.94f, 0.96f, 1.0f, 1.0f} : Vec4{0.48f, 0.52f, 0.58f, 1.0f};
+
+                hud_gfx.rect(bx, by, cell_w, cell_h, bg);
+                hud_gfx.rect_outline(bx, by, cell_w, cell_h, 1.5f, border);
+                hud_gfx.text(bx + 5.0f, by + 6.0f, 1.25f, Vec4{0.98f, 0.82f, 0.30f, 1.0f}, slot.hotkey);
+                hud_gfx.text(bx + 5.0f, by + 26.0f, 1.25f, fg, slot.label);
+            }
+        }
+
+        hud_gfx.flush(shader_lib);
 
         frame_ring.end_frame();
         ctx.swap();

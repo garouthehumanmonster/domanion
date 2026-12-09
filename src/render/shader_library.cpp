@@ -389,6 +389,15 @@ static const ShaderDesc K_DESCS[static_cast<size_t>(ProgramId::COUNT)] = {
         nullptr,
         { "RON_POSTFX=1" },
         1
+    },
+    // HudQuad
+    ShaderDesc{
+        "HudQuad",
+        "hud_quad.vert",
+        "hud_quad.frag",
+        nullptr,
+        {},
+        0
     }
 };
 

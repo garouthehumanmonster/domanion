@@ -13,6 +13,7 @@ inline constexpr u32 BRIDGE_MAX_EVENTS       = 2048u;
 inline constexpr u32 BRIDGE_OVERLAY_DIM      = 512u;
 inline constexpr u32 BRIDGE_OVERLAY_CELLS    = BRIDGE_OVERLAY_DIM * BRIDGE_OVERLAY_DIM; // 262,144
 inline constexpr u32 BRIDGE_MAX_SELECTION    = 256u;
+inline constexpr u32 BRIDGE_MAX_PROJECTILES  = 1024u;
 inline constexpr double BRIDGE_SIM_TICK_DT_S = 0.05; // 20 Hz
 inline constexpr u32 BRIDGE_MAX_STEPS_FRAME  = 4u;
 
@@ -108,6 +109,20 @@ struct SelectionSet {
     }
 };
 
+
+// -------------------------------------------------------------------------
+// RenderProjectile: 28-Byte POD projectile mirror for visible tracers/arcs
+// -------------------------------------------------------------------------
+struct alignas(4) RenderProjectile {
+    float pos_prev[3]{0.0f, 0.0f, 0.0f};
+    float pos_curr[3]{0.0f, 0.0f, 0.0f};
+    u8    kind{0u};
+    u8    player_id{0u};
+    u16   pad{0u};
+};
+static_assert(sizeof(RenderProjectile) == 28);
+static_assert(std::is_trivially_copyable_v<RenderProjectile>);
+
 // -------------------------------------------------------------------------
 // RenderSnapshot: Double-buffered POD Sim->Render snapshot (~2.69 MiB each)
 // -------------------------------------------------------------------------
@@ -147,6 +162,10 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     u8  match_over{0u};
     u8  winner_player_id{0xFFu};
     u8  pad_strat[5]{};
+
+    // Phase A: Active ballistic projectiles for tracer VFX rendering
+    u32              projectile_count{0u};
+    RenderProjectile projectiles[BRIDGE_MAX_PROJECTILES]{};
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

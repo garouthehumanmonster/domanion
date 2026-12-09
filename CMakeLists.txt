@@ -282,6 +282,7 @@ set(RON_RENDER_SOURCES
     src/render/vfx_atlas.cpp
     src/render/particle_system.cpp
     src/render/postfx_system.cpp
+    src/render/hud_renderer.cpp
 )
 
 add_library(ron_render STATIC ${RON_RENDER_SOURCES})

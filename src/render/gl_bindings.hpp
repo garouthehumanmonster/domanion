@@ -78,7 +78,9 @@
     X(TEX_SCENE_DEPTH, 22, u32, "22") \
     X(TEX_VFX_ATLAS, 23, u32, "23") \
     X(TEX_BLOOM_SRC, 24, u32, "24") \
-    X(IMG_BLOOM_DST, 5, u32, "5")
+    X(IMG_BLOOM_DST, 5, u32, "5") \
+    X(BIND_SSBO_HUD_QUADS, 21, u32, "21") \
+    X(TEX_HUD_FONT, 25, u32, "25")
 
 namespace ron::render {
 

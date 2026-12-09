@@ -162,6 +162,7 @@ void step_active_defense_intercepts(
             {
                 entities.capacitor_energy[def_d] -= 25;
                 stats.laser_intercepts++;
+                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
                 intercepted = true;
                 break;
             }
@@ -173,6 +174,7 @@ void step_active_defense_intercepts(
             {
                 entities.aps_charges[def_d]--;
                 stats.cram_intercepts++;
+                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
                 intercepted = true;
                 break;
             }
@@ -183,6 +185,7 @@ void step_active_defense_intercepts(
             {
                 entities.aps_charges[def_d]--;
                 stats.aps_intercepts++;
+                stats.push_event(projectiles.pos[i], 3u, entities.player_id[def_d], 2u);
                 intercepted = true;
                 break;
             }
@@ -262,6 +265,9 @@ void step_projectiles_tick(
 
         if (detonated) {
             projectiles.total_impacts++;
+            const bool is_splash = (projectiles.splash_radius[i].raw > 0);
+            const u16 mag_m = is_splash ? static_cast<u16>((projectiles.splash_radius[i].raw >> 16) > 1 ? (projectiles.splash_radius[i].raw >> 16) : 1) : 1u;
+            stats.push_event(projectiles.pos[i], is_splash ? 2u : 1u, shooter_pid, mag_m);
             const fx32 splash = projectiles.splash_radius[i];
             if (splash.raw > 0) {
                 const u32 splash_n = grid.query_radius(entities, p_xz, splash, hits, 64u);
@@ -362,6 +368,7 @@ void step_unit_weapons_tick(
             entities.turret_yaw[d] = Vec2fx::heading_of(to_target);
             entities.flags[d] |= EntityFlags::Attacking;
             stats.shots_fired++;
+            stats.push_event(start_pos, 0u, pid, 1u);
         }
     }
 }

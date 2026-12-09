@@ -71,6 +71,12 @@ public:
         render::ParticleSpawn* out_spawns,
         u32 max_out) noexcept;
 
+    // Emit glowing tracer / exhaust ParticleSpawn records for active flying projectiles.
+    static u32 emit_projectile_tracers(
+        const RenderSnapshot& snap,
+        render::ParticleSpawn* out_spawns,
+        u32 max_out) noexcept;
+
     u64 publish_count() const noexcept { return publish_count_.load(std::memory_order_acquire); }
 
 private:

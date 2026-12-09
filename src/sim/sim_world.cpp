@@ -22,6 +22,12 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
         return cmd_res;
     }
 
+    spatial_grid_ = match_arena.alloc<SpatialGrid>(1);
+    if (spatial_grid_ == nullptr) {
+        return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+    spatial_grid_->clear();
+
     tick_graph_.reset();
 
     // Stage 0: Sim_BeginTick
@@ -218,6 +224,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
         world->state_->current_tick += 1u;
         world->state_->tick_rng.next_u64();
+        world->spatial_grid_->build(world->state_->entities);
     });
     if (!n3.is_ok()) return Result<void>::err(n3.error);
 
@@ -266,6 +273,9 @@ Result<void> SimWorld::load_snapshot_lz4(std::span<const u8> compressed_snapshot
 
     std::memcpy(state_, loaded, sizeof(SimState));
     cmd_bus_.reset_for_snapshot();
+    if (spatial_grid_ != nullptr) {
+        spatial_grid_->build(state_->entities);
+    }
     return Result<void>::ok();
 }
 

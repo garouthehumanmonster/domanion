@@ -3,6 +3,7 @@
 #include "entity_handle.hpp"
 #include "entity_soa.hpp"
 #include "command_bus.hpp"
+#include "spatial_grid.hpp"
 #include "core/prng.hpp"
 #include "core/task_graph.hpp"
 #include "core/job_system.hpp"
@@ -53,8 +54,12 @@ public:
     CommandBus& command_bus() noexcept { return cmd_bus_; }
     const CommandBus& command_bus() const noexcept { return cmd_bus_; }
 
+    const SpatialGrid& spatial_grid() const noexcept { return *spatial_grid_; }
+    SpatialGrid& spatial_grid() noexcept { return *spatial_grid_; }
+
 private:
     SimState* state_{nullptr};
+    SpatialGrid* spatial_grid_{nullptr};
     CommandBus cmd_bus_{};
     TaskGraph tick_graph_{};
 };

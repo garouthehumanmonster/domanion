@@ -27,19 +27,19 @@ void main() {
         depth = max(depth_fine, depth_coarse);
     }
 
-    // 2. Base colour & alpha
-    vec3 base = mix(vec3(0.02, 0.30, 0.32), vec3(0.005, 0.045, 0.11), 1.0 - exp(-depth * 0.08));
-    float alpha = clamp(1.0 - exp(-depth * 1.2), 0.35, 1.0);
+    // 2. Rise of Nations EE coastal turquoise -> rich marine blue -> deep ocean navy
+    vec3 shallow_col = vec3(0.04, 0.38, 0.42);
+    vec3 mid_col     = vec3(0.015, 0.16, 0.28);
+    vec3 deep_col    = vec3(0.008, 0.055, 0.14);
+    vec3 base = mix(shallow_col, mid_col, 1.0 - exp(-depth * 0.14));
+    base = mix(base, deep_col, 1.0 - exp(-depth * 0.035));
+    float alpha = clamp(1.0 - exp(-depth * 1.15), 0.32, 1.0);
 
     // 3. Waves (4 directional sines)
-    // wavelengths 23, 11, 5.3, 2.7 m
-    // normal slope amplitudes 0.06, 0.04, 0.025, 0.015
-    // phase speed c = sqrt(9.81*2pi/wavelength)
-    // amplitude / (1 + dist * k * 0.0025)
     float dist = length(v_world - u_cam_pos.xyz);
 
     const float wavelengths[4] = float[4](23.0, 11.0, 5.3, 2.7);
-    const float amplitudes[4]  = float[4](0.06, 0.04, 0.025, 0.015);
+    const float amplitudes[4]  = float[4](0.065, 0.045, 0.028, 0.018);
     const vec2 dirs[4] = vec2[4](
         vec2(0.8944, 0.4472),
         vec2(-0.5547, 0.8321),
@@ -61,39 +61,43 @@ void main() {
     float n_len = length(unnorm_n);
     vec3 n = (n_len > 1e-6) ? (unnorm_n / n_len) : vec3(0.0, 1.0, 0.0);
 
-    // 4. View & Fresnel
+    // 4. View & Fresnel reflection
     vec3 V = u_cam_pos.xyz - v_world;
     float v_dist = length(V);
     V = (v_dist > 1e-6) ? (V / v_dist) : vec3(0.0, 1.0, 0.0);
     float NdotV = clamp(dot(n, V), 0.0, 1.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.5);
 
-    // 5. Sky reflection
+    // 5. Sky & warm horizon reflection
     vec3 R = reflect(-V, n);
-    vec3 sky = mix(vec3(0.55, 0.68, 0.85), vec3(0.18, 0.32, 0.65), clamp(R.y, 0.0, 1.0));
+    vec3 sky = mix(vec3(0.62, 0.76, 0.90), vec3(0.16, 0.34, 0.68), clamp(R.y, 0.0, 1.0));
+    float sun_wrap = pow(clamp(dot(R, u_sun_dir.xyz), 0.0, 1.0), 12.0);
+    sky += u_sun_color.rgb * (0.18 * sun_wrap);
 
-    // 6. Sun glint
+    // 6. Sun glint (tight sparkle + soft sheen)
     vec3 L = u_sun_dir.xyz;
     vec3 H = normalize(L + V);
     float NdotH = clamp(dot(n, H), 0.0, 1.0);
-    float glint = pow(NdotH, 800.0) * u_sun_dir.w;
+    float glint = (pow(NdotH, 600.0) * 1.15 + pow(NdotH, 64.0) * 0.08) * u_sun_dir.w;
     vec3 sun_glint = u_sun_color.rgb * glint;
 
-    vec3 color = mix(base, sky, fresnel) + sun_glint;
+    vec3 color = mix(base, sky, clamp(fresnel * 0.82, 0.0, 0.92)) + sun_glint;
 
-    // 7. Shore foam
-    if (depth < 1.2) {
-        float foam = (1.0 - depth / 1.2) * (0.5 + 0.5 * sin(depth * 9.0 - u_time.x * 1.6 + 6.28 * hash21(floor(v_world.xz * 0.8))));
-        foam = clamp(foam, 0.0, 1.0);
-        vec3 foam_color = vec3(0.9, 0.95, 1.0);
+    // 7. Animated two-band coastal surf foam
+    if (depth < 2.2) {
+        float wave_band = 0.5 + 0.5 * sin(depth * 7.5 - u_time.x * 2.1 + 3.5 * hash21(floor(v_world.xz * 0.5)));
+        float foam = (1.0 - depth / 2.2) * smoothstep(0.28, 0.85, wave_band);
+        float edge_foam = smoothstep(0.65, 0.0, depth);
+        foam = clamp(max(foam * 0.85, edge_foam * 0.90), 0.0, 1.0);
+        vec3 foam_color = vec3(0.92, 0.96, 1.0);
         color = mix(color, foam_color, foam);
         alpha = mix(alpha, 1.0, foam);
     }
 
     // 8. Distance fog
-    float fog = 1.0 - exp(-v_dist * 0.0003);
-    color = mix(color, vec3(0.50, 0.62, 0.80), fog);
-    alpha = mix(alpha, 1.0, fog);
+    float fog = 1.0 - exp(-v_dist * 0.00028);
+    color = mix(color, vec3(0.56, 0.70, 0.86), fog * 0.85);
+    alpha = mix(alpha, 1.0, fog * 0.85);
 
     // 9. Premultiplied alpha output
     vec3 rgb = color * alpha;

@@ -35,6 +35,7 @@ public:
     void begin(int win_w, int win_h) noexcept;
     void rect(float x, float y, float w, float h, Vec4 color) noexcept;
     void rect_outline(float x, float y, float w, float h, float thickness, Vec4 color) noexcept;
+    void ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept;
     void text(float x, float y, float scale, Vec4 color, const char* str) noexcept;
     void flush(const ShaderLibrary& shaders) noexcept;
 

@@ -33,9 +33,11 @@ def make_prop(id_str: str, target_dim: float) -> Model:
         p_foliage = rig.add_part("foliage", (0.0, 4.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        parts.append(P(cylinder, 0.5, 0.35, 4.5, part=p_main, at=(0.0, 2.25, 0.0), trim="wood_log", keep=True, name="trunk"))
-        parts.append(P(sphere, 2.8, part=p_foliage, at=(0.0, 5.8, 0.0), trim="foliage_leaf", keep=True, name="canopy"))
-        parts.append(P(sphere, 1.8, part=p_foliage, at=(1.2, 5.2, 0.8), trim="foliage_leaf", keep=False, name="canopy2"))
+        parts.append(P(cylinder, 0.55, 0.32, 4.6, part=p_main, at=(0.0, 2.3, 0.0), trim="wood_log", keep=True, name="trunk"))
+        parts.append(P(sphere, 2.7, part=p_foliage, at=(0.0, 6.0, 0.0), trim="foliage_leaf", keep=True, name="canopy"))
+        parts.append(P(sphere, 2.0, part=p_foliage, at=(1.4, 5.2, 0.9), trim="foliage_leaf", keep=False, name="canopy2"))
+        parts.append(P(sphere, 1.9, part=p_foliage, at=(-1.3, 5.3, -0.8), trim="foliage_leaf", keep=False, name="canopy3"))
+        parts.append(P(sphere, 1.7, part=p_foliage, at=(-0.6, 6.4, 1.2), trim="foliage_leaf", keep=False, name="canopy4"))
 
     elif id_str == "prop_tree_pine":
         p_foliage = rig.add_part("foliage", (0.0, 3.5, 0.0), parent=p_main)

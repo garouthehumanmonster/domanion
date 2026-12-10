@@ -15,6 +15,7 @@ constexpr u32 VFX_FLAG_OCEAN_FADE   = 1u << 1;
 constexpr u32 TONEMAP_FLAG_BLOOM    = 1u << 0;
 constexpr u32 TONEMAP_FLAG_ACES     = 1u << 1;
 constexpr u32 TONEMAP_FLAG_DITHER   = 1u << 2;
+constexpr u32 TONEMAP_FLAG_FXAA     = 1u << 3;
 
 // 64 B GPU Particle record (65536 * 64 B = 4.00 MiB exact)
 struct alignas(16) Particle {

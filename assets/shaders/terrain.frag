@@ -16,6 +16,34 @@ layout(location = 0) out vec4 out_color;
 
 const float PI = 3.14159265358979323846;
 
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y);
+}
+
+float fbm2(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; ++i) {
+        v += a * vnoise(p);
+        p = p * 2.07 + vec2(13.1, 7.7);
+        a *= 0.5;
+    }
+    return v;
+}
+
+
 void sample_layer(uint layer_idx, vec2 uv_det, vec2 uv_mac, out vec3 out_alb, out vec2 out_norm) {
     vec3 alb_det = texture(u_albedo_arr, vec3(uv_det, float(layer_idx))).rgb;
     vec3 alb_mac = texture(u_albedo_arr, vec3(uv_mac, float(layer_idx))).rgb;
@@ -90,14 +118,40 @@ void main() {
         normal_rg = n00 * w00 + n10 * w10 + n01 * w01 + n11 * w11;
     }
 
-    // Slope override to rock layer
-    float slope_rock_w = 1.0 - smoothstep(0.70, 0.82, clamp(Ng.y, 0.0, 1.0));
+    // Stylized Age of Empires IV sunlit biome enrichment (lush temperate meadows, warm soil, coastal sand)
+    float macro_n = fbm2(v_world.xz * 0.0055);
+    float micro_n = vnoise(v_world.xz * 0.045);
+    float shore_w  = 1.0 - smoothstep(2.0, 9.0, v_world.y);
+    float meadow_w = smoothstep(5.0, 14.0, v_world.y) * (1.0 - smoothstep(185.0, 255.0, v_world.y));
+    float alpine_w = smoothstep(240.0, 330.0, v_world.y);
+
+    vec3 lush_grass  = mix(vec3(0.11, 0.22, 0.055), vec3(0.21, 0.31, 0.085), macro_n);
+    vec3 warm_clover = vec3(0.27, 0.34, 0.11);
+    vec3 soil_patch  = vec3(0.25, 0.20, 0.12);
+    vec3 meadow_col  = mix(lush_grass, warm_clover, smoothstep(0.46, 0.78, micro_n) * 0.50);
+    meadow_col       = mix(meadow_col, soil_patch, smoothstep(0.70, 0.90, macro_n) * 0.28);
+    float tex_luma   = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 1.25 + 0.42, 0.70, 1.22);
+    albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.88);
+
+    float wet_sand_w = 1.0 - smoothstep(0.0, 2.4, v_world.y);
+    vec3 shore_sand = mix(vec3(0.46, 0.40, 0.26), vec3(0.24, 0.20, 0.13), wet_sand_w * 0.70) * tex_luma;
+    albedo = mix(albedo, shore_sand, shore_w * 0.78);
+    // Subtle slope/crevice contact darkening so rolling hills have sculptural depth
+    float hill_ao = mix(0.84, 1.04, smoothstep(0.68, 0.98, clamp(Ng.y, 0.0, 1.0)));
+    albedo *= hill_ao;
+
+    vec3 alpine_col = mix(vec3(0.26, 0.27, 0.26), vec3(0.76, 0.79, 0.82), smoothstep(310.0, 385.0, v_world.y));
+    albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
+
+    // Slope override to weathered limestone/slate rock layer
+    float slope_rock_w = 1.0 - smoothstep(0.72, 0.86, clamp(Ng.y, 0.0, 1.0));
     if (slope_rock_w > 0.0) {
         uint rock_layer = uint(round(u_tparams0.y));
         vec3 rock_alb;
         vec2 rock_norm;
         sample_layer(rock_layer, uv_detail, uv_macro, rock_alb, rock_norm);
-        albedo = mix(albedo, rock_alb, slope_rock_w);
+        vec3 styled_rock = mix(rock_alb, vec3(0.25, 0.25, 0.24) * tex_luma, 0.45);
+        albedo = mix(albedo, styled_rock, slope_rock_w);
         normal_rg = mix(normal_rg, rock_norm, slope_rock_w);
     }
 
@@ -121,7 +175,7 @@ void main() {
 #endif
 
     // Whiteout normal blend
-    vec2 t_xy = normal_rg * 2.0 - 1.0;
+    vec2 t_xy = (normal_rg * 2.0 - 1.0) * 0.52;
     float t_z = sqrt(max(0.0, 1.0 - dot(t_xy, t_xy)));
     vec3 blended_n = vec3(Ng.x + t_xy.x, Ng.y * t_z, Ng.z + t_xy.y);
     float b_len = length(blended_n);
@@ -161,7 +215,7 @@ void main() {
     // Fog
     float d = length(v_world - u_cam_pos.xyz);
     float fog = 1.0 - exp(-d * 0.0003);
-    vec3 color = mix(radiance, vec3(0.50, 0.62, 0.80), fog);
+    vec3 color = mix(radiance, vec3(0.58, 0.71, 0.86), fog * 0.85);
 
 #if RON_OVERLAYS
     color = ovl_territory(color, v_world.xz, length(u_cam_pos.xyz - v_world));

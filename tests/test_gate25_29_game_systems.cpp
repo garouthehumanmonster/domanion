@@ -334,6 +334,17 @@ RON_TEST(Game_PhaseC_ResourceNodesCitizenAndGarrison) {
     auto h_inf = world.entities().spawn(sp_inf);
     RON_CHECK(h_inf.is_ok());
 
+    // Verify owner() bit-packing: enemy unit (player 1) cannot be selected by player 0, and right-click issues AttackTarget
+    SpawnParams sp_enemy{};
+    sp_enemy.player_id    = 1u;
+    sp_enemy.archetype_id = 0u;
+    sp_enemy.domain       = MovementDomain::Land_Infantry;
+    sp_enemy.pos          = Vec3fx::from_xz({ fx32::from_int(1260), fx32::from_int(1200) }, fx32::zero());
+    sp_enemy.radius       = fx32::one();
+    sp_enemy.max_hp       = 100;
+    auto h_enemy = world.entities().spawn(sp_enemy);
+    RON_CHECK(h_enemy.is_ok());
+
     const i64 timber_before = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Timber)];
     const i64 know_before   = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)];
     const i64 wealth_before = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Wealth)];
@@ -362,6 +373,22 @@ RON_TEST(Game_PhaseC_ResourceNodesCitizenAndGarrison) {
     RON_EXPECT_EQ(br.front().building_count, 1u);
     RON_EXPECT_EQ(br.front().buildings[0].garrison_count, 1u);
 
+    // Enemy must NOT be selectable by player 0
+    RON_EXPECT_TRUE(!hud.select_at_world(br.front(), 1260.0f, 1200.0f, 10.0f, 0u, false));
+    RON_EXPECT_EQ(hud.box_select(br.front(), 1250.0f, 1190.0f, 1270.0f, 1210.0f, 0u), 0u);
+
+    // Friendly infantry right-clicking enemy position must issue AttackTarget
+    RON_EXPECT_TRUE(hud.select_at_world(
+        br.front(),
+        bridge::fx32_to_f32(world.state().resource_nodes.pos_xz[ruins_idx].x),
+        bridge::fx32_to_f32(world.state().resource_nodes.pos_xz[ruins_idx].z),
+        10.0f, 0u, false));
+    RON_EXPECT_EQ(hud.issue_right_click_order(world, br.front(), 1260.0f, 1200.0f, 0u, false), 1u);
+    world.step_tick(js);
+    const u32 d_inf = world.entities().resolve_dense(h_inf.value);
+    RON_EXPECT_EQ(world.entities().current_order[d_inf], static_cast<u8>(OrderType::AttackTarget));
+
+    hud.selection().clear();
     const u32 gar_out = hud.issue_toggle_garrison(world, 0u);
     RON_EXPECT_EQ(gar_out, 1u);
     RON_EXPECT_EQ(world.state().buildings.garrison_count[0], 0u);
@@ -370,4 +397,251 @@ RON_TEST(Game_PhaseC_ResourceNodesCitizenAndGarrison) {
     mem.shutdown_all();
 }
 
+
+RON_TEST(Game_Step1_FormationSeparationCityCaptureAndGarrisonFire) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 3401ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    // Place P0 Barracks and P1 CityCenter
+    RON_CHECK(building_place(
+        world.state().buildings, world.entities(),
+        world.state().players, world.state().techs, world.state().territory_owner,
+        0u, BuildingType::Barracks, { fx32::from_int(1000), fx32::from_int(1000) }, true).is_ok());
+    RON_CHECK(building_place(
+        world.state().buildings, world.entities(),
+        world.state().players, world.state().techs, world.state().territory_owner,
+        1u, BuildingType::CityCenter, { fx32::from_int(1300), fx32::from_int(1000) }, true).is_ok());
+
+    // Spawn 4 P0 Infantry at the exact same spot to test box_select exclusion, grid formation, and separation
+    EntityHandle inf[4]{};
+    for (int i = 0; i < 4; ++i) {
+        SpawnParams sp{};
+        sp.player_id    = 0u;
+        sp.archetype_id = 0u;
+        sp.domain       = MovementDomain::Land_Infantry;
+        sp.pos          = Vec3fx::from_xz({ fx32::from_int(1030), fx32::from_int(1000) }, fx32::zero());
+        sp.move_speed   = fx32::from_int(8);
+        sp.radius       = fx32::one();
+        sp.max_hp       = 100;
+        auto h = world.entities().spawn(sp);
+        RON_CHECK(h.is_ok());
+        inf[i] = h.value;
+    }
+
+    world.spatial_grid().build(world.entities());
+    br.extract_and_publish(world.state(), nullptr, world.compute_state_hash());
+
+    // 1. Box-select over both Barracks and 4 Infantry must select ONLY the 4 mobile units
+    bridge::RtsHudController hud;
+    RON_EXPECT_EQ(hud.box_select(br.front(), 980.0f, 980.0f, 1050.0f, 1020.0f, 0u), 4u);
+
+    // 2. Right-click Move assigns distinct grid formation slots
+    RON_EXPECT_EQ(hud.issue_right_click_order(world, br.front(), 1100.0f, 1000.0f, 0u, false), 4u);
+    world.step_tick(js);
+    const u32 d0 = world.entities().resolve_dense(inf[0]);
+    const u32 d1 = world.entities().resolve_dense(inf[1]);
+    RON_EXPECT_TRUE(world.entities().target_pos_xz[d0].x.raw != world.entities().target_pos_xz[d1].x.raw ||
+                    world.entities().target_pos_xz[d0].z.raw != world.entities().target_pos_xz[d1].z.raw);
+
+    // 3. Unit separation pushes overlapping units apart
+    step_unit_separation_tick(world.entities(), world.spatial_grid(), world.state().buildings);
+    RON_EXPECT_TRUE(world.entities().curr_pos[d0].x.raw != world.entities().curr_pos[d1].x.raw ||
+                    world.entities().curr_pos[d0].z.raw != world.entities().curr_pos[d1].z.raw);
+
+    // 4. Selecting P0 Barracks and right-clicking sets its rally point
+    hud.selection().clear();
+    hud.selection().add(world.state().buildings.mirror_entity[0]);
+    RON_EXPECT_EQ(hud.issue_right_click_order(world, br.front(), 1080.0f, 1060.0f, 0u, false), 1u);
+    RON_EXPECT_EQ(world.state().buildings.rally_point_xz[0].x.raw >> 16, 1080);
+
+    // 5. Garrison defensive fire + Rise of Nations City Capture
+    // Move one P0 infantry within 20 m of P1 CityCenter (index 1)
+    world.entities().curr_pos[d0] = Vec3fx::from_xz({ fx32::from_int(1285), fx32::from_int(1000) }, fx32::zero());
+    world.spatial_grid().build(world.entities());
+    CombatTickStats cstats{};
+    // First, at full HP, P1 CityCenter fires defensive volley at P0 infantry
+    (void)step_city_capture_and_garrison_tick(
+        world.state().buildings, world.entities(), world.state().projectiles,
+        world.spatial_grid(), 20u, cstats);
+    RON_EXPECT_TRUE(cstats.shots_fired >= 1u);
+
+    // Next, weaken P1 CityCenter to 15% HP -> P0 infantry captures it!
+    world.state().buildings.hp[1] = world.state().buildings.max_hp[1] / 10;
+    const CityCaptureResult cap = step_city_capture_and_garrison_tick(
+        world.state().buildings, world.entities(), world.state().projectiles,
+        world.spatial_grid(), 21u, cstats);
+    RON_EXPECT_EQ(cap.captured_count, 1u);
+    RON_EXPECT_EQ(cap.last_new_owner, 0u);
+    RON_EXPECT_EQ(world.state().buildings.player_id[1], 0u);
+    RON_EXPECT_EQ(world.state().buildings.territory_dirty, 1u);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Game_Steps2to4_TechTreeAndCitizenAutoGather) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1u).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1u, &mem).is_ok());
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 2026999ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    // Give P0 plenty of resources to research Military I via HUD controller
+    world.state().players[0].stockpile = ResourceBundle::from_units(2000, 2000, 2000, 2000, 2000, 2000);
+    bridge::RtsHudController hud;
+    RON_CHECK(hud.issue_research_tech(world, 0u, TechBit::Military1).is_ok());
+    world.step_tick(js);
+    br.extract_and_publish(world.state(), nullptr, world.compute_state_hash());
+    RON_EXPECT_TRUE((br.front().player_tech_mask[0] & (1ull << TechBit::Military1)) != 0ull);
+
+    // Populate a Timber node within 80 m of an idle Citizen and verify auto-gather dispatches it
+    Vec2fx caps[2] = {
+        { fx32::from_int(1000), fx32::from_int(1000) },
+        { fx32::from_int(2500), fx32::from_int(2500) }
+    };
+    resource_nodes_populate(world.state().resource_nodes, 42ull, caps, 2u);
+    // Guarantee node 0 is an active Timber node at (1050, 1000)
+    world.state().resource_nodes.pos_xz[0]           = { fx32::from_int(1050), fx32::from_int(1000) };
+    world.state().resource_nodes.kind[0]             = 0u;
+    world.state().resource_nodes.amount_remaining[0] = 500u;
+
+    SpawnParams sp{};
+    sp.player_id    = 0u;
+    sp.archetype_id = ARCHETYPE_CITIZEN;
+    sp.domain       = MovementDomain::Land_Infantry;
+    sp.pos          = Vec3fx::from_xz({ fx32::from_int(1000), fx32::from_int(1000) }, fx32::zero());
+    sp.move_speed   = fx32::from_int(8);
+    sp.radius       = fx32::one();
+    sp.max_hp       = 60;
+    auto ch = world.entities().spawn(sp);
+    RON_CHECK(ch.is_ok());
+    const u32 cd = world.entities().resolve_dense(ch.value);
+    RON_EXPECT_EQ(world.entities().current_order[cd], 0u);
+
+    const u32 dispatched = step_citizen_auto_gather_tick(world.entities(), world.state().resource_nodes);
+    RON_EXPECT_TRUE(dispatched >= 1u);
+    RON_EXPECT_EQ(world.entities().current_order[cd], 1u);
+    RON_EXPECT_EQ(world.entities().target_pos_xz[cd].x.raw >> 16, 1050);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
 } // namespace ron
+
+RON_TEST(Game_Step2_BorderAttritionAndSupplyWagonLogistics) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 202602ull).is_ok());
+    econ_init_player(world.state().players[0], true);
+    econ_init_player(world.state().players[1], true);
+
+    // Paint P0 territory centered at (1000, 1000), radius 200 m
+    TerritoryAnchor anc{ Vec2fx{ fx32::from_int(1000), fx32::from_int(1000) }, fx32::from_int(200), 1u, {} };
+    territory_rasterize_fixed(&anc, 1u, nullptr, world.state().territory_owner, world.state().players);
+    world.state().players[0].attrition_level = 6u;
+
+    // Spawn P1 infantry inside P0 hostile border -> takes 6 HP attrition when unescorted
+    SpawnParams sp_inf{};
+    sp_inf.player_id = 1u;
+    sp_inf.archetype_id = 0u;
+    sp_inf.pos = Vec3fx::from_xz({ fx32::from_int(1000), fx32::from_int(1000) }, fx32::zero());
+    sp_inf.max_hp = 100;
+    auto h_inf = world.entities().spawn(sp_inf);
+    RON_CHECK(h_inf.is_ok());
+
+    const u32 drained_unescorted = apply_hostile_territory_attrition(
+        world.entities(), world.state().territory_owner, world.state().players);
+    RON_EXPECT_EQ(drained_unescorted, 6u);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_inf.value)], 94);
+
+    // Spawn friendly P1 Supply Wagon 30 m away (within 48 m aura) -> negates attrition & heals +4 HP
+    SpawnParams sp_sup{};
+    sp_sup.player_id = 1u;
+    sp_sup.archetype_id = ARCHETYPE_SUPPLY_WAGON;
+    sp_sup.pos = Vec3fx::from_xz({ fx32::from_int(1030), fx32::from_int(1000) }, fx32::zero());
+    sp_sup.max_hp = 180;
+    auto h_sup = world.entities().spawn(sp_sup);
+    RON_CHECK(h_sup.is_ok());
+
+    const u32 drained_escorted = apply_hostile_territory_attrition(
+        world.entities(), world.state().territory_owner, world.state().players);
+    RON_EXPECT_EQ(drained_escorted, 0u);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_inf.value)], 94);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_sup.value)], 180);
+
+    const u32 healed = step_supply_wagon_resupply_tick(world.entities());
+    RON_EXPECT_EQ(healed, 4u);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_inf.value)], 98);
+
+    // Move Supply Wagon out of 48 m range -> attrition resumes
+    const u32 wd = world.entities().resolve_dense(h_sup.value);
+    world.entities().curr_pos[wd] = Vec3fx::from_xz({ fx32::from_int(1080), fx32::from_int(1000) }, fx32::zero());
+    const u32 drained_far = apply_hostile_territory_attrition(
+        world.entities(), world.state().territory_owner, world.state().players);
+    RON_EXPECT_EQ(drained_far, 6u);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_inf.value)], 92);
+
+    mem.shutdown_all();
+}
+
+RON_TEST(Game_Step3_TradeCaravansAndCommerceCap) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 202603ull).is_ok());
+    econ_init_player(world.state().players[0], true);
+    world.state().players[0].stockpile = ResourceBundle::from_units(500, 500, 200, 0, 200, 100);
+
+    // Place City Center + Market for P0
+    RON_CHECK(building_place(
+        world.state().buildings, world.entities(),
+        world.state().players, world.state().techs, world.state().territory_owner,
+        0u, BuildingType::CityCenter, { fx32::from_int(1000), fx32::from_int(1000) }, true).is_ok());
+    RON_CHECK(building_place(
+        world.state().buildings, world.entities(),
+        world.state().players, world.state().techs, world.state().territory_owner,
+        0u, BuildingType::Market, { fx32::from_int(1120), fx32::from_int(1000) }, true).is_ok());
+
+    // Building step raises Commerce Cap from 150 to 175 via completed Market
+    (void)buildings_step_tick(world.state().buildings, world.entities(),
+                              world.state().players, world.state().techs,
+                              world.state().territory_owner, nullptr);
+    RON_EXPECT_TRUE(world.state().players[0].commerce_cap_per_min.milli[4] >= 175LL * ECON_MILLI_UNIT);
+
+    // First caravan tick spawns 1 autonomous Trade Caravan at the Market heading to City Center
+    const CaravanTickResult r1 = step_trade_caravans_tick(
+        world.entities(), world.state().buildings, world.state().players, world.state().techs);
+    RON_EXPECT_EQ(r1.spawned, 1u);
+
+    // Move Caravan to City Center and tick -> triggers trade delivery (+35 Wealth, +15 Food)
+    u32 cd = INVALID_DENSE_IDX;
+    for (u32 d = 0u; d < world.entities().active_count; ++d) {
+        if (world.entities().archetype_id[d] == ARCHETYPE_CARAVAN) { cd = d; break; }
+    }
+    RON_CHECK(cd != INVALID_DENSE_IDX);
+    const i64 wealth_before = world.state().players[0].stockpile.milli[4];
+    world.entities().curr_pos[cd] = Vec3fx::from_xz({ fx32::from_int(1000), fx32::from_int(1000) }, fx32::zero());
+    const CaravanTickResult r2 = step_trade_caravans_tick(
+        world.entities(), world.state().buildings, world.state().players, world.state().techs);
+    RON_EXPECT_EQ(r2.deliveries, 1u);
+    RON_EXPECT_EQ(r2.wealth_earned, 35u);
+    RON_EXPECT_EQ(world.state().players[0].stockpile.milli[4], wealth_before + 35LL * ECON_MILLI_UNIT);
+
+    mem.shutdown_all();
+}

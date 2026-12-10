@@ -23,7 +23,7 @@ const BuildingSpec K_BUILDINGS[static_cast<u32>(BuildingType::Count)] = {
     { BuildingType::LumberCamp,   0u, ResourceBundle::from_units(0, 40,  0,  0, 0,   0),   ResourceBundle::from_units(0,  45, 0,  0, 0,  0),  450,  60u,  fx32::from_int(6),  fx32::zero(),        0u  },
     { BuildingType::Mine,         0u, ResourceBundle::from_units(0, 60,  0,  0, 0,   0),   ResourceBundle::from_units(0,  0,  40, 0, 0,  0),  500,  70u,  fx32::from_int(6),  fx32::zero(),        0u  },
     { BuildingType::OilWell,      5u, ResourceBundle::from_units(0, 80,  80, 0, 50,  0),   ResourceBundle::from_units(0,  0,  0,  45,0,  0),  600,  90u,  fx32::from_int(7),  fx32::zero(),        0u  },
-    { BuildingType::Market,       1u, ResourceBundle::from_units(0, 80,  20, 0, 0,   0),   ResourceBundle::from_units(0,  0,  0,  0, 50, 0),  600,  80u,  fx32::from_int(7),  fx32::zero(),        0u  },
+    { BuildingType::Market,       0u, ResourceBundle::from_units(0, 80,  20, 0, 0,   0),   ResourceBundle::from_units(0,  0,  0,  0, 50, 0),  600,  80u,  fx32::from_int(7),  fx32::zero(),        0u  },
     { BuildingType::University,   1u, ResourceBundle::from_units(0, 100, 40, 0, 50,  0),   ResourceBundle::from_units(0,  0,  0,  0, 0,  45), 700,  100u, fx32::from_int(8),  fx32::zero(),        0u  },
     { BuildingType::Barracks,     0u, ResourceBundle::from_units(0, 80,  20, 0, 0,   0),   ResourceBundle{},                                  1000, 80u,  fx32::from_int(8),  fx32::zero(),        10u },
     { BuildingType::ArmorFactory, 5u, ResourceBundle::from_units(0, 100, 120,0, 80,  0),   ResourceBundle{},                                  1400, 110u, fx32::from_int(10), fx32::zero(),        15u },
@@ -37,8 +37,8 @@ constexpr u32 K_NUM_UNIT_SPECS = 9u;
 const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     // 0: Infantry Rifle Squad (Age I)
     { 0u, 0u, 0ull, ResourceBundle::from_units(40, 20, 10, 0,  0,  0), 40u, MovementDomain::Land_Infantry,        100, fx32::from_int(7),  fx32::one(),         0u, 0   },
-    // 1: Mechanized IFV (Age V)
-    { 1u, 4u, 0ull, ResourceBundle::from_units(30, 0,  70, 20, 30, 0), 60u, MovementDomain::Land_Heavy,           240, fx32::from_int(11), fx32::from_int(2),   0u, 0   },
+    // 1: Cavalry / Mechanized Armor (Age I Light Cav -> Heavy Cav -> Early Tank)
+    { 1u, 0u, 0ull, ResourceBundle::from_units(50, 20, 20, 0,  0,  0), 50u, MovementDomain::Land_Heavy,           150, fx32::from_int(12), fx32::from_int(2),   0u, 0   },
     // 2: Main Battle Tank w/ Hard-Kill APS (Age VI)
     { 2u, 5u, 0ull, ResourceBundle::from_units(20, 0,  120,40, 60, 0), 80u, MovementDomain::Land_Heavy,           450, fx32::from_int(9),  fx32::from_int(2),   4u, 0   },
     // 3: Laser SHORAD / C-RAM (Age VII)
@@ -47,8 +47,8 @@ const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     { 4u, 6u, 0ull, ResourceBundle::from_units(0,  0,  80, 40, 80, 30),70u, MovementDomain::Air_Low_Rotary_Swarm, 140, fx32::from_int(18), fx32::from_int(2),   0u, 0   },
     // 5: FPV Loitering Drone (Age VII)
     { 5u, 6u, 0ull, ResourceBundle::from_units(0,  0,  30, 10, 30, 10),30u, MovementDomain::Air_Low_Rotary_Swarm, 40,  fx32::from_int(22), fx32::one(),         0u, 0   },
-    // 6: Supply UGV (Age VI)
-    { 6u, 5u, 0ull, ResourceBundle::from_units(20, 40, 50, 10, 40, 0), 50u, MovementDomain::Land_Heavy,           200, fx32::from_int(10), fx32::from_int(2),   0u, 0   },
+    // 6: Supply Wagon / Supply UGV (Age I logistics escort, 48 m anti-attrition & heal aura)
+    { 6u, 0u, 0ull, ResourceBundle::from_units(20, 60, 20, 0,  0,  0), 50u, MovementDomain::Land_Heavy,           180, fx32::from_int(9),  fx32::from_int(2),   0u, 0   },
     // 7: Stealth Air-Superiority Fighter (Age VIII)
     { 7u, 7u, (1ull << TechBit::Science4), ResourceBundle::from_units(0, 0, 180, 80, 160, 80), 100u, MovementDomain::Air_High_Sortie, 320, fx32::from_int(30), fx32::from_int(3), 0u, 0 },
     // 8: Citizen Builder / Gatherer (Age I, trained at CityCenter)
@@ -377,6 +377,7 @@ u32 buildings_step_tick(
         players[pid].population_cap = 200u + get_age_spec(techs[pid].current_age).pop_cap_bonus
                                            + static_cast<u32>(techs[pid].military_level) * 25u;
         players[pid].cities_owned   = 0u;
+        players[pid].attrition_level = static_cast<u8>(2u + techs[pid].civic_level * 2u);
     }
 
     // 2. Step construction, training queues, and destroy dead buildings
@@ -426,10 +427,20 @@ u32 buildings_step_tick(
             }
         }
         if (buildings.completed[i] != 0u) {
-            // Operational building contributes income + pop cap + city count
+            // Operational building contributes income + pop cap + city count + Market commerce cap
             if (pid < MAX_PLAYERS && players[pid].alive != 0u) {
                 players[pid].income_per_min.add(bspec.income_pm);
                 players[pid].population_cap += bspec.pop_cap_bonus;
+                if (btype == BuildingType::Market) {
+                    const i64 mkt_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
+                                       + static_cast<i64>(techs[pid].commerce_level) * 100LL
+                                       + 25LL) * ECON_MILLI_UNIT;
+                    for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+                        if (players[pid].commerce_cap_per_min.milli[r] < mkt_cap) {
+                            players[pid].commerce_cap_per_min.milli[r] = mkt_cap;
+                        }
+                    }
+                }
                 if (btype == BuildingType::CityCenter) {
                     players[pid].cities_owned++;
                     // Keep border radius synced with current Age & Civic tech
@@ -560,6 +571,288 @@ u32 building_ungarrison_all(
     }
     buildings.garrison_count[building_idx] = 0u;
     return spawned;
+}
+
+
+CityCaptureResult step_city_capture_and_garrison_tick(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    ProjectileStore& projectiles,
+    const SpatialGrid& grid,
+    u32 current_tick,
+    CombatTickStats& out_stats) noexcept
+{
+    CityCaptureResult res{};
+    u32 nearby[32]{};
+
+    for (u32 b = 0u; b < buildings.active_count; ++b) {
+        const u8 owner = buildings.player_id[b];
+        const auto bt = static_cast<BuildingType>(buildings.type_id[b]);
+        const Vec2fx bpos = buildings.pos[b].xz();
+
+        // 1. Citizen Construction Boost: friendly Citizens within 26 m speed up construction by 3x
+        if (buildings.completed[b] == 0u) {
+            const u32 n = grid.query_radius(entities, bpos, fx32::from_int(26), nearby, 32u);
+            u32 builders = 0u;
+            for (u32 k = 0u; k < n && builders < 3u; ++k) {
+                const u32 d = nearby[k];
+                if (entities.player_id[d] == owner && entities.archetype_id[d] == ARCHETYPE_CITIZEN) {
+                    builders++;
+                }
+            }
+            if (builders > 0u) {
+                buildings.build_progress_ticks[b] = static_cast<u16>(
+                    buildings.build_progress_ticks[b] + builders * 2u);
+            }
+            continue;
+        }
+
+        // 2. Rise of Nations City Capture: weakened CityCenter (<= 20% HP) flips to nearby enemy mobile unit
+        if (bt == BuildingType::CityCenter && buildings.hp[b] > 0 &&
+            buildings.hp[b] <= (buildings.max_hp[b] / 5))
+        {
+            const u32 n = grid.query_radius(entities, bpos, fx32::from_int(32), nearby, 32u);
+            u8 capturer = 0xFFu;
+            for (u32 k = 0u; k < n; ++k) {
+                const u32 d = nearby[k];
+                if (entities.player_id[d] == owner) continue;
+                if (static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Static_Building) continue;
+                if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+                capturer = entities.player_id[d];
+                break;
+            }
+            if (capturer < MAX_PLAYERS) {
+                buildings.player_id[b]         = capturer;
+                buildings.hp[b]                = buildings.max_hp[b] / 2;
+                buildings.garrison_count[b]    = 0u;
+                buildings.train_queue_count[b] = 0u;
+                buildings.train_ticks_left[b]  = 0u;
+                buildings.territory_dirty      = 1u;
+                if (!buildings.mirror_entity[b].is_null()) {
+                    const u32 md = entities.resolve_dense(buildings.mirror_entity[b]);
+                    if (md != INVALID_DENSE_IDX) {
+                        entities.player_id[md] = capturer;
+                        entities.hp[md]        = buildings.hp[b];
+                    }
+                }
+                res.captured_count++;
+                res.last_old_owner = owner;
+                res.last_new_owner = capturer;
+                continue;
+            }
+        }
+
+        // 3. Garrison & CityCenter Militia Defensive Fire (1 Hz)
+        if ((current_tick % 20u) == 0u &&
+            (bt == BuildingType::CityCenter || (bt == BuildingType::Fort && buildings.garrison_count[b] > 0u)))
+        {
+            const u32 n = grid.query_radius(entities, bpos, fx32::from_int(65), nearby, 32u);
+            u32 best_d = INVALID_DENSE_IDX;
+            i64 best_dsq = 65LL * 65LL + 1LL;
+
+            for (u32 k = 0u; k < n; ++k) {
+                const u32 d = nearby[k];
+                if (entities.player_id[d] == owner) continue;
+                if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+                if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+                const i64 dx = static_cast<i64>((entities.curr_pos[d].x.raw - bpos.x.raw) >> 16);
+                const i64 dz = static_cast<i64>((entities.curr_pos[d].z.raw - bpos.z.raw) >> 16);
+                const i64 dsq = dx * dx + dz * dz;
+                if (dsq < best_dsq) {
+                    best_dsq = dsq;
+                    best_d = d;
+                }
+            }
+            if (best_d != INVALID_DENSE_IDX) {
+                const Vec3fx start_p{ bpos.x, fx32::from_int(6), bpos.z };
+                const Vec3fx target_p = entities.curr_pos[best_d];
+                const Vec2fx dir = normalize_safe(Vec2fx{ target_p.x - start_p.x, target_p.z - start_p.z });
+                const fx32 spd = fx32::from_int(60);
+                const Vec3fx vel{ dir.x * spd, fx32::from_int(2), dir.z * spd };
+                const i32 dmg = 18 + static_cast<i32>(buildings.garrison_count[b]) * 12;
+                const EntityHandle best_h = entities.handle[best_d];
+                if (projectiles.spawn(buildings.mirror_entity[b], best_h, owner, ProjectileKind::Bullet,
+                                      start_p, vel, fx32::from_int(-4), dmg, fx32::zero(), 35u, false).is_ok()) {
+                    out_stats.shots_fired++;
+                    out_stats.push_event(start_p, 0u, owner, 1u);
+                }
+            }
+        }
+    }
+    return res;
+}
+
+void step_unit_separation_tick(
+    EntityStore& entities,
+    const SpatialGrid& grid,
+    const BuildingStore& buildings) noexcept
+{
+    const u32 count = entities.active_count;
+    u32 nearby[16]{};
+
+    for (u32 d = 0u; d < count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Static_Building) continue;
+
+        const Vec2fx pos = entities.curr_pos[d].xz();
+        const fx32 my_r = entities.radius[d];
+        i64 push_x = 0;
+        i64 push_z = 0;
+
+        // 1. Unit-to-unit soft separation
+        const u32 n = grid.query_radius(entities, pos, fx32::from_int(7), nearby, 16u, d);
+        for (u32 k = 0u; k < n; ++k) {
+            const u32 od = nearby[k];
+            if (static_cast<MovementDomain>(entities.domain[od]) == MovementDomain::Static_Building) continue;
+
+            const i64 dx = static_cast<i64>(pos.x.raw) - static_cast<i64>(entities.curr_pos[od].x.raw);
+            const i64 dz = static_cast<i64>(pos.z.raw) - static_cast<i64>(entities.curr_pos[od].z.raw);
+            const i64 min_sep = static_cast<i64>(my_r.raw) + static_cast<i64>(entities.radius[od].raw) + (1LL << 16);
+            const i64 dsq_hi = ((dx >> 8) * (dx >> 8)) + ((dz >> 8) * (dz >> 8));
+            const i64 sep_hi = (min_sep >> 8) * (min_sep >> 8);
+            if (dsq_hi < sep_hi) {
+                if (dx == 0 && dz == 0) {
+                    push_x += ((d & 1u) != 0u) ? (1LL << 14) : -(1LL << 14);
+                    push_z += ((d & 2u) != 0u) ? (1LL << 14) : -(1LL << 14);
+                } else {
+                    push_x += (dx >> 2);
+                    push_z += (dz >> 2);
+                }
+            }
+        }
+
+        // 2. Push mobile units cleanly outside building footprints
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            const i64 dx = static_cast<i64>(pos.x.raw) - static_cast<i64>(buildings.pos[b].x.raw);
+            const i64 dz = static_cast<i64>(pos.z.raw) - static_cast<i64>(buildings.pos[b].z.raw);
+            const i64 b_rad = static_cast<i64>(buildings.radius[b].raw) + static_cast<i64>(my_r.raw) + (2LL << 16);
+            if (dx > -b_rad && dx < b_rad && dz > -b_rad && dz < b_rad) {
+                const i64 dsq_hi = ((dx >> 8) * (dx >> 8)) + ((dz >> 8) * (dz >> 8));
+                const i64 rad_hi = (b_rad >> 8) * (b_rad >> 8);
+                if (dsq_hi < rad_hi) {
+                    if (dx == 0 && dz == 0) {
+                        push_x += (1LL << 15);
+                    } else {
+                        push_x += (dx >> 1);
+                        push_z += (dz >> 1);
+                    }
+                }
+            }
+        }
+
+        if (push_x != 0 || push_z != 0) {
+            constexpr i64 MAX_PUSH = (1LL << 15); // 0.5 m max nudge per tick
+            if (push_x >  MAX_PUSH) push_x =  MAX_PUSH;
+            if (push_x < -MAX_PUSH) push_x = -MAX_PUSH;
+            if (push_z >  MAX_PUSH) push_z =  MAX_PUSH;
+            if (push_z < -MAX_PUSH) push_z = -MAX_PUSH;
+            entities.curr_pos[d].x = clamp_fx(fx32::from_raw(entities.curr_pos[d].x.raw + static_cast<i32>(push_x)), fx32::zero(), fx32::from_int(4095));
+            entities.curr_pos[d].z = clamp_fx(fx32::from_raw(entities.curr_pos[d].z.raw + static_cast<i32>(push_z)), fx32::zero(), fx32::from_int(4095));
+        }
+    }
+}
+
+
+CaravanTickResult step_trade_caravans_tick(
+    EntityStore& entities,
+    const BuildingStore& buildings,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState (&techs)[MAX_PLAYERS]) noexcept
+{
+    CaravanTickResult out{};
+    constexpr i64 ARRIVE_RSQ = 26LL * 26LL;
+
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        if (players[pid].alive == 0u) continue;
+
+        Vec2fx hubs[16]{};
+        u32 hub_count = 0u;
+        u32 market_count = 0u;
+        Vec2fx first_market{};
+
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] != pid || buildings.completed[b] == 0u) continue;
+            const auto bt = static_cast<BuildingType>(buildings.type_id[b]);
+            if (bt == BuildingType::CityCenter && hub_count < 16u) {
+                hubs[hub_count++] = buildings.pos[b];
+            } else if (bt == BuildingType::Market) {
+                if (market_count == 0u) first_market = buildings.pos[b];
+                market_count++;
+            }
+        }
+        if (market_count == 0u || hub_count == 0u) continue;
+        // If player only has 1 city, shuttle between City Center and Market
+        if (hub_count == 1u) {
+            hubs[hub_count++] = first_market;
+        }
+
+        // Count active caravans for this player and advance their shuttle routes
+        u32 caravan_count = 0u;
+        const u32 n_ent = entities.active_count;
+        for (u32 d = 0u; d < n_ent; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.player_id[d] != pid || entities.archetype_id[d] != ARCHETYPE_CARAVAN) continue;
+            caravan_count++;
+
+            const i64 cx = entities.curr_pos[d].x.raw >> 16;
+            const i64 cz = entities.curr_pos[d].z.raw >> 16;
+            const i64 tx = entities.target_pos_xz[d].x.raw >> 16;
+            const i64 tz = entities.target_pos_xz[d].z.raw >> 16;
+            const i64 dx = cx - tx;
+            const i64 dz = cz - tz;
+
+            const bool idle = (entities.current_order[d] == static_cast<u8>(OrderType::Idle));
+            const bool arrived = (dx * dx + dz * dz <= ARRIVE_RSQ);
+            if (idle || arrived) {
+                if (arrived && !idle) {
+                    const u32 clvl = techs[pid].commerce_level;
+                    const i64 w_gain = 35LL + static_cast<i64>(clvl) * 15LL;
+                    const i64 f_gain = 15LL + static_cast<i64>(clvl) * 5LL;
+                    players[pid].stockpile.milli[4] += w_gain * ECON_MILLI_UNIT;
+                    players[pid].stockpile.milli[0] += f_gain * ECON_MILLI_UNIT;
+                    out.deliveries++;
+                    out.wealth_earned += static_cast<u32>(w_gain);
+                }
+                // Pick the farthest hub from current position as next trade destination
+                u32 best_h = 0u;
+                i64 best_dsq = -1LL;
+                for (u32 h = 0u; h < hub_count; ++h) {
+                    const i64 hdx = cx - (hubs[h].x.raw >> 16);
+                    const i64 hdz = cz - (hubs[h].z.raw >> 16);
+                    const i64 dsq = hdx * hdx + hdz * hdz;
+                    if (dsq > best_dsq) { best_dsq = dsq; best_h = h; }
+                }
+                entities.target_pos_xz[d] = hubs[best_h];
+                entities.current_order[d] = static_cast<u8>(OrderType::Move);
+                entities.flags[d] |= EntityFlags::Moving;
+            }
+        }
+
+        const u32 desired = (market_count < hub_count) ? market_count : hub_count;
+        if (caravan_count < desired) {
+            SpawnParams sp{};
+            sp.player_id    = static_cast<u8>(pid);
+            sp.archetype_id = ARCHETYPE_CARAVAN;
+            sp.domain       = MovementDomain::Land_Heavy;
+            sp.pos          = Vec3fx::from_xz(first_market, fx32::zero());
+            sp.move_speed   = fx32::from_int(10);
+            sp.radius       = fx32::from_int(2);
+            sp.max_hp       = 90;
+            auto res = entities.spawn(sp);
+            if (res.is_ok()) {
+                const u32 cd = entities.resolve_dense(res.value);
+                if (cd != INVALID_DENSE_IDX) {
+                    entities.target_pos_xz[cd] = hubs[0];
+                    entities.current_order[cd] = static_cast<u8>(OrderType::Move);
+                    entities.flags[cd] |= EntityFlags::Moving;
+                }
+                out.spawned++;
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace ron

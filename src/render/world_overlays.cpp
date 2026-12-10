@@ -38,9 +38,9 @@ bool WorldOverlays::init(VramLedger& ledger, const Config& cfg, const ShaderLibr
         m_ubo_data.owner_color[i][3] = c.w;
     }
     m_ubo_data.territory_on = 0.0f;
-    m_ubo_data.fill_alpha = 0.12f;
-    m_ubo_data.line_w0_m = 2.0f;
-    m_ubo_data.line_w1_m = 5.0f;
+    m_ubo_data.fill_alpha = 0.06f;
+    m_ubo_data.line_w0_m = 2.6f;
+    m_ubo_data.line_w1_m = 6.0f;
 
     m_ubo_data.fog_on = 0.0f;
     m_ubo_data.fog_unexplored = 0.0f;

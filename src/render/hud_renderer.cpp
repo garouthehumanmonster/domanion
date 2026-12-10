@@ -156,6 +156,17 @@ void HudRenderer::rect_outline(float x, float y, float w, float h, float thickne
     rect(x + w - thickness, y + thickness, thickness, h - 2.0f * thickness, color);
 }
 
+void HudRenderer::ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept {
+    if (rx <= 0.5f || ry <= 0.5f) return;
+    const float r_min = (rx < ry) ? rx : ry;
+    const float frac = (thickness_px / r_min < 0.04f) ? 0.04f : ((thickness_px / r_min > 1.0f) ? 1.0f : (thickness_px / r_min));
+    HudQuad q{};
+    q.rect[0]  = cx - rx;  q.rect[1]  = cy - ry;  q.rect[2]  = rx * 2.0f;  q.rect[3]  = ry * 2.0f;
+    q.uv[0]    = -2.0f;    q.uv[1]    = 0.0f;     q.uv[2]    = frac;       q.uv[3]    = fill_alpha;
+    q.color[0] = color.x;  q.color[1] = color.y;  q.color[2] = color.z;    q.color[3] = color.w;
+    push_quad(q);
+}
+
 void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* str) noexcept {
     if (!str || scale <= 0.0f) return;
     float cx = x;

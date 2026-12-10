@@ -156,7 +156,7 @@ bool RtsHudController::select_at_world(
     const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
     for (u32 i = 0u; i < n; ++i) {
         const render::EntityInstance& inst = snap.entities[i];
-        const u32 owner_id = (inst.ids >> 8) & 0x0Fu;
+        const u32 owner_id = inst.owner();
         if (owner_id != static_cast<u32>(local_player_id)) continue;
 
         const float dx = inst.pos_curr[0] - world_x;
@@ -188,8 +188,9 @@ u32 RtsHudController::box_select(
     const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
     for (u32 i = 0u; i < n; ++i) {
         const render::EntityInstance& inst = snap.entities[i];
-        const u32 owner_id = (inst.ids >> 8) & 0x0Fu;
+        const u32 owner_id = inst.owner();
         if (owner_id != static_cast<u32>(local_player_id)) continue;
+        if (inst.model() >= 100u) continue; // Box select mobile units only
 
         const float x = inst.pos_curr[0];
         const float z = inst.pos_curr[2];
@@ -268,7 +269,7 @@ u32 RtsHudController::issue_right_click_order(
     const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
     for (u32 i = 0u; i < n; ++i) {
         const render::EntityInstance& inst = snap.entities[i];
-        const u32 owner_id = (inst.ids >> 8) & 0x0Fu;
+        const u32 owner_id = inst.owner();
         if (owner_id == static_cast<u32>(local_player_id)) continue;
         const float dx = inst.pos_curr[0] - world_x;
         const float dz = inst.pos_curr[2] - world_z;
@@ -280,8 +281,25 @@ u32 RtsHudController::issue_right_click_order(
     }
 
     const u32 exec_tick = world.state().current_tick;
-    const fx32 tx = fx32::from_raw(static_cast<i32>(world_x * 65536.0f));
-    const fx32 tz = fx32::from_raw(static_cast<i32>(world_z * 65536.0f));
+    const fx32 tx = fx32::from_raw(static_cast<i32>(std::clamp(world_x, 0.0f, 4095.0f) * 65536.0f));
+    const fx32 tz = fx32::from_raw(static_cast<i32>(std::clamp(world_z, 0.0f, 4095.0f) * 65536.0f));
+
+    // If a single friendly building is selected, right-click sets its rally point
+    if (selection_.count == 1u) {
+        BuildingStore& bs = world.state().buildings;
+        for (u32 b = 0u; b < bs.active_count; ++b) {
+            if (bs.player_id[b] == local_player_id && bs.mirror_entity[b] == selection_.handles[0]) {
+                bs.rally_point_xz[b] = { tx, tz };
+                return 1u;
+            }
+        }
+    }
+
+    // Compute grid formation offsets for multi-unit Move / AttackMove orders
+    u32 cols = 1u;
+    while (cols * cols < selection_.count) cols++;
+    const u32 rows = (selection_.count + cols - 1u) / cols;
+    constexpr float SPACING_M = 6.5f;
 
     u32 submitted = 0u;
     for (u32 i = 0u; i < selection_.count; ++i) {
@@ -293,8 +311,19 @@ u32 RtsHudController::issue_right_click_order(
             cmd.type   = CommandType::AttackTarget;
             cmd.target = enemy_target;
         } else {
-            cmd.type      = attack_move ? CommandType::AttackMove : CommandType::Move;
-            cmd.target_xz = { tx, tz };
+            cmd.type = attack_move ? CommandType::AttackMove : CommandType::Move;
+            if (selection_.count > 1u) {
+                const float col_f = static_cast<float>(i % cols) - 0.5f * static_cast<float>(cols - 1u);
+                const float row_f = static_cast<float>(i / cols) - 0.5f * static_cast<float>(rows - 1u);
+                const float ux = std::clamp(world_x + col_f * SPACING_M, 0.0f, 4095.0f);
+                const float uz = std::clamp(world_z + row_f * SPACING_M, 0.0f, 4095.0f);
+                cmd.target_xz = {
+                    fx32::from_raw(static_cast<i32>(ux * 65536.0f)),
+                    fx32::from_raw(static_cast<i32>(uz * 65536.0f))
+                };
+            } else {
+                cmd.target_xz = { tx, tz };
+            }
         }
         if (SimBridge::submit_command(world, cmd).is_ok()) {
             submitted++;
@@ -371,17 +400,25 @@ Result<void> RtsHudController::issue_train(
 {
     const BuildingStore& bs = world.state().buildings;
     u32 producer_uid = 0u;
+    auto can_produce = [&](BuildingType bt) -> bool {
+        if (unit_archetype_id == ARCHETYPE_CITIZEN) return bt == BuildingType::CityCenter;
+        if (unit_archetype_id == ARCHETYPE_SUPPLY_WAGON) return bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::CityCenter;
+        return bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::Airbase;
+    };
     for (u32 b = 0u; b < bs.active_count; ++b) {
         if (bs.player_id[b] != player_id || bs.completed[b] == 0u) continue;
-        const auto bt = static_cast<BuildingType>(bs.type_id[b]);
-        if (unit_archetype_id == ARCHETYPE_CITIZEN) {
-            if (bt == BuildingType::CityCenter) {
+        if (can_produce(static_cast<BuildingType>(bs.type_id[b])) && selection_.contains(bs.mirror_entity[b])) {
+            producer_uid = bs.uid[b];
+            break;
+        }
+    }
+    if (producer_uid == 0u) {
+        for (u32 b = 0u; b < bs.active_count; ++b) {
+            if (bs.player_id[b] != player_id || bs.completed[b] == 0u) continue;
+            if (can_produce(static_cast<BuildingType>(bs.type_id[b]))) {
                 producer_uid = bs.uid[b];
                 break;
             }
-        } else if (bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::Airbase) {
-            producer_uid = bs.uid[b];
-            break;
         }
     }
     if (producer_uid == 0u) return Result<void>::err(ErrorCode::OutOfBounds);
@@ -400,6 +437,15 @@ Result<void> RtsHudController::issue_advance_age(SimWorld& world, u8 player_id) 
     cmd.execute_tick = world.state().current_tick;
     cmd.player_id    = player_id;
     cmd.type         = CommandType::AdvanceAge;
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_research_tech(SimWorld& world, u8 player_id, u8 tech_id) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = player_id;
+    cmd.type         = CommandType::ResearchTech;
+    cmd.param_id     = static_cast<u16>(tech_id);
     return SimBridge::submit_command(world, cmd);
 }
 

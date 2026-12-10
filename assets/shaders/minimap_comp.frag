@@ -26,7 +26,13 @@ void main() {
     vec3 col = texelFetch(u_minimap_base, coord, 0).rgb;
     col = ovl_territory(col, xz, 800.0);
     if (mm_p.x > 0.5) {
-        col = ovl_fog(col, xz);
+        vec2 f = texture(u_fog, xz * ov_p2.y).rg;
+        float vis = f.x;
+        float ex = max(f.y, f.x);
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 dim = mix(vec3(l), col, 0.65) * 0.58;
+        vec3 unexp = mix(vec3(0.06, 0.08, 0.13), col * 0.28, 0.52);
+        col = mix(unexp, mix(dim, col, vis), ex);
     }
 
     vec2 bl = mm_quad[0].xy / 8.0;
@@ -42,7 +48,7 @@ void main() {
     float dist = min(min(d0, d1), min(d2, d3));
 
     float line_val = 1.0 - smoothstep(0.6, 1.4, dist);
-    col = mix(col, vec3(1.0), line_val);
+    col = mix(col, vec3(0.96, 0.84, 0.45), line_val);
 
     frag_color = vec4(col, 1.0);
 }

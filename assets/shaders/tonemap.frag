@@ -62,12 +62,57 @@ float ign(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
+float fxaa_luma(vec3 c) {
+    return dot(c / (vec3(1.0) + c), vec3(0.299, 0.587, 0.114));
+}
+
+vec3 sample_hdr_fxaa(vec2 uv, vec2 rcp) {
+    vec3 rgbM  = sanitize_hdr(textureLod(u_hdr, uv, 0.0).rgb);
+    vec3 rgbNW = sanitize_hdr(textureLod(u_hdr, uv + vec2(-1.0, -1.0) * rcp, 0.0).rgb);
+    vec3 rgbNE = sanitize_hdr(textureLod(u_hdr, uv + vec2( 1.0, -1.0) * rcp, 0.0).rgb);
+    vec3 rgbSW = sanitize_hdr(textureLod(u_hdr, uv + vec2(-1.0,  1.0) * rcp, 0.0).rgb);
+    vec3 rgbSE = sanitize_hdr(textureLod(u_hdr, uv + vec2( 1.0,  1.0) * rcp, 0.0).rgb);
+
+    float lumaM  = fxaa_luma(rgbM);
+    float lumaNW = fxaa_luma(rgbNW);
+    float lumaNE = fxaa_luma(rgbNE);
+    float lumaSW = fxaa_luma(rgbSW);
+    float lumaSE = fxaa_luma(rgbSE);
+
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    float range = lumaMax - lumaMin;
+    if (range < max(0.0312, lumaMax * 0.125)) {
+        return rgbM;
+    }
+
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * 0.125), 1.0 / 128.0);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * rcp;
+
+    vec3 rgbA = 0.5 * (
+        sanitize_hdr(textureLod(u_hdr, uv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb) +
+        sanitize_hdr(textureLod(u_hdr, uv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb));
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        sanitize_hdr(textureLod(u_hdr, uv + dir * -0.5, 0.0).rgb) +
+        sanitize_hdr(textureLod(u_hdr, uv + dir *  0.5, 0.0).rgb));
+
+    float lumaB = fxaa_luma(rgbB);
+    return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
+
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
-    vec3 c = sanitize_hdr(texelFetch(u_hdr, px, 0).rgb);
+    vec2 rcp = vec2(u_inv_screen_w, u_inv_screen_h);
+    vec2 uv = (vec2(px) + 0.5) * rcp;
+    vec3 c = ((u_flags & 8u) != 0u)
+        ? sample_hdr_fxaa(uv, rcp)
+        : sanitize_hdr(texelFetch(u_hdr, px, 0).rgb);
 
     if ((u_flags & 1u) != 0u) {
-        vec2 uv = (vec2(px) + 0.5) * vec2(u_inv_screen_w, u_inv_screen_h);
         vec3 bloom = sanitize_hdr(textureLod(u_bloom, uv, 0.0).rgb);
         c += bloom * u_bloom_intensity;
     }

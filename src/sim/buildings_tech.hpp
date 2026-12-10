@@ -1,6 +1,7 @@
 #pragma once
 
 #include "economy_territory.hpp"
+#include "combat_projectiles.hpp"
 #include "entity_soa.hpp"
 #include "core/result.hpp"
 #include <type_traits>
@@ -214,5 +215,26 @@ u32 building_ungarrison_all(
     BuildingStore& buildings,
     EntityStore& entities,
     u32 building_idx) noexcept;
+
+
+// Step 1 Gameplay Vertical Slice: City Capture, Garrison Fire, Citizen Build Boost, Unit Separation
+struct CityCaptureResult {
+    u32 captured_count{0u};
+    u8  last_new_owner{0xFFu};
+    u8  last_old_owner{0xFFu};
+};
+
+CityCaptureResult step_city_capture_and_garrison_tick(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    ProjectileStore& projectiles,
+    const SpatialGrid& grid,
+    u32 current_tick,
+    CombatTickStats& out_stats) noexcept;
+
+void step_unit_separation_tick(
+    EntityStore& entities,
+    const SpatialGrid& grid,
+    const BuildingStore& buildings) noexcept;
 
 } // namespace ron

@@ -166,6 +166,7 @@ void SimBridge::extract_and_publish(
     dst.building_count = bc;
     for (u32 i = 0u; i < bc; ++i) {
         RenderBuildingInfo& bi = dst.buildings[i];
+        bi.mirror_handle  = sim.buildings.mirror_entity[i];
         bi.x              = fx32_to_f32(sim.buildings.pos[i].x);
         bi.z              = fx32_to_f32(sim.buildings.pos[i].z);
         bi.rally_x        = fx32_to_f32(sim.buildings.rally_point_xz[i].x);
@@ -174,10 +175,24 @@ void SimBridge::extract_and_publish(
         bi.progress       = (sim.buildings.completed[i] != 0u || tot == 0u)
                           ? 1.0f
                           : std::clamp(static_cast<float>(sim.buildings.build_progress_ticks[i]) / static_cast<float>(tot), 0.0f, 1.0f);
+        bi.train_queue_count = sim.buildings.train_queue_count[i];
+        bi.train_arch        = (bi.train_queue_count > 0u) ? static_cast<u8>(sim.buildings.train_queue[i][0]) : 0u;
+        if (bi.train_queue_count > 0u) {
+            const u16 t_tot = get_unit_train_spec(sim.buildings.train_queue[i][0]).train_ticks;
+            const u16 t_rem = sim.buildings.train_ticks_left[i];
+            bi.train_progress = (t_tot > 0u && t_rem <= t_tot)
+                              ? std::clamp(1.0f - static_cast<float>(t_rem) / static_cast<float>(t_tot), 0.0f, 1.0f)
+                              : 0.0f;
+        } else {
+            bi.train_progress = 0.0f;
+        }
+        bi.hp             = static_cast<u16>(std::clamp(sim.buildings.hp[i], 0, 65535));
+        bi.max_hp         = static_cast<u16>(std::clamp(sim.buildings.max_hp[i], 0, 65535));
         bi.player_id      = sim.buildings.player_id[i];
         bi.type_id        = static_cast<u8>(sim.buildings.type_id[i]);
         bi.garrison_count = sim.buildings.garrison_count[i];
         bi.completed      = sim.buildings.completed[i];
+        bi.pad_b          = 0u;
     }
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         const PlayerEconState& pe = sim.players[pid];
@@ -189,6 +204,7 @@ void SimBridge::extract_and_publish(
         dst.player_pop_cap[pid]         = pe.population_cap;
         dst.player_territory_cells[pid] = pe.territory_cells;
         dst.player_age[pid]             = pe.current_age;
+        dst.player_tech_mask[pid]       = sim.techs[pid].unlocked_mask;
         dst.player_alive[pid]           = pe.alive;
     }
 

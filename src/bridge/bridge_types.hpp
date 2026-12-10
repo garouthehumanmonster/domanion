@@ -137,17 +137,24 @@ static_assert(sizeof(RenderResourceNode) == 12);
 static_assert(std::is_trivially_copyable_v<RenderResourceNode>);
 
 struct alignas(4) RenderBuildingInfo {
+    EntityHandle mirror_handle{NULL_ENTITY};
     float x{0.0f};
     float z{0.0f};
     float rally_x{0.0f};
     float rally_z{0.0f};
     float progress{1.0f};
+    float train_progress{0.0f};
+    u16   hp{0u};
+    u16   max_hp{0u};
     u8    player_id{0u};
     u8    type_id{0u};
     u8    garrison_count{0u};
     u8    completed{1u};
+    u8    train_queue_count{0u};
+    u8    train_arch{0u};
+    u16   pad_b{0u};
 };
-static_assert(sizeof(RenderBuildingInfo) == 24);
+static_assert(sizeof(RenderBuildingInfo) == 40);
 static_assert(std::is_trivially_copyable_v<RenderBuildingInfo>);
 
 // -------------------------------------------------------------------------
@@ -180,6 +187,7 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     // Gate 19 player economy HUD mirror (8 players x 6 resources in whole units + stats)
     i64 player_resources[8][6]{};
     i64 player_income_pm[8][6]{};
+    u64 player_tech_mask[8]{};
     u32 player_pop_used[8]{};
     u32 player_pop_cap[8]{};
     u32 player_territory_cells[8]{};

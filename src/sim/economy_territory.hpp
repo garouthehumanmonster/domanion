@@ -143,7 +143,16 @@ u32 apply_hostile_territory_attrition(
 
 
 inline constexpr u32 MAX_RESOURCE_NODES = 128u;
-inline constexpr u16 ARCHETYPE_CITIZEN  = 8u;
+inline constexpr u16 ARCHETYPE_SUPPLY_WAGON = 6u;
+inline constexpr u16 ARCHETYPE_CITIZEN      = 8u;
+inline constexpr u16 ARCHETYPE_CARAVAN      = 9u;
+inline constexpr i32 SUPPLY_WAGON_AURA_M    = 48;
+
+// Returns true if entity at dense_idx is shielded by a living friendly Supply Wagon within 48 m.
+bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexcept;
+
+// Field resupply once per second: living Supply Wagons heal damaged friendly mobile units within 48 m (+4 HP/s).
+u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept;
 
 enum class ResourceNodeKind : u8 {
     TimberForest  = 0,
@@ -183,5 +192,29 @@ u32 step_resource_nodes_tick(
     ResourceNodeStore& nodes,
     const EntityStore& entities,
     PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
+
+
+// Step 4: Idle Citizens automatically seek the nearest active Timber/Metal/Oil node within 180 m.
+// Returns number of idle Citizens dispatched.
+u32 step_citizen_auto_gather_tick(
+    EntityStore& entities,
+    const ResourceNodeStore& nodes) noexcept;
+
+struct BuildingStore;
+struct TechState;
+
+struct CaravanTickResult {
+    u32 spawned{0u};
+    u32 deliveries{0u};
+    u32 wealth_earned{0u};
+};
+
+// Living Trade Caravans (call at 1 Hz): completed Markets spawn & shuttle caravans between
+// friendly cities (or Market <-> City), earning Wealth & Food on each completed leg.
+CaravanTickResult step_trade_caravans_tick(
+    EntityStore& entities,
+    const BuildingStore& buildings,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState (&techs)[MAX_PLAYERS]) noexcept;
 
 } // namespace ron

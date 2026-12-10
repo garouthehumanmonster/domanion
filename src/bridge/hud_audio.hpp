@@ -141,6 +141,7 @@ public:
     Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept;
     Result<void> issue_train(SimWorld& world, u8 player_id, u16 unit_archetype_id) noexcept;
     Result<void> issue_advance_age(SimWorld& world, u8 player_id) noexcept;
+    Result<void> issue_research_tech(SimWorld& world, u8 player_id, u8 tech_id) noexcept;
     Result<void> issue_launch_nuke(SimWorld& world, u8 player_id, float world_x, float world_z) noexcept;
 
     // Build 3x4 context command card descriptors with live resource/age affordability

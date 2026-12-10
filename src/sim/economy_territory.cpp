@@ -144,6 +144,49 @@ u8 territory_owner_at_world(const u8 (&owner_grid)[TERRITORY_CELLS], Vec2fx pos_
     return owner_grid[static_cast<u32>(gz) * TERRITORY_DIM + static_cast<u32>(gx)];
 }
 
+bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexcept {
+    if (dense_idx >= entities.active_count) return false;
+    if ((entities.flags[dense_idx] & EntityFlags::Alive) == 0u) return false;
+    const u8 pid = entities.player_id[dense_idx];
+    const i64 ux = entities.curr_pos[dense_idx].x.raw >> 16;
+    const i64 uz = entities.curr_pos[dense_idx].z.raw >> 16;
+    constexpr i64 AURA_RSQ = static_cast<i64>(SUPPLY_WAGON_AURA_M) * static_cast<i64>(SUPPLY_WAGON_AURA_M);
+
+    const u32 n = entities.active_count;
+    for (u32 w = 0u; w < n; ++w) {
+        if ((entities.flags[w] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[w] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.player_id[w] != pid) continue;
+        if (entities.archetype_id[w] != ARCHETYPE_SUPPLY_WAGON) continue;
+        const i64 dx = ux - (entities.curr_pos[w].x.raw >> 16);
+        const i64 dz = uz - (entities.curr_pos[w].z.raw >> 16);
+        if (dx * dx + dz * dz <= AURA_RSQ) return true;
+    }
+    return false;
+}
+
+u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept {
+    u32 total_healed = 0u;
+    const u32 n = entities.active_count;
+    constexpr i32 HEAL_PER_SEC = 4;
+
+    for (u32 d = 0u; d < n; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] >= 100u) continue; // Mobile units only
+        if (entities.hp[d] <= 0 || entities.hp[d] >= entities.max_hp[d]) continue;
+        if (entities.archetype_id[d] == ARCHETYPE_SUPPLY_WAGON) continue; // Wagons don't self-heal
+
+        if (is_unit_supplied_by_wagon(entities, d)) {
+            const i32 missing = entities.max_hp[d] - entities.hp[d];
+            const i32 heal = (missing < HEAL_PER_SEC) ? missing : HEAL_PER_SEC;
+            entities.hp[d] += heal;
+            total_healed += static_cast<u32>(heal);
+        }
+    }
+    return total_healed;
+}
+
 u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
@@ -155,13 +198,16 @@ u32 apply_hostile_territory_attrition(
     for (u32 d = 0u; d < n; ++d) {
         if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
         if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] >= 100u) continue; // Buildings immune to border attrition
 
-        // Air units do not suffer ground border attrition
+        // Air units and Supply Wagons do not suffer ground border attrition
         const auto dom = static_cast<MovementDomain>(entities.domain[d]);
         if (dom == MovementDomain::Air_Low_Rotary_Swarm || dom == MovementDomain::Air_High_Sortie || dom == MovementDomain::Ballistic_Exo) continue;
+        if (entities.archetype_id[d] == ARCHETYPE_SUPPLY_WAGON) continue;
 
         const u8 pid = entities.player_id[d];
         if (pid >= MAX_PLAYERS) continue; // Gaia immune
+        if (is_unit_supplied_by_wagon(entities, d)) continue; // Shielded by friendly Supply Wagon
 
         const u8 cell_owner = territory_owner_at_world(owner_grid, entities.curr_pos[d].xz());
         if (cell_owner == TERRITORY_NEUTRAL) continue;
@@ -188,7 +234,14 @@ u32 apply_hostile_territory_attrition(
 
 
 void ResourceNodeStore::init() noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wclass-memaccess"
+#endif
     std::memset(this, 0, sizeof(ResourceNodeStore));
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 }
 
 void resource_nodes_populate(
@@ -292,6 +345,51 @@ u32 step_resource_nodes_tick(
         }
     }
     return ruins_claimed;
+}
+
+
+u32 step_citizen_auto_gather_tick(
+    EntityStore& entities,
+    const ResourceNodeStore& nodes) noexcept
+{
+    if (nodes.active_count == 0u) return 0u;
+    u32 dispatched = 0u;
+    constexpr i64 MAX_SEEK_RSQ = 180LL * 180LL;
+    constexpr i64 ALREADY_RSQ  = 18LL * 18LL;
+
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] != ARCHETYPE_CITIZEN) continue;
+        if (entities.current_order[d] != static_cast<u8>(OrderType::Idle)) continue;
+
+        const i64 ex = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+        const i64 ez = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+
+        u32 best_idx = MAX_RESOURCE_NODES;
+        i64 best_dsq = MAX_SEEK_RSQ + 1LL;
+        for (u32 i = 0u; i < nodes.active_count; ++i) {
+            if (nodes.amount_remaining[i] == 0u) continue;
+            const auto nk = static_cast<ResourceNodeKind>(nodes.kind[i]);
+            if (nk == ResourceNodeKind::AncientRuins) continue;
+            const i64 nx = static_cast<i64>(nodes.pos_xz[i].x.raw >> 16);
+            const i64 nz = static_cast<i64>(nodes.pos_xz[i].z.raw >> 16);
+            const i64 dx = nx - ex;
+            const i64 dz = nz - ez;
+            const i64 dsq = dx * dx + dz * dz;
+            if (dsq < best_dsq) {
+                best_dsq = dsq;
+                best_idx = i;
+            }
+        }
+        if (best_idx < nodes.active_count && best_dsq > ALREADY_RSQ) {
+            entities.current_order[d] = static_cast<u8>(OrderType::Move);
+            entities.target_pos_xz[d] = nodes.pos_xz[best_idx];
+            entities.flags[d] |= EntityFlags::Moving;
+            dispatched++;
+        }
+    }
+    return dispatched;
 }
 
 } // namespace ron

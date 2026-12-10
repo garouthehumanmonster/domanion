@@ -44,7 +44,7 @@ void main() {
     float luma_a = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
     vec3 owner_preserved = owner_c * (luma_a / max(luma_o, 0.001));
-    albedo = mix(albedo, owner_preserved, 0.30);
+    albedo = mix(albedo, owner_preserved, 0.14);
 
     // 3. Normal mapping via derivative tangent frame (Q6)
     vec3 dp1 = dFdx(v_world_pos);
@@ -86,6 +86,9 @@ void main() {
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
     vec3 color = pbr_shade(albedo, rough, metal, ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
+    // Stylized AoE IV silhouette rim light + subtle warm/cool fill so shadows stay legible
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 3.0);
+    color += u_ambient_sky.rgb * (0.09 * rim * ao);
     color += albedo * emissive * 2.0;
 #else
     vec3 L = u_sun_dir.xyz;

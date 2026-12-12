@@ -82,62 +82,71 @@ RON_TEST(Terrain_Upload) {
     }
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
 
-    // 3. Terrain albedo: layer 5 level 0 (first 64 bytes) == file bytes
+    // 3. Terrain albedo: layer 5 level 0 (first 64 bytes) == file bytes; last mip (1x1, 8 bytes)
     {
+        const auto& rec = tex26.texture(4);
         TerrainTexLevel lvl;
         RON_CHECK(terrain_tex_level(tex26, 4, 0, 5, lvl));
         std::vector<u8> readback(lvl.bytes);
         glGetCompressedTextureSubImage(scene.terrain.albedo_arr().id(), 0,
-                                      0, 0, 5, 512, 512, 1,
+                                      0, 0, 5, static_cast<GLsizei>(rec.width), static_cast<GLsizei>(rec.height), 1,
                                       static_cast<GLsizei>(readback.size()), readback.data());
         RON_CHECK(std::memcmp(readback.data(), lvl.data, 64) == 0);
 
-        // level 9 layer 7 (8 bytes) equal
-        TerrainTexLevel lvl9;
-        RON_CHECK(terrain_tex_level(tex26, 4, 9, 7, lvl9));
-        std::vector<u8> readback9(lvl9.bytes);
-        glGetCompressedTextureSubImage(scene.terrain.albedo_arr().id(), 9,
+        const u32 last_lvl = rec.mips - 1u;
+        TerrainTexLevel lvl_last;
+        RON_CHECK(terrain_tex_level(tex26, 4, last_lvl, 7, lvl_last));
+        std::vector<u8> readback_last(lvl_last.bytes);
+        glGetCompressedTextureSubImage(scene.terrain.albedo_arr().id(), static_cast<GLint>(last_lvl),
                                       0, 0, 7, 1, 1, 1,
-                                      static_cast<GLsizei>(readback9.size()), readback9.data());
-        RON_CHECK(readback9.size() == 8);
-        RON_CHECK(std::memcmp(readback9.data(), lvl9.data, 8) == 0);
+                                      static_cast<GLsizei>(readback_last.size()), readback_last.data());
+        RON_CHECK(readback_last.size() == 8);
+        RON_CHECK(std::memcmp(readback_last.data(), lvl_last.data, 8) == 0);
     }
 
-    // 4. Terrain normal: BC5, layer 2 level 0 (first 64 bytes); level 9 layer 7 (16 bytes)
+    // 4. Terrain normal: BC5, layer 2 level 0 (first 64 bytes); last mip (1x1, 16 bytes)
     {
+        const auto& rec = tex26.texture(5);
         TerrainTexLevel lvl;
         RON_CHECK(terrain_tex_level(tex26, 5, 0, 2, lvl));
         std::vector<u8> readback(lvl.bytes);
         glGetCompressedTextureSubImage(scene.terrain.normal_arr().id(), 0,
-                                      0, 0, 2, 512, 512, 1,
+                                      0, 0, 2, static_cast<GLsizei>(rec.width), static_cast<GLsizei>(rec.height), 1,
                                       static_cast<GLsizei>(readback.size()), readback.data());
         RON_CHECK(std::memcmp(readback.data(), lvl.data, 64) == 0);
 
-        TerrainTexLevel lvl9;
-        RON_CHECK(terrain_tex_level(tex26, 5, 9, 7, lvl9));
-        std::vector<u8> readback9(lvl9.bytes);
-        glGetCompressedTextureSubImage(scene.terrain.normal_arr().id(), 9,
+        const u32 last_lvl = rec.mips - 1u;
+        TerrainTexLevel lvl_last;
+        RON_CHECK(terrain_tex_level(tex26, 5, last_lvl, 7, lvl_last));
+        std::vector<u8> readback_last(lvl_last.bytes);
+        glGetCompressedTextureSubImage(scene.terrain.normal_arr().id(), static_cast<GLint>(last_lvl),
                                       0, 0, 7, 1, 1, 1,
-                                      static_cast<GLsizei>(readback9.size()), readback9.data());
-        RON_CHECK(readback9.size() == 16);
-        RON_CHECK(std::memcmp(readback9.data(), lvl9.data, 16) == 0);
+                                      static_cast<GLsizei>(readback_last.size()), readback_last.data());
+        RON_CHECK(readback_last.size() == 16);
+        RON_CHECK(std::memcmp(readback_last.data(), lvl_last.data, 16) == 0);
     }
 
     // 5. Terrain RH: layer 0 level 4 first 64 bytes
     {
+        const auto& rec = tex26.texture(6);
+        const GLsizei w4 = static_cast<GLsizei>(std::max<u32>(1u, static_cast<u32>(rec.width) >> 4));
+        const GLsizei h4 = static_cast<GLsizei>(std::max<u32>(1u, static_cast<u32>(rec.height) >> 4));
         TerrainTexLevel lvl;
         RON_CHECK(terrain_tex_level(tex26, 6, 4, 0, lvl));
         std::vector<u8> readback(lvl.bytes);
         glGetCompressedTextureSubImage(scene.terrain.rh_arr().id(), 4,
-                                      0, 0, 0, 32, 32, 1,
+                                      0, 0, 0, w4, h4, 1,
                                       static_cast<GLsizei>(readback.size()), readback.data());
         RON_CHECK(std::memcmp(readback.data(), lvl.data, 64) == 0);
     }
 
     // 6. Ledger checks
-    u64 exp_tex_bytes = gl_tex_bytes(TexFmt::BC1_SRGB, 512, 512, 8, 10)
-                      + gl_tex_bytes(TexFmt::BC5, 512, 512, 8, 10)
-                      + gl_tex_bytes(TexFmt::BC1, 512, 512, 8, 10);
+    const auto& ta = tex26.texture(4);
+    const auto& tn = tex26.texture(5);
+    const auto& tr = tex26.texture(6);
+    u64 exp_tex_bytes = gl_tex_bytes(TexFmt::BC1_SRGB, ta.width, ta.height, ta.layers, ta.mips)
+                      + gl_tex_bytes(TexFmt::BC5, tn.width, tn.height, tn.layers, tn.mips)
+                      + gl_tex_bytes(TexFmt::BC1, tr.width, tr.height, tr.layers, tr.mips);
     RON_CHECK(scene.ledger.used(VramCat::TerrainTextures) == exp_tex_bytes);
     RON_CHECK(scene.ledger.used(VramCat::TerrainTextures) <= 64ULL * 1024 * 1024);
     RON_CHECK(scene.ledger.used(VramCat::TerrainMaps) <= 192ULL * 1024 * 1024);

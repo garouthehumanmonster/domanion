@@ -43,16 +43,18 @@ def write_preview(path: str, sources: dict):
 
     # 2. Top-right area:
     # (a) x 1024..1535, y 0..63: 8 terrain albedo tiles downsampled to 64x64 (8 across, 512 px)
-    terrain_albedo = sources["terrain_albedo"]  # [8, 512, 512, 3]
+    terrain_albedo = sources["terrain_albedo"]  # [8, S, S, 3]
+    terr_factor = max(1, terrain_albedo.shape[1] // 64)
     for i in range(8):
-        tile_down = downsample_box(terrain_albedo[i], 8)  # 64x64
+        tile_down = downsample_box(terrain_albedo[i], terr_factor)  # 64x64
         canvas[0:64, 1024 + i * 64 : 1024 + (i + 1) * 64] = tile_down
 
     # (b) x 1024..1535, y 64..127: terrain normals visualised
-    terrain_normal = sources["terrain_normal"]  # [8, 512, 512, 2]
+    terrain_normal = sources["terrain_normal"]  # [8, S, S, 2]
+    norm_factor = max(1, terrain_normal.shape[1] // 64)
     for i in range(8):
         norm_rgb = normal_xy_to_rgb(terrain_normal[i])
-        norm_down = downsample_box(norm_rgb, 8)
+        norm_down = downsample_box(norm_rgb, norm_factor)
         canvas[64:128, 1024 + i * 64 : 1024 + (i + 1) * 64] = norm_down
 
     # (c) x 1024..1535, y 128..255: MSDF atlas median channel downsampled 2x (512x256)

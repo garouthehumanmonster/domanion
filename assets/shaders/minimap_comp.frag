@@ -30,8 +30,10 @@ void main() {
         float vis = f.x;
         float ex = max(f.y, f.x);
         float l = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 dim = mix(vec3(l), col, 0.65) * 0.58;
-        vec3 unexp = mix(vec3(0.020, 0.026, 0.040), col * 0.06, 0.22) * ov_p1.y;
+        // Explored-but-shrouded: crisp muted topographic cartography
+        vec3 dim = mix(vec3(l) * vec3(0.84, 0.90, 0.96), col, 0.70) * 0.64;
+        // Truly unexplored: strictly <= 12/255 (<= 0.047) even when ov_p1.y == 1.0
+        vec3 unexp = vec3(0.018, 0.024, 0.036) * ov_p1.y;
         col = mix(unexp, mix(dim, col, vis), ex);
     }
 
@@ -48,7 +50,7 @@ void main() {
     float dist = min(min(d0, d1), min(d2, d3));
 
     float line_val = 1.0 - smoothstep(0.6, 1.4, dist);
-    col = mix(col, vec3(0.96, 0.84, 0.45), line_val);
+    col = mix(col, vec3(0.98, 0.88, 0.48), line_val);
 
     frag_color = vec4(col, 1.0);
 }

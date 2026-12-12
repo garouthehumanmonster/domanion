@@ -17,7 +17,7 @@ from asset_common.texformat import TexSpec, write_tex26
 
 from trim_table import TRIM_SPECS
 from trim_paint import assemble_sheet
-from terrain_tiles import build_terrain, TERRAIN_LAYERS
+from terrain_tiles import build_terrain, TERRAIN_LAYERS, TERRAIN_TILE_SIZE, TERRAIN_TILE_MIPS
 from vfx import assemble_vfx_atlas, frame_origin, VFX_INFO
 from msdf_atlas import build_msdf_atlas
 from preview import write_preview
@@ -80,26 +80,26 @@ def bake_all(out_dir: str, preview: bool = True, keep_sources: bool = False) -> 
     data_trim_emis = [[encode_bc4(lvl)] for lvl in chain]
     specs.append(TexSpec("trim_emissive", 2, 2048, 2048, 1, 12, 0, data_trim_emis))
 
-    # 4: terrain_albedo (BC1, 512x512, 8 layers, 10 mips, flags=1)
+    # 4: terrain_albedo (BC1, 1024x1024, 8 layers, 11 mips, flags=1)
     terr_alb_chains = [mip_chain(terr_alb[i], "srgb") for i in range(8)]
     data_terr_alb = []
-    for l in range(10):
+    for l in range(TERRAIN_TILE_MIPS):
         data_terr_alb.append([encode_bc1(terr_alb_chains[lay][l]) for lay in range(8)])
-    specs.append(TexSpec("terrain_albedo", 0, 512, 512, 8, 10, 1, data_terr_alb))
+    specs.append(TexSpec("terrain_albedo", 0, TERRAIN_TILE_SIZE, TERRAIN_TILE_SIZE, 8, TERRAIN_TILE_MIPS, 1, data_terr_alb))
 
-    # 5: terrain_normal (BC5, 512x512, 8 layers, 10 mips, flags=0)
+    # 5: terrain_normal (BC5, 1024x1024, 8 layers, 11 mips, flags=0)
     terr_norm_chains = [mip_chain(terr_norm[i], "normal2") for i in range(8)]
     data_terr_norm = []
-    for l in range(10):
+    for l in range(TERRAIN_TILE_MIPS):
         data_terr_norm.append([encode_bc5(terr_norm_chains[lay][l]) for lay in range(8)])
-    specs.append(TexSpec("terrain_normal", 3, 512, 512, 8, 10, 0, data_terr_norm))
+    specs.append(TexSpec("terrain_normal", 3, TERRAIN_TILE_SIZE, TERRAIN_TILE_SIZE, 8, TERRAIN_TILE_MIPS, 0, data_terr_norm))
 
-    # 6: terrain_rh (BC1, 512x512, 8 layers, 10 mips, flags=0)
+    # 6: terrain_rh (BC1, 1024x1024, 8 layers, 11 mips, flags=0)
     terr_rh_chains = [mip_chain(terr_rh[i], "linear") for i in range(8)]
     data_terr_rh = []
-    for l in range(10):
+    for l in range(TERRAIN_TILE_MIPS):
         data_terr_rh.append([encode_bc1(terr_rh_chains[lay][l]) for lay in range(8)])
-    specs.append(TexSpec("terrain_rh", 0, 512, 512, 8, 10, 0, data_terr_rh))
+    specs.append(TexSpec("terrain_rh", 0, TERRAIN_TILE_SIZE, TERRAIN_TILE_SIZE, 8, TERRAIN_TILE_MIPS, 0, data_terr_rh))
 
     # 7: vfx_atlas (BC3, 2048x2048, 1 layer, 4 mips, flags=2)
     chain = mip_chain(sources["vfx_atlas"], "premul")[:4]

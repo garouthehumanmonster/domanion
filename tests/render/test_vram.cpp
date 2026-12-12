@@ -95,7 +95,7 @@ RON_TEST(Vram_TexBytes) {
 // 5. Vram_RealTex26
 RON_TEST(Vram_RealTex26) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(40), MiB(1), "tex_test_arena").is_ok());
+    RON_CHECK(arena.init(MiB(96), MiB(1), "tex_test_arena").is_ok());
 
     const char* path = get_textures_path();
     assets::TextureData td;

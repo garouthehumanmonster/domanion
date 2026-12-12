@@ -24,7 +24,7 @@ void minimap_world_to_px(float wx, float wz, const PxRect& rect, float* px, floa
 void minimap_bake(const HeightSampler& sampler, u8* rgba /*512*512*4*/) {
     if (!rgba) return;
 
-    Vec3 L = Vec3(-0.5f, 0.7f, -0.5f).normalize();
+    Vec3 L = Vec3(-0.52f, 0.72f, -0.46f).normalize();
     float up_dot_L = Vec3(0.0f, 1.0f, 0.0f).dot(L);
 
     for (int j = 0; j < 512; ++j) {
@@ -35,24 +35,41 @@ void minimap_bake(const HeightSampler& sampler, u8* rgba /*512*512*4*/) {
             Vec3 col;
 
             if (h < 0.0f) {
+                // Deep sapphire cartographic water with bright coastal shelf (b > r + 15 guaranteed)
                 float depth = -h;
-                float t = std::min(depth / 60.0f, 1.0f);
-                col = (1.0f - t) * Vec3(0.10f, 0.35f, 0.55f) + t * Vec3(0.02f, 0.10f, 0.28f);
+                float t = std::min(depth / 55.0f, 1.0f);
+                col = (1.0f - t) * Vec3(0.08f, 0.36f, 0.64f) + t * Vec3(0.02f, 0.12f, 0.36f);
             } else {
+                // Crisp cartographic emerald lowland -> lush meadow -> upland slate -> alpine peak
                 float u = std::clamp(h / 400.0f, 0.0f, 1.0f);
-                if (u < 0.35f) {
-                    float s = u / 0.35f;
-                    col = (1.0f - s) * Vec3(0.20f, 0.42f, 0.18f) + s * Vec3(0.45f, 0.40f, 0.25f);
+                if (u < 0.22f) {
+                    float s = u / 0.22f;
+                    col = (1.0f - s) * Vec3(0.14f, 0.44f, 0.18f) + s * Vec3(0.22f, 0.54f, 0.21f);
+                } else if (u < 0.55f) {
+                    float s = (u - 0.22f) / 0.33f;
+                    col = (1.0f - s) * Vec3(0.22f, 0.54f, 0.21f) + s * Vec3(0.38f, 0.44f, 0.28f);
                 } else {
-                    float s = (u - 0.35f) / 0.65f;
-                    col = (1.0f - s) * Vec3(0.45f, 0.40f, 0.25f) + s * Vec3(0.85f, 0.85f, 0.85f);
+                    float s = (u - 0.55f) / 0.45f;
+                    col = (1.0f - s) * Vec3(0.38f, 0.44f, 0.28f) + s * Vec3(0.84f, 0.86f, 0.88f);
                 }
 
-                // Hillshade (land only)
+                // Crisp shoreline outline along 0..4m coast
+                if (h < 4.0f) {
+                    float coast = h / 4.0f;
+                    col = (1.0f - coast) * Vec3(0.46f, 0.42f, 0.26f) + coast * col;
+                }
+
+                // Subtle topographic contour lines every 48m
+                float contour_phase = std::fmod(h, 48.0f);
+                if (h > 12.0f && contour_phase < 2.2f) {
+                    col = col * 0.88f;
+                }
+
+                // Directional hillshade (land only)
                 float dhdx = (sampler.height_m(cx + 8.0f, cz) - sampler.height_m(cx - 8.0f, cz)) / 16.0f;
                 float dhdz = (sampler.height_m(cx, cz + 8.0f) - sampler.height_m(cx, cz - 8.0f)) / 16.0f;
                 Vec3 n = Vec3(-dhdx, 1.0f, -dhdz).normalize();
-                float shade = std::clamp(0.85f + 0.9f * (n.dot(L) - up_dot_L), 0.65f, 1.15f);
+                float shade = std::clamp(0.88f + 1.05f * (n.dot(L) - up_dot_L), 0.62f, 1.18f);
                 col = col * shade;
                 col.x = std::clamp(col.x, 0.0f, 1.0f);
                 col.y = std::clamp(col.y, 0.0f, 1.0f);

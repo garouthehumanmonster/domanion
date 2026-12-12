@@ -38,9 +38,9 @@ TEXTURE_DEFS = [
     (1, "trim_normal", FMT_BC5, 2048, 2048, 1, 12, 0),
     (2, "trim_orm", FMT_BC1, 2048, 2048, 1, 12, 0),
     (3, "trim_emissive", FMT_BC4, 2048, 2048, 1, 12, 0),
-    (4, "terrain_albedo", FMT_BC1, 512, 512, 8, 10, FLAG_SRGB),
-    (5, "terrain_normal", FMT_BC5, 512, 512, 8, 10, 0),
-    (6, "terrain_rh", FMT_BC1, 512, 512, 8, 10, 0),
+    (4, "terrain_albedo", FMT_BC1, 1024, 1024, 8, 11, FLAG_SRGB),
+    (5, "terrain_normal", FMT_BC5, 1024, 1024, 8, 11, 0),
+    (6, "terrain_rh", FMT_BC1, 1024, 1024, 8, 11, 0),
     (7, "vfx_atlas", FMT_BC3, 2048, 2048, 1, 4, FLAG_PREMUL),
     (8, "msdf_atlas", FMT_RGBA8, 1024, 512, 1, 1, 0),
 ]

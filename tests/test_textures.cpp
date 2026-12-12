@@ -70,7 +70,7 @@ RON_TEST(Tex_LoadHeader) {
     // Also test td.load_file with another arena
     {
         MemoryArena arena_load;
-        RON_CHECK(arena_load.init(MiB(40), MiB(1), "tex_arena_load").is_ok());
+        RON_CHECK(arena_load.init(MiB(96), MiB(1), "tex_arena_load").is_ok());
         assets::TextureData td_file;
         RON_CHECK(td_file.load_file(path, arena_load) == assets::TextureError::Ok);
         RON_CHECK(td_file.is_valid());
@@ -108,7 +108,7 @@ RON_TEST(Tex_LoadHeader) {
 // 2. Tex_TableIntegrity
 RON_TEST(Tex_TableIntegrity) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(40), MiB(1), "tex_arena_2").is_ok());
+    RON_CHECK(arena.init(MiB(96), MiB(1), "tex_arena_2").is_ok());
 
     assets::TextureData td;
     RON_CHECK(td.load_file(get_textures_path(), arena) == assets::TextureError::Ok);
@@ -123,9 +123,9 @@ RON_TEST(Tex_TableIntegrity) {
         {"trim_normal", 3, 2048, 2048, 1, 12, 0},
         {"trim_orm", 0, 2048, 2048, 1, 12, 0},
         {"trim_emissive", 2, 2048, 2048, 1, 12, 0},
-        {"terrain_albedo", 0, 512, 512, 8, 10, 1},
-        {"terrain_normal", 3, 512, 512, 8, 10, 0},
-        {"terrain_rh", 0, 512, 512, 8, 10, 0},
+        {"terrain_albedo", 0, 1024, 1024, 8, 11, 1},
+        {"terrain_normal", 3, 1024, 1024, 8, 11, 0},
+        {"terrain_rh", 0, 1024, 1024, 8, 11, 0},
         {"vfx_atlas", 1, 2048, 2048, 1, 4, 2},
         {"msdf_atlas", 4, 1024, 512, 1, 1, 0}
     };
@@ -216,7 +216,7 @@ RON_TEST(Tex_BCDecodeVectors) {
 // 4. Tex_DecodeProbes
 RON_TEST(Tex_DecodeProbes) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(40), MiB(1), "tex_arena_4").is_ok());
+    RON_CHECK(arena.init(MiB(96), MiB(1), "tex_arena_4").is_ok());
 
     assets::TextureData td;
     RON_CHECK(td.load_file(get_textures_path(), arena) == assets::TextureError::Ok);
@@ -246,7 +246,7 @@ RON_TEST(Tex_DecodeProbes) {
 // 5. Tex_NormalsAndTrims
 RON_TEST(Tex_NormalsAndTrims) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(40), MiB(1), "tex_arena_5").is_ok());
+    RON_CHECK(arena.init(MiB(96), MiB(1), "tex_arena_5").is_ok());
 
     assets::TextureData td;
     RON_CHECK(td.load_file(get_textures_path(), arena) == assets::TextureError::Ok);
@@ -279,7 +279,7 @@ RON_TEST(Tex_NormalsAndTrims) {
 // 6. Tex_FontIcons
 RON_TEST(Tex_FontIcons) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(40), MiB(1), "tex_arena_6").is_ok());
+    RON_CHECK(arena.init(MiB(96), MiB(1), "tex_arena_6").is_ok());
 
     assets::TextureData td;
     RON_CHECK(td.load_file(get_textures_path(), arena) == assets::TextureError::Ok);

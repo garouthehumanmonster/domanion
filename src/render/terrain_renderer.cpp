@@ -4,6 +4,7 @@
 #include "render/shader_library.hpp"
 #include "render/gl_bindings.hpp"
 #include "core/assert_log.hpp"
+#include "assets/texture_data.hpp"
 #include <cstring>
 #include <algorithm>
 
@@ -50,16 +51,31 @@ bool TerrainRenderer::init(VramLedger& ledger,
     glTextureParameteri(biome_tex_.id(), GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTextureParameteri(biome_tex_.id(), GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    // 3. Terrain texture arrays (8 layers, 10 mips, 512x512)
+    // 3. Terrain texture arrays (dynamically sized from tex26: 1024x1024x8x11 or 512x512x8x10)
+    auto tex_dims = [&](u32 tex_id, u32& w, u32& h, u32& layers, u32& mips) {
+        w = 512; h = 512; layers = 8; mips = 10;
+        if (textures.is_valid() && tex_id < textures.texture_count()) {
+            const auto& rec = textures.texture(tex_id);
+            if (rec.width > 0 && rec.height > 0 && rec.layers > 0 && rec.mips > 0) {
+                w = rec.width;
+                h = rec.height;
+                layers = rec.layers;
+                mips = rec.mips;
+            }
+        }
+    };
+
     // Albedo (BC1_SRGB, tex_id 4)
+    u32 aw, ah, alayers, amips;
+    tex_dims(4, aw, ah, alayers, amips);
     if (!albedo_arr_.create_2d_array(ledger, VramCat::TerrainTextures, "terrain_albedo",
-                                     TexFmt::BC1_SRGB, 512, 512, 8, 10)) {
+                                     TexFmt::BC1_SRGB, aw, ah, alayers, amips)) {
         RON_LOG_ERROR("TerrainRenderer::init: failed to create albedo array");
         destroy();
         return false;
     }
-    for (u32 layer = 0; layer < 8; ++layer) {
-        for (u32 level = 0; level < 10; ++level) {
+    for (u32 layer = 0; layer < alayers; ++layer) {
+        for (u32 level = 0; level < amips; ++level) {
             TerrainTexLevel lvl;
             if (terrain_tex_level(textures, 4, level, layer, lvl)) {
                 albedo_arr_.upload_level(level, layer, lvl.data, lvl.bytes);
@@ -70,14 +86,16 @@ bool TerrainRenderer::init(VramLedger& ledger,
     glTextureParameteri(albedo_arr_.id(), GL_TEXTURE_WRAP_T, GL_REPEAT);
 
     // Normal (BC5, tex_id 5)
+    u32 nw, nh, nlayers, nmips;
+    tex_dims(5, nw, nh, nlayers, nmips);
     if (!normal_arr_.create_2d_array(ledger, VramCat::TerrainTextures, "terrain_normal",
-                                     TexFmt::BC5, 512, 512, 8, 10)) {
+                                     TexFmt::BC5, nw, nh, nlayers, nmips)) {
         RON_LOG_ERROR("TerrainRenderer::init: failed to create normal array");
         destroy();
         return false;
     }
-    for (u32 layer = 0; layer < 8; ++layer) {
-        for (u32 level = 0; level < 10; ++level) {
+    for (u32 layer = 0; layer < nlayers; ++layer) {
+        for (u32 level = 0; level < nmips; ++level) {
             TerrainTexLevel lvl;
             if (terrain_tex_level(textures, 5, level, layer, lvl)) {
                 normal_arr_.upload_level(level, layer, lvl.data, lvl.bytes);
@@ -88,14 +106,16 @@ bool TerrainRenderer::init(VramLedger& ledger,
     glTextureParameteri(normal_arr_.id(), GL_TEXTURE_WRAP_T, GL_REPEAT);
 
     // RH (BC1, tex_id 6)
+    u32 rw, rh_h, rlayers, rmips;
+    tex_dims(6, rw, rh_h, rlayers, rmips);
     if (!rh_arr_.create_2d_array(ledger, VramCat::TerrainTextures, "terrain_rh",
-                                 TexFmt::BC1, 512, 512, 8, 10)) {
+                                 TexFmt::BC1, rw, rh_h, rlayers, rmips)) {
         RON_LOG_ERROR("TerrainRenderer::init: failed to create rh array");
         destroy();
         return false;
     }
-    for (u32 layer = 0; layer < 8; ++layer) {
-        for (u32 level = 0; level < 10; ++level) {
+    for (u32 layer = 0; layer < rlayers; ++layer) {
+        for (u32 level = 0; level < rmips; ++level) {
             TerrainTexLevel lvl;
             if (terrain_tex_level(textures, 6, level, layer, lvl)) {
                 rh_arr_.upload_level(level, layer, lvl.data, lvl.bytes);

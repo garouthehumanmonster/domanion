@@ -487,23 +487,38 @@ static void populate_world_props(
     }
 }
 
-static void stamp_world_decals(WorldOverlays& overlays, const BuildingStore& bs) {
-    // Cobblestone plazas under CityCenters/Markets, tilled furrows under Farms, and inter-building roads
+static void stamp_world_decals(WorldOverlays& overlays, const BuildingStore& bs, const ResourceNodeStore& rns) {
+    // Cobblestone plazas under CityCenters/Markets, golden furrowed wheat fields under Farms,
+    // packed-dirt trade/approach roads to mines/camps/resource nodes, and dark oil seep pads
     for (u32 b = 0u; b < bs.active_count; ++b) {
         const float bx = bridge::fx32_to_f32(bs.pos[b].x);
         const float bz = bridge::fx32_to_f32(bs.pos[b].z);
         const auto bt = static_cast<BuildingType>(bs.type_id[b]);
         if (bt == BuildingType::CityCenter) {
-            overlays.stamp_city_plaza(bx, bz, 30.0f, 0.92f);
+            overlays.stamp_city_plaza(bx, bz, 30.0f, 0.94f);
         } else if (bt == BuildingType::Market) {
-            overlays.stamp_city_plaza(bx, bz, 18.0f, 0.86f);
+            overlays.stamp_city_plaza(bx, bz, 18.0f, 0.88f);
         } else if (bt == BuildingType::Farm) {
-            overlays.stamp_farm_plot(bx, bz, 15.0f, 0.90f);
+            overlays.stamp_farm_plot(bx, bz, 18.0f, 0.94f);
         } else if (bt == BuildingType::Barracks || bt == BuildingType::Fort) {
-            overlays.stamp_city_plaza(bx, bz, 14.0f, 0.78f);
+            overlays.stamp_city_plaza(bx, bz, 14.0f, 0.80f);
+        } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
+            overlays.stamp_city_plaza(bx, bz, 10.5f, 0.52f);
         }
     }
-    // Connect each player's CityCenters to their Markets & Barracks with cobblestone/dirt roads
+    // Dark bubbling oil seep basins & industrial pads under OilField nodes
+    u32 oil_seq = 9000u;
+    for (u32 r = 0u; r < rns.active_count; ++r) {
+        if (rns.amount_remaining[r] == 0u) continue;
+        if (rns.kind[r] == static_cast<u8>(ResourceNodeKind::OilField)) {
+            const float rx = bridge::fx32_to_f32(rns.pos_xz[r].x);
+            const float rz = bridge::fx32_to_f32(rns.pos_xz[r].z);
+            overlays.stamp_city_plaza(rx, rz, 10.5f, 0.44f);
+            (void)overlays.craters().enqueue(CraterSplat{
+                rx, rz, 8.0f, 0.35f, 0.92f, 1.10f, oil_seq++, 0u });
+        }
+    }
+    // Connect each player's CityCenters to Markets/Barracks/Universities (cobble) and Mines/Camps/nearby nodes (worn dirt)
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         float cx = 0.0f, cz = 0.0f;
         bool has_city = false;
@@ -519,11 +534,33 @@ static void stamp_world_decals(WorldOverlays& overlays, const BuildingStore& bs)
         for (u32 b = 0u; b < bs.active_count; ++b) {
             if (bs.player_id[b] != pid) continue;
             const auto bt = static_cast<BuildingType>(bs.type_id[b]);
+            const float bx = bridge::fx32_to_f32(bs.pos[b].x);
+            const float bz = bridge::fx32_to_f32(bs.pos[b].z);
             if (bt == BuildingType::Market || bt == BuildingType::Barracks || bt == BuildingType::University) {
-                overlays.stamp_road_segment(cx, cz, bridge::fx32_to_f32(bs.pos[b].x), bridge::fx32_to_f32(bs.pos[b].z), 6.5f, 0.82f);
+                overlays.stamp_road_segment(cx, cz, bx, bz, 6.5f, 0.84f);
+            } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
+                overlays.stamp_road_segment(cx, cz, bx, bz, 5.2f, 0.54f);
+            }
+        }
+        for (u32 r = 0u; r < rns.active_count; ++r) {
+            if (rns.amount_remaining[r] == 0u) continue;
+            const float rx = bridge::fx32_to_f32(rns.pos_xz[r].x);
+            const float rz = bridge::fx32_to_f32(rns.pos_xz[r].z);
+            const float dx = rx - cx;
+            const float dz = rz - cz;
+            if (dx * dx + dz * dz <= 185.0f * 185.0f) {
+                overlays.stamp_road_segment(cx, cz, rx, rz, 4.8f, 0.52f);
             }
         }
     }
+}
+
+static void reveal_initial_capital(WorldOverlays& overlays, float cx, float cz) {
+    // Generous T=0:00 scouting reveal around Player 0's Capital so minimap is immediately readable on frame 1
+    overlays.fog().begin_frame();
+    overlays.fog().reveal_circle(cx, cz, 460.0f);
+    overlays.fog().commit();
+    overlays.fog_gpu().snap();
 }
 
 static void format_bundle_cost(const ResourceBundle& b, char* buf, size_t cap) {
@@ -1210,7 +1247,8 @@ int main(int argc, char** argv) {
         return 6;
     }
 
-    stamp_world_decals(overlays, world.state().buildings);
+    stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
+    reveal_initial_capital(overlays, p0_x, p0_z);
 
     CameraRts cam;
     camera_init(cam, p0_x, p0_z, 0.42f, 92.0f); // 3/4 golden-hour hero opening vista
@@ -1369,7 +1407,8 @@ int main(int argc, char** argv) {
                                      active_players, p0_x, p0_z)) {
                 bridge::apply_skirmish_lobby_config(world, lobby_cfg, static_cast<u32>(num_players));
                 overlays.set_territory_owner(world.state().territory_owner);
-                stamp_world_decals(overlays, world.state().buildings);
+                stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
+                reveal_initial_capital(overlays, p0_x, p0_z);
                 sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
                 camera_init(cam, p0_x, p0_z, 0.42f, 92.0f);
                 camera_snap(cam, &sampler);
@@ -2264,7 +2303,9 @@ int main(int argc, char** argv) {
             for (u32 i = 0u; i < snap.entity_count; ++i) {
                 const u32 owner = snap.entities[i].owner();
                 if (owner == 0u) {
-                    overlays.fog().reveal_circle(snap.entities[i].pos_curr[0], snap.entities[i].pos_curr[2], 140.0f);
+                    const u32 arch = snap.entities[i].model();
+                    const float vis_r = (arch == 100u) ? 260.0f : ((arch >= 100u) ? 180.0f : 145.0f);
+                    overlays.fog().reveal_circle(snap.entities[i].pos_curr[0], snap.entities[i].pos_curr[2], vis_r);
                 }
             }
             overlays.fog().commit();
@@ -2284,14 +2325,14 @@ int main(int argc, char** argv) {
         const Vec3 eye = camera_eye(cam, &sampler);
 
         if (world.state().buildings.active_count != last_decal_bldg_count) {
-            stamp_world_decals(overlays, world.state().buildings);
+            stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
             last_decal_bldg_count = world.state().buildings.active_count;
         }
         fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                             time_sec, static_cast<float>(snap.tick), alpha,
-                            Vec3{0.26f, 0.42f, 0.66f}, 0.42f,
-                            Vec3{1.45f, 1.32f, 1.08f});
-        set_sun(*uniforms, 44.0f, 132.0f);
+                            Vec3{0.24f, 0.42f, 0.70f}, 0.40f,
+                            Vec3{1.58f, 1.34f, 0.96f});
+        set_sun(*uniforms, 36.0f, 132.0f);
         uniforms->sun_dir[3] = 1.0f;
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
@@ -2334,18 +2375,31 @@ int main(int argc, char** argv) {
 
             if (blips.size() < 1024u) {
                 const Vec4 c = overlay_palette(static_cast<u8>(owner + 1u));
-                const u32 rgba = (static_cast<u32>(std::clamp(c.w * 255.0f, 0.0f, 255.0f)) << 24)
+                const u32 shape_a = (arch == 100u) ? 254u : 255u; // 254 = City star icon, 255 = standard circle
+                const u32 rgba = (shape_a << 24)
                                | (static_cast<u32>(std::clamp(c.z * 255.0f, 0.0f, 255.0f)) << 16)
                                | (static_cast<u32>(std::clamp(c.y * 255.0f, 0.0f, 255.0f)) << 8)
                                |  static_cast<u32>(std::clamp(c.x * 255.0f, 0.0f, 255.0f));
-                blips.push_back(Blip{ inst.pos_curr[0], inst.pos_curr[2], rgba, (arch >= 100u) ? 4.0f : 2.0f });
+                const float rad = (arch == 100u) ? 6.5f : ((arch >= 100u) ? 4.0f : 2.2f);
+                blips.push_back(Blip{ inst.pos_curr[0], inst.pos_curr[2], rgba, rad });
             }
         }
-        // Phase C+D: Render 3D props & minimap blips for active Resource Nodes
+        // Sprint 3: Rich 3D Resource Clusters & Cartographic Minimap Markers
+        auto near_city_plaza = [&](float px, float pz) -> bool {
+            for (u32 b = 0u; b < snap.building_count; ++b) {
+                if (snap.buildings[b].type_id == 0u) {
+                    const float dx = px - snap.buildings[b].x;
+                    const float dz = pz - snap.buildings[b].z;
+                    if (dx * dx + dz * dz < 28.0f * 28.0f) return true;
+                }
+            }
+            return false;
+        };
         for (u32 r = 0u; r < snap.resource_node_count; ++r) {
             const auto& rn = snap.resource_nodes[r];
             if (rn.amount == 0u) continue;
             const float wy = sampler.height_m(rn.x, rn.z);
+            const u32 h0 = (r + 1u) * 2654435761u;
 
             auto push_prop = [&](u32 model_id, float px, float pz, float sc, float yaw) {
                 EntityInstance pi{};
@@ -2360,25 +2414,94 @@ int main(int argc, char** argv) {
                 entity_renderer.feed().add(pi);
             };
             if (rn.kind == 0u) {
-                push_prop(54u, rn.x,        rn.z,        1.0f, 0.0f);
-                push_prop(55u, rn.x + 6.0f, rn.z - 4.0f, 0.9f, 1.4f);
-                push_prop(54u, rn.x - 5.0f, rn.z + 5.0f, 0.85f, 2.8f);
+                // TIMBER: Dense 10-14 tree harvestable grove with forest-floor undergrowth & stumps
+                const u32 tree_count = 10u + (r % 5u);
+                for (u32 t = 0u; t < tree_count; ++t) {
+                    const u32 ht = h0 ^ (t * 2246822519u);
+                    const float ang = static_cast<float>(t) * (6.28318f / static_cast<float>(tree_count))
+                                    + static_cast<float>(ht & 255u) * (0.45f / 255.0f);
+                    const float ring = (t < 4u) ? (3.5f + static_cast<float>((ht >> 8) & 255u) * (4.5f / 255.0f))
+                                                : (9.0f + static_cast<float>((ht >> 8) & 255u) * (9.5f / 255.0f));
+                    const float tx = rn.x + std::cos(ang) * ring;
+                    const float tz = rn.z + std::sin(ang) * ring;
+                    if (near_city_plaza(tx, tz)) continue;
+                    const u32 tree_mid = ((ht >> 16) & 1u) ? 55u : 54u; // pine / oak mix
+                    const float tsc = 0.78f + static_cast<float>((ht >> 20) & 255u) * (0.44f / 255.0f);
+                    const float tyaw = static_cast<float>((ht >> 12) & 255u) * (6.28318f / 255.0f);
+                    push_prop(tree_mid, tx, tz, tsc, tyaw);
+                }
+                // Forest-floor undergrowth bushes & cut-timber stumps
+                for (u32 u = 0u; u < 4u; ++u) {
+                    const float ang = static_cast<float>(u) * 1.5708f + 0.52f;
+                    const float bx = rn.x + std::cos(ang) * (5.5f + static_cast<float>(u) * 1.6f);
+                    const float bz = rn.z + std::sin(ang) * (5.5f + static_cast<float>(u) * 1.6f);
+                    if (!near_city_plaza(bx, bz)) {
+                        push_prop((u < 3u) ? 58u : 57u, bx, bz, (u < 3u) ? 1.05f : 0.60f, ang);
+                    }
+                }
             } else if (rn.kind == 1u) {
-                push_prop(61u, rn.x,        rn.z,        2.0f, 0.3f);
-                push_prop(57u, rn.x + 4.5f, rn.z + 2.0f, 1.4f, 1.9f);
+                // METAL: Multi-boulder rocky outcrop with exposed iron & copper/gold ore veins
+                push_prop(61u, rn.x,         rn.z,         2.05f, 0.30f);
+                push_prop(61u, rn.x - 4.2f,  rn.z + 2.8f,  1.45f, 2.15f);
+                push_prop(61u, rn.x + 3.6f,  rn.z - 3.4f,  1.25f, 4.40f);
+                push_prop(57u, rn.x + 5.2f,  rn.z + 2.4f,  1.65f, 1.90f);
+                push_prop(57u, rn.x - 5.0f,  rn.z - 3.8f,  1.35f, 3.55f);
+                push_prop(57u, rn.x + 1.0f,  rn.z + 5.4f,  1.05f, 0.85f);
+                push_prop(60u, rn.x + 2.4f,  rn.z + 1.2f,  0.82f, 1.10f);
+                push_prop(60u, rn.x - 2.6f,  rn.z - 1.5f,  0.68f, 3.80f);
             } else if (rn.kind == 2u) {
-                push_prop(62u, rn.x, rn.z, 1.4f, 0.0f);
+                // OIL: Industrial wellhead derrick + dark bubbling seep containment rocks
+                push_prop(62u, rn.x,        rn.z,        1.55f, 0.0f);
+                push_prop(57u, rn.x + 5.2f, rn.z + 3.4f, 0.72f, 0.6f);
+                push_prop(57u, rn.x - 5.0f, rn.z + 3.8f, 0.68f, 2.2f);
+                push_prop(57u, rn.x + 4.4f, rn.z - 4.5f, 0.64f, 3.9f);
+                push_prop(57u, rn.x - 4.6f, rn.z - 4.2f, 0.70f, 5.1f);
+            } else if (rn.kind == 3u) {
+                // ANCIENT RUINS: Weathered temple relic & fallen monolith stones
+                push_prop(64u, rn.x,        rn.z,        2.20f, 0.5f);
+                push_prop(57u, rn.x + 5.5f, rn.z - 2.5f, 0.92f, 1.3f);
+                push_prop(57u, rn.x - 5.0f, rn.z + 3.5f, 0.78f, 2.9f);
+            } else if (rn.kind == 4u) {
+                // RARE SILK: Mulberry grove & golden silk bales
+                push_prop(56u, rn.x - 3.5f, rn.z - 2.5f, 0.92f, 0.4f);
+                push_prop(58u, rn.x + 3.2f, rn.z + 2.0f, 1.35f, 1.6f);
+                push_prop(58u, rn.x - 2.8f, rn.z + 3.4f, 1.20f, 3.1f);
+                push_prop(60u, rn.x + 1.2f, rn.z - 1.8f, 1.15f, 0.8f);
+            } else if (rn.kind == 5u) {
+                // RARE SPICE: Lush aromatic spice bushes & saffron trade chests
+                push_prop(58u, rn.x,        rn.z,        1.50f, 0.2f);
+                push_prop(58u, rn.x + 4.0f, rn.z - 2.5f, 1.30f, 1.8f);
+                push_prop(58u, rn.x - 3.8f, rn.z + 2.8f, 1.25f, 3.4f);
+                push_prop(60u, rn.x + 2.2f, rn.z + 3.2f, 1.10f, 2.4f);
+                push_prop(60u, rn.x - 2.5f, rn.z - 3.0f, 0.95f, 4.7f);
+            } else if (rn.kind == 6u) {
+                // RARE URANIUM: Crystalline mineral outcrop & fractured granite
+                push_prop(63u, rn.x,        rn.z,        1.85f, 0.5f);
+                push_prop(63u, rn.x + 3.6f, rn.z - 2.4f, 1.30f, 2.1f);
+                push_prop(63u, rn.x - 3.2f, rn.z + 2.8f, 1.20f, 4.0f);
+                push_prop(57u, rn.x + 4.8f, rn.z + 3.0f, 1.15f, 1.1f);
+                push_prop(61u, rn.x - 4.4f, rn.z - 2.8f, 1.10f, 3.3f);
             } else {
-                push_prop(64u, rn.x, rn.z, 2.2f, 0.5f);
+                // RARE GEMS / DIAMONDS: Sparkling crystal & precious vein cluster
+                push_prop(63u, rn.x,        rn.z,        1.90f, 0.9f);
+                push_prop(63u, rn.x - 3.4f, rn.z - 2.2f, 1.35f, 2.6f);
+                push_prop(60u, rn.x + 3.5f, rn.z + 1.8f, 1.25f, 1.4f);
+                push_prop(60u, rn.x - 1.5f, rn.z + 3.6f, 1.05f, 4.2f);
+                push_prop(57u, rn.x + 4.2f, rn.z - 3.2f, 1.00f, 5.0f);
             }
             (void)wy;
 
             if (blips.size() < 1180u) {
                 u32 rgba = 0xFF40D050u;
-                if (rn.kind == 1u) rgba = 0xFFD8D8E8u;
-                else if (rn.kind == 2u) rgba = 0xFFE88830u;
-                else if (rn.kind == 3u) rgba = 0xFF30E0FFu;
-                blips.push_back(Blip{ rn.x, rn.z, rgba, 2.5f });
+                float rad = 2.6f;
+                if (rn.kind == 1u) { rgba = 0xFFD8D8E8u; rad = 2.8f; }
+                else if (rn.kind == 2u) { rgba = 0xFFE88830u; rad = 2.8f; }
+                else if (rn.kind == 3u) { rgba = 0xFD30E0FFu; rad = 4.2f; } // Diamond marker
+                else if (rn.kind == 4u) { rgba = 0xFDEB8FF5u; rad = 4.6f; } // Rare Silk diamond
+                else if (rn.kind == 5u) { rgba = 0xFD38A4FFu; rad = 4.6f; } // Rare Spice diamond
+                else if (rn.kind == 6u) { rgba = 0xFD52FF7Au; rad = 4.6f; } // Rare Uranium diamond
+                else if (rn.kind >= 7u) { rgba = 0xFDFFF06Bu; rad = 4.6f; } // Rare Diamonds diamond
+                blips.push_back(Blip{ rn.x, rn.z, rgba, rad });
             }
         }
 
@@ -2563,9 +2686,13 @@ int main(int argc, char** argv) {
 
             const char* lbl = "TIMBER";
             Vec4 col{0.45f, 0.90f, 0.35f, 0.92f};
-            if (rn.kind == 1u) { lbl = "METAL"; col = Vec4{0.80f, 0.85f, 0.95f, 0.92f}; }
-            else if (rn.kind == 2u) { lbl = "OIL"; col = Vec4{0.35f, 0.65f, 1.0f, 0.92f}; }
-            else if (rn.kind == 3u) { lbl = "RUINS"; col = Vec4{1.0f, 0.86f, 0.25f, 0.98f}; }
+            if (rn.kind == 1u)      { lbl = "METAL";    col = Vec4{0.82f, 0.86f, 0.96f, 0.94f}; }
+            else if (rn.kind == 2u) { lbl = "OIL";      col = Vec4{0.35f, 0.65f, 1.00f, 0.94f}; }
+            else if (rn.kind == 3u) { lbl = "RUINS";    col = Vec4{1.00f, 0.86f, 0.25f, 0.98f}; }
+            else if (rn.kind == 4u) { lbl = "SILK";     col = Vec4{0.96f, 0.56f, 0.92f, 0.98f}; }
+            else if (rn.kind == 5u) { lbl = "SPICE";    col = Vec4{1.00f, 0.64f, 0.22f, 0.98f}; }
+            else if (rn.kind == 6u) { lbl = "URANIUM";  col = Vec4{0.48f, 1.00f, 0.32f, 0.98f}; }
+            else if (rn.kind == 7u) { lbl = "DIAMONDS"; col = Vec4{0.42f, 0.94f, 1.00f, 0.98f}; }
             hud_gfx.rect(sx - 5.0f, sy - 5.0f, 10.0f, 10.0f, col);
             hud_gfx.rect_outline(sx - 6.0f, sy - 6.0f, 12.0f, 12.0f, 1.5f, Vec4{0.05f, 0.06f, 0.08f, 0.90f});
             hud_gfx.text(sx - 18.0f, sy - 18.0f, 1.15f, col, lbl);

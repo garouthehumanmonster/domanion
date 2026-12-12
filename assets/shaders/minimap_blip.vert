@@ -13,6 +13,7 @@ layout(std430, binding = BIND_SSBO_BLIPS) readonly buffer BlipBuffer {
 out vec2 v_local_px;
 out float v_r;
 flat out vec3 v_color;
+flat out uint v_shape;
 
 const vec2 CORNERS[6] = vec2[6](
     vec2(-1.0, -1.0),
@@ -29,7 +30,7 @@ void main() {
 
     vec2 center_px = b.pos / 8.0;
     float r = max(b.radius_px, 2.0);
-    float half_size = r + 1.0;
+    float half_size = r + 1.5;
 
     vec2 corner = CORNERS[gl_VertexID % 6];
     vec2 pos_px = center_px + corner * half_size;
@@ -40,4 +41,5 @@ void main() {
     v_local_px = corner * half_size;
     v_r = r;
     v_color = unpackUnorm4x8(b.rgba).rgb;
+    v_shape = (b.rgba >> 24u) & 0xFFu;
 }

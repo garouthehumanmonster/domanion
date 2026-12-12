@@ -637,9 +637,9 @@ def test_group_c_1():
         alb1, nxy1, rh1 = paint_terrain_layer(i)
         alb2, nxy2, rh2 = paint_terrain_layer(i)
 
-        assert alb1.shape == (512, 512, 3) and alb1.dtype == np.uint8
-        assert nxy1.shape == (512, 512, 2) and nxy1.dtype == np.uint8
-        assert rh1.shape == (512, 512, 3) and rh1.dtype == np.uint8
+        assert alb1.shape == (1024, 1024, 3) and alb1.dtype == np.uint8
+        assert nxy1.shape == (1024, 1024, 2) and nxy1.dtype == np.uint8
+        assert rh1.shape == (1024, 1024, 3) and rh1.dtype == np.uint8
 
         assert np.array_equal(alb1, alb2)
         assert np.array_equal(nxy1, nxy2)
@@ -740,9 +740,9 @@ def test_group_c_5():
     albedos1, normals1, rhs1 = build_terrain()
     albedos2, normals2, rhs2 = build_terrain()
 
-    assert albedos1.shape == (8, 512, 512, 3) and albedos1.dtype == np.uint8
-    assert normals1.shape == (8, 512, 512, 2) and normals1.dtype == np.uint8
-    assert rhs1.shape == (8, 512, 512, 3) and rhs1.dtype == np.uint8
+    assert albedos1.shape == (8, 1024, 1024, 3) and albedos1.dtype == np.uint8
+    assert normals1.shape == (8, 1024, 1024, 2) and normals1.dtype == np.uint8
+    assert rhs1.shape == (8, 1024, 1024, 3) and rhs1.dtype == np.uint8
 
     assert np.array_equal(albedos1, albedos2)
     assert np.array_equal(normals1, normals2)
@@ -1215,9 +1215,9 @@ def test_group_f_1():
         ("trim_normal", 3, 2048, 2048, 1, 12, 0),
         ("trim_orm", 0, 2048, 2048, 1, 12, 0),
         ("trim_emissive", 2, 2048, 2048, 1, 12, 0),
-        ("terrain_albedo", 0, 512, 512, 8, 10, 1),
-        ("terrain_normal", 3, 512, 512, 8, 10, 0),
-        ("terrain_rh", 0, 512, 512, 8, 10, 0),
+        ("terrain_albedo", 0, 1024, 1024, 8, 11, 1),
+        ("terrain_normal", 3, 1024, 1024, 8, 11, 0),
+        ("terrain_rh", 0, 1024, 1024, 8, 11, 0),
         ("vfx_atlas", 1, 2048, 2048, 1, 4, 2),
         ("msdf_atlas", 4, 1024, 512, 1, 1, 0),
     ]
@@ -1317,8 +1317,8 @@ def test_group_f_4():
 
     # terrain_albedo layer 0 (BC1, >= 26 dB)
     t_terr = textures[4]
-    data_terr0 = t_terr["data"][: level_size(0, 512, 512)]
-    dec_terr0 = decode_bc1(data_terr0, 512, 512)
+    data_terr0 = t_terr["data"][: level_size(0, 1024, 1024)]
+    dec_terr0 = decode_bc1(data_terr0, 1024, 1024)
     p_terr = psnr(sources["terrain_albedo"][0], dec_terr0[..., :3])
     assert p_terr >= 26.0, f"terrain_albedo[0] PSNR {p_terr:.2f} < 26.0"
 

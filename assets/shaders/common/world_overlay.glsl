@@ -70,27 +70,41 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     float plaza_w = ba.x;
     float farm_w  = ba.y;
     if (plaza_w > 0.01) {
-        // Grounded cobblestone city plaza & packed-earth trade road paving
-        vec2 id = floor(xz * 0.45);
-        float row_off = fract(id.y * 0.5);
-        vec2 brick = fract(vec2(xz.x * 0.45 + row_off, xz.y * 0.45));
-        float grout = smoothstep(0.05, 0.14, brick.x) * smoothstep(0.05, 0.14, 1.0 - brick.x)
-                    * smoothstep(0.06, 0.16, brick.y) * smoothstep(0.06, 0.16, 1.0 - brick.y);
-        float tone = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
-        vec3 cobble = mix(vec3(0.26, 0.24, 0.20), vec3(0.44, 0.40, 0.33), tone);
-        vec3 mortar = vec3(0.11, 0.10, 0.08);
-        vec3 dirt   = vec3(0.26, 0.20, 0.12);
+        // Crisp cobblestone city plazas & worn packed-earth trade/approach roads
+        vec2 st = xz * 0.52;
+        vec2 id = floor(st);
+        float row_off = fract(id.y * 0.5) * 0.5;
+        vec2 cell_id = floor(vec2(st.x + row_off, st.y));
+        vec2 brick = fract(vec2(st.x + row_off, st.y));
+        float grout = smoothstep(0.04, 0.12, brick.x) * smoothstep(0.04, 0.12, 1.0 - brick.x)
+                    * smoothstep(0.05, 0.14, brick.y) * smoothstep(0.05, 0.14, 1.0 - brick.y);
+        float bevel = smoothstep(0.08, 0.24, brick.x) * smoothstep(0.08, 0.24, 1.0 - brick.x)
+                    * smoothstep(0.09, 0.26, brick.y) * smoothstep(0.09, 0.26, 1.0 - brick.y);
+        float tone = fract(sin(dot(cell_id, vec2(127.1, 311.7))) * 43758.5453);
+        float pebble = fract(sin(dot(floor(xz * 2.1), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 cobble = mix(vec3(0.24, 0.23, 0.20), vec3(0.47, 0.43, 0.36), tone) * (0.90 + 0.18 * bevel);
+        vec3 mortar = vec3(0.09, 0.085, 0.072);
         vec3 paved  = mix(mortar, cobble, grout);
-        vec3 road_col = mix(dirt, paved, smoothstep(0.28, 0.78, plaza_w));
-        a = mix(a, road_col, clamp(plaza_w * 0.94, 0.0, 0.94));
+
+        // Worn dirt trade/approach road with subtle wheel tracks and packed gravel grain
+        float rut = 0.5 + 0.5 * sin(xz.x * 0.55 + xz.y * 0.55 + sin(xz.x * 0.12) * 1.4);
+        vec3 dirt_base = mix(vec3(0.24, 0.18, 0.11), vec3(0.34, 0.26, 0.16), pebble * 0.45 + 0.30);
+        vec3 dirt = mix(dirt_base, dirt_base * 0.78, smoothstep(0.65, 0.95, rut) * 0.45);
+
+        vec3 road_col = mix(dirt, paved, smoothstep(0.48, 0.80, plaza_w));
+        a = mix(a, road_col, clamp(plaza_w * 0.95, 0.0, 0.95));
     }
     if (farm_w > 0.01) {
-        // High-contrast tilled loam furrows & golden wheat rows around Farms
-        float furrow = 0.5 + 0.5 * sin(xz.x * 1.45 + 0.30 * sin(xz.y * 0.24));
-        vec3 soil_dark = vec3(0.11, 0.075, 0.042);
-        vec3 crop_gold = vec3(0.54, 0.40, 0.11);
-        vec3 farm_col  = mix(soil_dark, crop_gold, smoothstep(0.25, 0.75, furrow));
-        a = mix(a, farm_col, clamp(farm_w * 0.92, 0.0, 0.92));
+        // Sharp golden furrowed wheat fields & rich tilled loam around Farms
+        float sway = 0.08 * sin(xz.y * 0.45 + ov_p2.w * 1.8);
+        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 1.75 + 0.22 * sin(xz.y * 0.28));
+        float stalk = fract(sin(dot(floor(xz * 3.2), vec2(91.7, 217.3))) * 43758.5453);
+        vec3 soil_dark  = vec3(0.10, 0.068, 0.036);
+        vec3 wheat_deep = vec3(0.46, 0.33, 0.085);
+        vec3 wheat_gold = vec3(0.64, 0.49, 0.14);
+        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.45 + 0.55 * stalk);
+        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.20, 0.78, furrow));
+        a = mix(a, farm_col, clamp(farm_w * 0.94, 0.0, 0.94));
     }
     return a;
 }

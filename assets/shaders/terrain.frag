@@ -43,12 +43,11 @@ float fbm2(vec2 p) {
     return v;
 }
 
-
 void sample_layer(uint layer_idx, vec2 uv_det, vec2 uv_mac, out vec3 out_alb, out vec2 out_norm) {
     vec3 alb_det = texture(u_albedo_arr, vec3(uv_det, float(layer_idx))).rgb;
     vec3 alb_mac = texture(u_albedo_arr, vec3(uv_mac, float(layer_idx))).rgb;
     float luma_mac = dot(alb_mac, vec3(0.2126, 0.7152, 0.0722));
-    out_alb = alb_det * (0.65 + 0.7 * luma_mac);
+    out_alb = alb_det * (0.68 + 0.64 * luma_mac);
     out_norm = texture(u_normal_arr, vec3(uv_det, float(layer_idx))).rg;
 }
 
@@ -58,7 +57,7 @@ void main() {
     return;
 #endif
 
-    // Geometric normal via central differences
+    // Smooth 5-tap + Sobel hybrid heightmap normal filtering to eliminate 8m diagonal grid facets
     float inv_n = u_tparams0.w;
     float cell = RON_WORLD_SIZE * inv_n;
     vec2 uv = v_world.xz / RON_WORLD_SIZE;
@@ -76,13 +75,13 @@ void main() {
     float h_dl = height_at_uv(uv + vec2(-inv_n, -inv_n));
     float h_dr = height_at_uv(uv + vec2( inv_n, -inv_n));
 
-    // Smooth Sobel 3x3 + 2-cell filtered gradient to eliminate 8m diagonal heightmap facets
-    float gx_3x3  = ((h_ur + 2.0 * h_r1 + h_dr) - (h_ul + 2.0 * h_l1 + h_dl)) / (8.0 * cell);
-    float gz_3x3  = ((h_ul + 2.0 * h_u1 + h_ur) - (h_dl + 2.0 * h_d1 + h_dr)) / (8.0 * cell);
-    float gx_wide = (h_r2 - h_l2) / (4.0 * cell);
-    float gz_wide = (h_u2 - h_d2) / (4.0 * cell);
-    float gx = mix(gx_3x3, gx_wide, 0.35);
-    float gz = mix(gz_3x3, gz_wide, 0.35);
+    // 3x3 Sobel + 5-tap cubic-smoothed gradient (unit gain on linear slopes, suppresses 8m Nyquist facets)
+    float gx_sobel = ((h_ur + 2.0 * h_r1 + h_dr) - (h_ul + 2.0 * h_l1 + h_dl)) / (8.0 * cell);
+    float gz_sobel = ((h_ul + 2.0 * h_u1 + h_ur) - (h_dl + 2.0 * h_d1 + h_dr)) / (8.0 * cell);
+    float gx_5tap  = (2.0 * (h_r1 - h_l1) + (h_r2 - h_l2)) / (8.0 * cell);
+    float gz_5tap  = (2.0 * (h_u1 - h_d1) + (h_u2 - h_d2)) / (8.0 * cell);
+    float gx = mix(gx_sobel, gx_5tap, 0.52);
+    float gz = mix(gz_sobel, gz_5tap, 0.52);
     vec3 g_norm = vec3(-gx, 1.0, -gz);
     float g_len = length(g_norm);
     vec3 Ng = (g_len > 1e-6) ? (g_norm / g_len) : vec3(0.0, 1.0, 0.0);
@@ -133,48 +132,63 @@ void main() {
         normal_rg = n00 * w00 + n10 * w10 + n01 * w01 + n11 * w11;
     }
 
-    // Visual Overhaul v4: Deep Rise of Nations emerald/forest-green meadows, tight 0..2.5m shoreline sand & tuft detail
-    float macro_n = fbm2(v_world.xz * 0.0052);
-    float mid_n   = fbm2(v_world.xz * 0.022 + vec2(17.3, -9.1));
-    float micro_n = vnoise(v_world.xz * 0.068);
-    float tuft_n  = vnoise(v_world.xz * 0.48);
-    float blade_n = vnoise(v_world.xz * 1.35);
+    // Sprint 3: Lush AoE IV / Rise of Nations emerald meadow green (2.5..220m),
+    // multi-octave clover/moss/soil variation, damp riverbanks (2.0..6.0m), and stratified cliffs
+    float macro_n  = fbm2(v_world.xz * 0.0048);
+    float mid_n    = fbm2(v_world.xz * 0.021 + vec2(17.3, -9.1));
+    float clover_n = fbm2(v_world.xz * 0.065 + vec2(-23.7, 11.4));
+    float tuft_n   = vnoise(v_world.xz * 0.46);
+    float blade_n  = vnoise(v_world.xz * 1.42);
 
-    float shore_w  = 1.0 - smoothstep(0.0, 2.5, v_world.y);
-    float meadow_w = smoothstep(1.6, 4.0, v_world.y) * (1.0 - smoothstep(215.0, 275.0, v_world.y));
-    float alpine_w = smoothstep(245.0, 330.0, v_world.y);
+    float shore_w     = 1.0 - smoothstep(0.0, 2.3, v_world.y);
+    float damp_bank_w = smoothstep(1.5, 2.6, v_world.y) * (1.0 - smoothstep(3.8, 6.2, v_world.y));
+    float meadow_w    = smoothstep(2.0, 4.5, v_world.y) * (1.0 - smoothstep(205.0, 265.0, v_world.y));
+    float alpine_w    = smoothstep(240.0, 330.0, v_world.y);
 
-    vec3 deep_forest = vec3(0.042, 0.135, 0.028);
-    vec3 emerald_mid = vec3(0.088, 0.228, 0.048);
-    vec3 sunlit_moss = vec3(0.155, 0.285, 0.064);
-    vec3 rich_loam   = vec3(0.135, 0.105, 0.058);
+    vec3 deep_emerald = vec3(0.044, 0.152, 0.030);
+    vec3 lush_meadow  = vec3(0.092, 0.256, 0.048);
+    vec3 clover_patch = vec3(0.162, 0.312, 0.064);
+    vec3 warm_moss    = vec3(0.128, 0.224, 0.042);
+    vec3 rich_soil    = vec3(0.132, 0.096, 0.050);
 
-    vec3 meadow_col  = mix(deep_forest, emerald_mid, smoothstep(0.22, 0.78, macro_n));
-    meadow_col       = mix(meadow_col, sunlit_moss, smoothstep(0.38, 0.76, mid_n * 0.65 + micro_n * 0.35) * 0.58);
-    meadow_col       = mix(meadow_col, rich_loam, smoothstep(0.72, 0.92, macro_n) * 0.24);
-    // Subtle grass-tuft micro-texture
-    meadow_col      *= mix(0.86, 1.14, tuft_n * 0.62 + blade_n * 0.38);
-    float tex_luma   = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.85 + 0.60, 0.76, 1.16);
+    vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.20, 0.78, macro_n));
+    meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.36, 0.76, mid_n * 0.62 + clover_n * 0.38) * 0.62);
+    meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.34);
+    meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.74, 0.93, macro_n) * 0.22);
+    meadow_col     *= mix(0.86, 1.15, tuft_n * 0.58 + blade_n * 0.42);
+
+    float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.85 + 0.62, 0.78, 1.18);
     albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.94);
 
-    float wet_sand_w = 1.0 - smoothstep(0.0, 1.35, v_world.y);
-    vec3 shore_sand = mix(vec3(0.38, 0.33, 0.21), vec3(0.19, 0.16, 0.10), wet_sand_w * 0.72) * tex_luma;
-    albedo = mix(albedo, shore_sand, shore_w * 0.85);
+    // Darker damp riverbanks & shoreline sedge (2.0..6.0m)
+    vec3 damp_bank_col = mix(vec3(0.058, 0.105, 0.036), vec3(0.095, 0.078, 0.044), smoothstep(0.35, 0.75, mid_n)) * tex_luma;
+    albedo = mix(albedo, damp_bank_col, damp_bank_w * 0.68);
+
+    // Wet shoreline sand (0.0..2.3m)
+    float wet_sand_w = 1.0 - smoothstep(0.0, 1.4, v_world.y);
+    vec3 shore_sand = mix(vec3(0.36, 0.31, 0.20), vec3(0.16, 0.14, 0.09), wet_sand_w * 0.76) * tex_luma;
+    albedo = mix(albedo, shore_sand, shore_w * 0.86);
+
     // Subtle slope/crevice contact darkening so rolling hills have sculptural depth
-    float hill_ao = mix(0.82, 1.03, smoothstep(0.68, 0.98, clamp(Ng.y, 0.0, 1.0)));
+    float hill_ao = mix(0.80, 1.03, smoothstep(0.66, 0.98, clamp(Ng.y, 0.0, 1.0)));
     albedo *= hill_ao;
 
-    vec3 alpine_col = mix(vec3(0.26, 0.27, 0.26), vec3(0.76, 0.79, 0.82), smoothstep(310.0, 385.0, v_world.y));
+    vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(310.0, 385.0, v_world.y));
     albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
 
-    // Slope override to weathered limestone/slate rock layer
-    float slope_rock_w = 1.0 - smoothstep(0.72, 0.86, clamp(Ng.y, 0.0, 1.0));
+    // Crisp stratified cliff rock on steep slopes
+    float slope_rock_w = 1.0 - smoothstep(0.70, 0.85, clamp(Ng.y, 0.0, 1.0));
     if (slope_rock_w > 0.0) {
         uint rock_layer = uint(round(u_tparams0.y));
         vec3 rock_alb;
         vec2 rock_norm;
         sample_layer(rock_layer, uv_detail, uv_macro, rock_alb, rock_norm);
-        vec3 styled_rock = mix(rock_alb, vec3(0.25, 0.25, 0.24) * tex_luma, 0.45);
+        float strata = 0.5 + 0.5 * sin(v_world.y * 0.62 + macro_n * 3.8 + mid_n * 1.4);
+        float strata_fine = 0.5 + 0.5 * sin(v_world.y * 2.15 + clover_n * 2.0);
+        vec3 cliff_dark  = vec3(0.14, 0.14, 0.15);
+        vec3 cliff_light = vec3(0.34, 0.33, 0.30);
+        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.72 + strata_fine * 0.28) * tex_luma;
+        vec3 styled_rock = mix(rock_alb * 0.88, strata_col, 0.58);
         albedo = mix(albedo, styled_rock, slope_rock_w);
         normal_rg = mix(normal_rg, rock_norm, slope_rock_w);
     }
@@ -199,8 +213,9 @@ void main() {
     albedo = ovl_crater_albedo(albedo, v_world.xz);
 #endif
 
-    // Whiteout normal blend
-    vec2 t_xy = (normal_rg * 2.0 - 1.0) * 0.52;
+    // Whiteout normal blend (stronger detail relief on stratified cliffs)
+    float norm_strength = mix(0.58, 0.82, slope_rock_w);
+    vec2 t_xy = (normal_rg * 2.0 - 1.0) * norm_strength;
     float t_z = sqrt(max(0.0, 1.0 - dot(t_xy, t_xy)));
     vec3 blended_n = vec3(Ng.x + t_xy.x, Ng.y * t_z, Ng.z + t_xy.y);
     float b_len = length(blended_n);
@@ -228,6 +243,8 @@ void main() {
         float rock_rough = texture(u_rh_arr, vec3(uv_detail, float(rock_layer))).g;
         rough = mix(rough, rock_rough, slope_rock_w);
     }
+    // Calibrate roughness: lush matte meadow, damp glossy riverbanks, crisp dry stone
+    rough = mix(clamp(rough, 0.68, 0.94), 0.44, clamp(damp_bank_w * 0.55 + wet_sand_w * 0.65, 0.0, 0.75));
     vec3 radiance = pbr_shade(albedo, rough, 0.0, 1.0, n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
 #else
     vec3 L = u_sun_dir.xyz;

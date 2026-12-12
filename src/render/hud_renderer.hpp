@@ -21,6 +21,44 @@ static_assert(sizeof(HudQuad) == 48);
 static_assert(alignof(HudQuad) == 16);
 static_assert(std::is_trivially_copyable_v<HudQuad>);
 
+struct HudButtonDesc {
+    float       x{0.0f};
+    float       y{0.0f};
+    float       w{0.0f};
+    float       h{0.0f};
+    const char* label{""};
+    const char* hotkey{""};
+    u32         icon_idx{0xFFFFFFFFu};
+    bool        enabled{true};
+    bool        active{false};
+    bool        hovered{false};
+    bool        accent{false};
+    Vec4        accent_color{0.86f, 0.72f, 0.34f, 1.0f};
+};
+
+struct HudTooltipDesc {
+    const char* title{""};
+    const char* hotkey{""};
+    const char* role_hint{""};
+    const char* disabled_reason{""};
+    i32         cost_food{0};
+    i32         cost_timber{0};
+    i32         cost_metal{0};
+    i32         cost_oil{0};
+    i32         cost_wealth{0};
+    i32         cost_knowledge{0};
+    u8          min_age{0u};
+    bool        enabled{true};
+    bool        affordable{true};
+};
+
+struct HudQueueItem {
+    const char* label{""};
+    u32         icon_idx{0xFFFFFFFFu};
+    float       progress{0.0f};
+    u8          count{1u};
+};
+
 class HudRenderer {
 public:
     HudRenderer() noexcept = default;
@@ -45,6 +83,19 @@ public:
     void icon(float x, float y, float size, u32 icon_idx, Vec4 color) noexcept;
     void text(float x, float y, float scale, Vec4 color, const char* str) noexcept;
     void flush(const ShaderLibrary& shaders) noexcept;
+
+    // Sprint 2 interactive UI helpers (0 MiB VRAM, 0 extra textures/buffers)
+    static bool hit_test(float mx, float my, float x, float y, float w, float h) noexcept {
+        return mx >= x && mx <= (x + w) && my >= y && my <= (y + h);
+    }
+    void draw_button(const HudButtonDesc& btn) noexcept;
+    void draw_tooltip_card(float anchor_x, float anchor_y, const HudTooltipDesc& tip) noexcept;
+    void draw_production_queue(float x, float y, float w, float h,
+                               const char* building_name,
+                               const HudQueueItem* items,
+                               u32 item_count,
+                               float active_progress,
+                               u32 total_queued) noexcept;
 
     static float text_width(const char* str, float scale) noexcept;
     static float text_height(float scale) noexcept { return 7.0f * scale; }

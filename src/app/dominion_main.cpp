@@ -230,24 +230,68 @@ static void draw_resource_icon(HudRenderer& g, u32 r, float x, float y) {
     g.icon(x + 1.0f, y, 14.0f, K_RES_MSDF[idx], K_RES_TINT[idx]);
 }
 
-static u32 command_action_icon(bridge::CommandCardAction act) noexcept {
-    switch (act) {
-        case bridge::CommandCardAction::BuildFarm:       return 14u; // res_food
-        case bridge::CommandCardAction::BuildLumber:     return 15u; // res_timber
-        case bridge::CommandCardAction::BuildMine:       return 16u; // res_metal
-        case bridge::CommandCardAction::BuildCity:       return 29u; // ui_square_ring (city)
-        case bridge::CommandCardAction::BuildBarracks:   return 4u;  // sym_infantry
-        case bridge::CommandCardAction::BuildUniversity: return 18u; // res_knowledge
-        case bridge::CommandCardAction::BuildSilo:       return 10u; // sym_missile
-        case bridge::CommandCardAction::AdvanceAge:      return 21u; // ui_arrow_up
-        case bridge::CommandCardAction::TrainInfantry:   return 4u;  // sym_infantry
-        case bridge::CommandCardAction::TrainMbt:        return 5u;  // sym_armor
-        case bridge::CommandCardAction::TrainCitizen:    return 11u; // sym_engineer
-        case bridge::CommandCardAction::LaunchNuke:      return 10u; // sym_missile
-        case bridge::CommandCardAction::StopUnits:       return 24u; // ui_cross
-        case bridge::CommandCardAction::None:            return 31u; // ui_dot
+static const char* unit_archetype_name(u16 arch) noexcept {
+    switch (arch) {
+        case 0u:                    return "INFANTRY";
+        case 1u:                    return "CAVALRY";
+        case 2u:                    return "ARMOR / MBT";
+        case 3u:                    return "SHORAD";
+        case 4u:                    return "UCAV DRONE";
+        case 5u:                    return "FPV SWARM";
+        case ARCHETYPE_SUPPLY_WAGON:return "SUPPLY WGN";
+        case 7u:                    return "FIGHTER";
+        case ARCHETYPE_CITIZEN:     return "CITIZEN";
+        case ARCHETYPE_CARAVAN:     return "CARAVAN";
+        case ARCHETYPE_GENERAL:     return "GENERAL";
+        case ARCHETYPE_PATRIOT:     return "PATRIOT";
+        case ARCHETYPE_SPY:         return "SPY";
+        case ARCHETYPE_SCOUT:       return "SCOUT";
+        case ARCHETYPE_WARSHIP:     return "WARSHIP";
+        case ARCHETYPE_SUBMARINE:   return "SUBMARINE";
+        case ARCHETYPE_BOMBER:      return "BOMBER";
+        case ARCHETYPE_UNIQUE:      return "UNIQUE UNIT";
+        default:                    return "UNIT";
     }
-    return 31u;
+}
+
+static u32 unit_archetype_icon(u16 arch) noexcept {
+    switch (arch) {
+        case 0u:                    return 4u;
+        case 1u:                    return 5u;
+        case 2u:                    return 5u;
+        case 3u:                    return 6u;
+        case 4u:                    return 8u;
+        case 5u:                    return 9u;
+        case ARCHETYPE_SUPPLY_WAGON:return 12u;
+        case 7u:                    return 8u;
+        case ARCHETYPE_CITIZEN:     return 11u;
+        case ARCHETYPE_CARAVAN:     return 17u;
+        case ARCHETYPE_GENERAL:     return 28u;
+        case ARCHETYPE_PATRIOT:     return 28u;
+        case ARCHETYPE_SPY:         return 13u;
+        case ARCHETYPE_SCOUT:       return 7u;
+        case ARCHETYPE_WARSHIP:     return 29u;
+        case ARCHETYPE_SUBMARINE:   return 10u;
+        case ARCHETYPE_BOMBER:      return 8u;
+        case ARCHETYPE_UNIQUE:      return 28u;
+        default:                    return 4u;
+    }
+}
+
+static const char* selection_context_header(bridge::SelectionContext ctx, u8 build_page) noexcept {
+    switch (ctx) {
+        case bridge::SelectionContext::Citizen:      return (build_page == 0u) ? "CITIZEN  [ECON 1/2]" : "CITIZEN  [MIL 2/2]";
+        case bridge::SelectionContext::CityCenter:   return "CITY CENTER";
+        case bridge::SelectionContext::Barracks:     return "BARRACKS";
+        case bridge::SelectionContext::ArmorFactory: return "ARMOR FACTORY";
+        case bridge::SelectionContext::Dock:         return "NAVAL DOCK";
+        case bridge::SelectionContext::Airbase:      return "AIRBASE";
+        case bridge::SelectionContext::Market:       return "MARKET";
+        case bridge::SelectionContext::MilitaryUnit: return "MILITARY ORDERS";
+        case bridge::SelectionContext::OtherBuilding: return "BUILDING";
+        case bridge::SelectionContext::None:         return "EMPIRE COMMAND";
+    }
+    return "COMMAND";
 }
 
 static float sample_building_ground_y(const HeightSampler& sampler, float wx, float wz, float half_r, float plinth_sink) {
@@ -274,10 +318,11 @@ static const NationSpec K_NATIONS[4] = {
 
 static const char* tech_display_name(u8 tech_id) {
     static const char* K_NAMES[NUM_TECHS] = {
-        "CITY STATE",   "EMPIRE",       "FEDERALISM",    "WORLD GOV",
-        "ART OF WAR",   "MERCENARIES",  "STANDING ARMY", "GLOBAL CMD",
-        "BARTER",       "COINAGE",      "BANKING",       "GLOBAL TRADE",
-        "WRITING",      "PRINTING",     "SCIENTIFIC",    "COMPUTING",
+        "CITY STATE",       "EMPIRE",            "FEDERALISM",     "WORLD GOV",
+        "ART OF WAR",       "MERCENARIES",       "STANDING ARMY",  "GLOBAL CMD",
+        "BARTER",           "COINAGE",           "BANKING",        "GLOBAL TRADE",
+        "WRITING",          "PRINTING",          "SCIENTIFIC",     "COMPUTING",
+        "ARTIFICIAL INTEL", "GLOBAL PROSPERITY", "MISSILE SHIELD", "WORLD GOVERNMENT",
     };
     return (tech_id < NUM_TECHS) ? K_NAMES[tech_id] : "TECH";
 }
@@ -494,72 +539,6 @@ static void format_bundle_cost(const ResourceBundle& b, char* buf, size_t cap) {
     add("OL", b.milli[3] / ECON_MILLI_UNIT); add("WL", b.milli[4] / ECON_MILLI_UNIT); add("KN", b.milli[5] / ECON_MILLI_UNIT);
     if (pos == 0u) std::snprintf(buf, cap, "FREE");
     else std::snprintf(buf, cap, "%s", tmp);
-}
-
-static void format_command_tooltip(bridge::CommandCardAction act, u8 cur_age, char* out_title, size_t tcap, char* out_cost, size_t ccap) {
-    out_title[0] = '\0';
-    out_cost[0]  = '\0';
-    switch (act) {
-        case bridge::CommandCardAction::BuildFarm:
-            std::snprintf(out_title, tcap, "BUILD FARM [F] (+FOOD/MIN)");
-            format_bundle_cost(get_building_spec(BuildingType::Farm).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildLumber:
-            std::snprintf(out_title, tcap, "BUILD LUMBER CAMP [L] (+TIMBER/MIN)");
-            format_bundle_cost(get_building_spec(BuildingType::LumberCamp).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildMine:
-            std::snprintf(out_title, tcap, "BUILD MINE [M] (+METAL/MIN)");
-            format_bundle_cost(get_building_spec(BuildingType::Mine).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildCity:
-            std::snprintf(out_title, tcap, "FOUND CITY CENTER [C] (+BORDERS +POP)");
-            format_bundle_cost(get_building_spec(BuildingType::CityCenter).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildBarracks:
-            std::snprintf(out_title, tcap, "BUILD BARRACKS [B] (TRAINS ARMY)");
-            format_bundle_cost(get_building_spec(BuildingType::Barracks).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildUniversity:
-            std::snprintf(out_title, tcap, "BUILD UNIVERSITY [U] (+KNOWLEDGE)");
-            format_bundle_cost(get_building_spec(BuildingType::University).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::BuildSilo:
-            std::snprintf(out_title, tcap, "BUILD MISSILE SILO [X] (NUCLEAR)");
-            format_bundle_cost(get_building_spec(BuildingType::MissileSilo).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::AdvanceAge:
-            if (cur_age + 1u < NUM_AGES) {
-                std::snprintf(out_title, tcap, "ADVANCE TO %s [G]", get_age_spec(static_cast<u8>(cur_age + 1u)).name);
-                format_bundle_cost(get_age_spec(static_cast<u8>(cur_age + 1u)).advance_cost, out_cost, ccap);
-            } else {
-                std::snprintf(out_title, tcap, "MAX AGE REACHED");
-                std::snprintf(out_cost, ccap, "COMPLETE");
-            }
-            break;
-        case bridge::CommandCardAction::TrainInfantry:
-            std::snprintf(out_title, tcap, "TRAIN INFANTRY [T] (CAPTURES CITIES)");
-            format_bundle_cost(get_unit_train_spec(0u).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::TrainMbt:
-            std::snprintf(out_title, tcap, "TRAIN MBT TANK [Y] (HEAVY ARMOR)");
-            format_bundle_cost(get_unit_train_spec(2u).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::TrainCitizen:
-            std::snprintf(out_title, tcap, "TRAIN CITIZEN [K] (GATHER + 3X BUILD)");
-            format_bundle_cost(get_unit_train_spec(ARCHETYPE_CITIZEN).cost, out_cost, ccap);
-            break;
-        case bridge::CommandCardAction::LaunchNuke:
-            std::snprintf(out_title, tcap, "LAUNCH NUCLEAR ICBM [N] (-1 ARM CLOCK)");
-            std::snprintf(out_cost, ccap, "REQUIRES ARMED SILO");
-            break;
-        case bridge::CommandCardAction::StopUnits:
-            std::snprintf(out_title, tcap, "STOP SELECTED UNITS");
-            std::snprintf(out_cost, ccap, "HOLD POSITION");
-            break;
-        case bridge::CommandCardAction::None:
-            break;
-    }
 }
 
 static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, float& out_scale) noexcept {
@@ -780,33 +759,290 @@ static bool setup_skirmish_match(
     return true;
 }
 
-static void execute_command_action(
-    bridge::CommandCardAction act,
-    bridge::RtsHudController& hud,
-    SimWorld& world,
-    u8 local_pid,
-    HudToast& toast)
-{
+struct CommandExecContext {
+    bridge::RtsHudController& hud;
+    SimWorld&                 world;
+    bridge::SimBridge&        sim_bridge;
+    u8                        local_pid;
+    HudToast&                 toast;
+    FormationType&            current_formation;
+    CameraRts&                cam;
+    u32&                      idle_cit_cursor;
+    bool&                     tech_modal_open;
+    bool&                     diplo_modal_open;
+    bool&                     senate_modal_open;
+    bool&                     lobby_modal_open;
+};
+
+static void execute_command_action(bridge::CommandCardAction act, CommandExecContext& ex) {
+    using Act = bridge::CommandCardAction;
+    auto start_bld = [&](BuildingType bt, const char* msg) {
+        ex.hud.start_build_mode(bt);
+        ex.toast.show(msg, Vec4{0.46f, 0.96f, 0.56f, 1.0f}, 1.8f);
+    };
+    auto train_unit = [&](u16 arch, const char* ok_msg, const char* err_msg) {
+        if (ex.hud.issue_train(ex.world, ex.local_pid, arch).is_ok()) {
+            ex.toast.show(ok_msg, Vec4{0.52f, 0.96f, 0.62f, 1.0f}, 1.8f);
+        } else {
+            ex.toast.show(err_msg, Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+        }
+    };
+    auto set_stance = [&](StanceType st, const char* msg, Vec4 col) {
+        if (ex.hud.issue_set_stance(ex.world, ex.local_pid, st) > 0u) {
+            ex.toast.show(msg, col, 1.8f);
+        }
+    };
+    auto trade_mkt = [&](ResourceType rt, bool is_buy, const char* name) {
+        const i32 price = ex.world.state().players[ex.local_pid].market_price[static_cast<u32>(rt)];
+        if (ex.hud.issue_market_trade(ex.world, ex.local_pid, rt, is_buy).is_ok()) {
+            char mb[80]{};
+            std::snprintf(mb, sizeof(mb), "MARKET %s 100 %s @ %d WL",
+                          is_buy ? "BUY" : "SELL", name, is_buy ? price : (price * 80) / 100);
+            ex.toast.show(mb, is_buy ? Vec4{0.45f, 0.95f, 0.55f, 1.0f} : Vec4{1.0f, 0.84f, 0.30f, 1.0f}, 1.8f);
+        } else {
+            ex.toast.show("MARKET TRADE FAILED (NEED MARKET OR RESOURCES)", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+        }
+    };
+
     switch (act) {
-        case bridge::CommandCardAction::BuildFarm:       hud.start_build_mode(BuildingType::Farm); break;
-        case bridge::CommandCardAction::BuildLumber:     hud.start_build_mode(BuildingType::LumberCamp); break;
-        case bridge::CommandCardAction::BuildMine:       hud.start_build_mode(BuildingType::Mine); break;
-        case bridge::CommandCardAction::BuildCity:       hud.start_build_mode(BuildingType::CityCenter); break;
-        case bridge::CommandCardAction::BuildBarracks:   hud.start_build_mode(BuildingType::Barracks); break;
-        case bridge::CommandCardAction::BuildUniversity: hud.start_build_mode(BuildingType::University); break;
-        case bridge::CommandCardAction::BuildSilo:       hud.start_build_mode(BuildingType::MissileSilo); break;
-        case bridge::CommandCardAction::AdvanceAge:
-            if (hud.issue_advance_age(world, local_pid).is_ok()) {
-                toast.show("ADVANCING TO NEXT AGE!", Vec4{0.98f, 0.85f, 0.30f, 1.0f});
+        case Act::BuildCity:         start_bld(BuildingType::CityCenter,   "PLACE CITY CENTER [LMB]"); break;
+        case Act::BuildFarm:         start_bld(BuildingType::Farm,         "PLACE FARM [LMB]"); break;
+        case Act::BuildLumber:       start_bld(BuildingType::LumberCamp,   "PLACE LUMBER CAMP [LMB]"); break;
+        case Act::BuildMine:         start_bld(BuildingType::Mine,         "PLACE MINE [LMB]"); break;
+        case Act::BuildOilWell:      start_bld(BuildingType::OilWell,      "PLACE OIL WELL [LMB]"); break;
+        case Act::BuildMarket:       start_bld(BuildingType::Market,       "PLACE MARKET [LMB]"); break;
+        case Act::BuildUniversity:   start_bld(BuildingType::University,   "PLACE UNIVERSITY [LMB]"); break;
+        case Act::BuildSenate:       start_bld(BuildingType::Senate,       "PLACE SENATE [LMB]"); break;
+        case Act::BuildDock:         start_bld(BuildingType::Dock,         "PLACE DOCK [LMB]"); break;
+        case Act::BuildWonder:       start_bld(BuildingType::Wonder,       "PLACE NATIONAL WONDER [LMB]"); break;
+        case Act::BuildBarracks:     start_bld(BuildingType::Barracks,     "PLACE BARRACKS [LMB]"); break;
+        case Act::BuildArmorFactory: start_bld(BuildingType::ArmorFactory, "PLACE ARMOR FACTORY [LMB]"); break;
+        case Act::BuildAirbase:      start_bld(BuildingType::Airbase,      "PLACE AIRBASE [LMB]"); break;
+        case Act::BuildFort:         start_bld(BuildingType::Fort,         "PLACE FORT / TOWER [LMB]"); break;
+        case Act::BuildSilo:         start_bld(BuildingType::MissileSilo,  "PLACE MISSILE SILO [LMB]"); break;
+        case Act::ToggleCitizenPage:
+            ex.hud.toggle_citizen_build_page();
+            ex.toast.show(ex.hud.citizen_build_page() == 0u ? "CITIZEN PAGE 1: ECONOMY / CIVIC" : "CITIZEN PAGE 2: MILITARY",
+                          Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
+            break;
+        case Act::RepairBuilding:
+            if (ex.hud.issue_repair_nearest(ex.world, ex.local_pid) > 0u) {
+                ex.toast.show("CITIZENS DISPATCHED TO REPAIR DAMAGED BUILDING", Vec4{0.45f, 0.96f, 0.62f, 1.0f}, 2.0f);
+            } else {
+                ex.toast.show("NO DAMAGED FRIENDLY BUILDINGS TO REPAIR", Vec4{0.92f, 0.78f, 0.35f, 1.0f}, 1.8f);
             }
             break;
-        case bridge::CommandCardAction::TrainInfantry:   (void)hud.issue_train(world, local_pid, 0u); break;
-        case bridge::CommandCardAction::TrainMbt:        (void)hud.issue_train(world, local_pid, 2u); break;
-        case bridge::CommandCardAction::TrainCitizen:    (void)hud.issue_train(world, local_pid, ARCHETYPE_CITIZEN); break;
-        case bridge::CommandCardAction::LaunchNuke:      hud.start_nuke_mode(); break;
-        case bridge::CommandCardAction::StopUnits:       (void)hud.issue_stop_order(world, local_pid); break;
-        case bridge::CommandCardAction::None:            break;
+        case Act::AdvanceAge:
+            if (ex.hud.issue_advance_age(ex.world, ex.local_pid).is_ok()) {
+                ex.toast.show("ADVANCING TO NEXT AGE!", Vec4{0.98f, 0.85f, 0.30f, 1.0f}, 2.6f);
+            } else {
+                ex.toast.show("INSUFFICIENT RESOURCES OR MAX AGE REACHED", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+            }
+            break;
+        case Act::TownAlarm:
+            if (ex.hud.issue_town_alarm(ex.world, ex.local_pid, 2u).is_ok()) {
+                const bool ringing = (ex.sim_bridge.front().player_town_alarm[ex.local_pid] == 0u);
+                ex.toast.show(ringing ? "TOWN ALARM BELL! CITIZENS GARRISONING" : "ALL CLEAR! CITIZENS RETURNING TO WORK",
+                              ringing ? Vec4{1.0f, 0.40f, 0.25f, 1.0f} : Vec4{0.42f, 0.95f, 0.50f, 1.0f}, 2.2f);
+            }
+            break;
+        case Act::UpgradeCity:
+            if (ex.hud.issue_upgrade_city(ex.world, ex.local_pid).is_ok()) {
+                ex.toast.show("UPGRADING CIVIC INFRASTRUCTURE!", Vec4{0.48f, 0.94f, 1.0f, 1.0f}, 2.2f);
+            } else {
+                ex.toast.show("CIVIC UPGRADE LOCKED OR INSUFFICIENT RESOURCES", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+            }
+            break;
+        case Act::SetRallyPoint:
+            ex.hud.start_rally_mode();
+            ex.toast.show("CLICK TERRAIN TO SET RALLY POINT [LMB]", Vec4{0.35f, 0.92f, 1.0f, 1.0f}, 2.0f);
+            break;
+        case Act::Ungarrison:
+            if (ex.hud.issue_ungarrison_selected(ex.world, ex.local_pid) > 0u) {
+                ex.toast.show("GARRISON DEPLOYED!", Vec4{0.45f, 0.94f, 1.0f, 1.0f}, 1.8f);
+            } else {
+                ex.toast.show("NO GARRISONED UNITS TO DEPLOY", Vec4{0.90f, 0.78f, 0.35f, 1.0f}, 1.6f);
+            }
+            break;
+
+        case Act::TrainCitizen:     train_unit(ARCHETYPE_CITIZEN,      "TRAINING CITIZEN",        "NEED CITY + RESOURCES FOR CITIZEN"); break;
+        case Act::TrainInfantry:    train_unit(0u,                     "TRAINING HEAVY INFANTRY", "NEED BARRACKS + RESOURCES"); break;
+        case Act::TrainLightInf:    train_unit(0u,                     "TRAINING LIGHT INFANTRY", "NEED BARRACKS + RESOURCES"); break;
+        case Act::TrainScout:       train_unit(ARCHETYPE_SCOUT,        "TRAINING SCOUT",          "NEED BARRACKS + RESOURCES FOR SCOUT"); break;
+        case Act::TrainGeneral:     train_unit(ARCHETYPE_GENERAL,      "TRAINING GENERAL",        "NEED FORT/BARRACKS + RESOURCES FOR GENERAL"); break;
+        case Act::TrainSpy:         train_unit(ARCHETYPE_SPY,          "TRAINING SPY",            "NEED AGE II + FORT/BARRACKS FOR SPY"); break;
+        case Act::TrainCavalry:     train_unit(1u,                     "TRAINING CAVALRY / MBT",  "NEED ARMOR FACTORY/BARRACKS + RESOURCES"); break;
+        case Act::TrainLightArmor:  train_unit(1u,                     "TRAINING LIGHT ARMOR",    "NEED ARMOR FACTORY/BARRACKS + RESOURCES"); break;
+        case Act::TrainMbt:
+        case Act::TrainArtillery:   train_unit(2u,                     "TRAINING ARTILLERY / MBT","NEED ARMOR FACTORY/BARRACKS + RESOURCES"); break;
+        case Act::TrainSupplyWagon:      train_unit(ARCHETYPE_SUPPLY_WAGON, "TRAINING SUPPLY WAGON",   "NEED FACTORY/BARRACKS + RESOURCES"); break;
+        case Act::TrainShorad:      train_unit(3u,                     "TRAINING SHORAD SAM",     "NEED AGE VI + ARMOR FACTORY + RESOURCES"); break;
+        case Act::TrainFishingBoat: train_unit(ARCHETYPE_WARSHIP,      "TRAINING FISHING VESSEL", "NEED DOCK + RESOURCES"); break;
+        case Act::TrainTransport:   train_unit(ARCHETYPE_WARSHIP,      "TRAINING TRANSPORT",      "NEED DOCK + RESOURCES"); break;
+        case Act::TrainWarship:     train_unit(ARCHETYPE_WARSHIP,      "TRAINING WARSHIP",        "NEED DOCK + RESOURCES FOR WARSHIP"); break;
+        case Act::TrainSubmarine:   train_unit(ARCHETYPE_SUBMARINE,    "TRAINING SUBMARINE",      "NEED AGE VI + DOCK + RESOURCES"); break;
+        case Act::TrainFighter:     train_unit(7u,                     "TRAINING FIGHTER",        "NEED AGE VI + AIRBASE + RESOURCES"); break;
+        case Act::TrainBomber:      train_unit(ARCHETYPE_BOMBER,       "TRAINING BOMBER",         "NEED AGE VI + AIRBASE + RESOURCES"); break;
+        case Act::TrainHelo:        train_unit(4u,                     "TRAINING HELO / GUNSHIP", "NEED AGE VI + AIRBASE + RESOURCES"); break;
+        case Act::TrainUcav:        train_unit(4u,                     "TRAINING UCAV DRONE",     "NEED AGE VII + AIRBASE + RESOURCES"); break;
+        case Act::TrainFpvSwarm:         train_unit(5u,                     "TRAINING FPV SWARM",      "NEED AGE VII + AIRBASE + RESOURCES"); break;
+        case Act::TrainCaravan:     train_unit(ARCHETYPE_CARAVAN,      "TRAINING CARAVAN",        "NEED MARKET + RESOURCES FOR CARAVAN"); break;
+        case Act::TrainMerchant:    train_unit(ARCHETYPE_CARAVAN,      "TRAINING MERCHANT",       "NEED MARKET + RESOURCES FOR MERCHANT"); break;
+
+        case Act::MarketBuyFood:    trade_mkt(ResourceType::Food,   true,  "FOOD"); break;
+        case Act::MarketSellFood:   trade_mkt(ResourceType::Food,   false, "FOOD"); break;
+        case Act::MarketBuyTimber:  trade_mkt(ResourceType::Timber, true,  "TIMBER"); break;
+        case Act::MarketSellTimber: trade_mkt(ResourceType::Timber, false, "TIMBER"); break;
+        case Act::MarketBuyMetal:   trade_mkt(ResourceType::Metal,  true,  "METAL"); break;
+        case Act::MarketSellMetal:  trade_mkt(ResourceType::Metal,  false, "METAL"); break;
+        case Act::MarketBuyOil:     trade_mkt(ResourceType::Oil,    true,  "OIL"); break;
+        case Act::MarketSellOil:    trade_mkt(ResourceType::Oil,    false, "OIL"); break;
+
+        case Act::StanceAggressive: set_stance(StanceType::Aggressive, "STANCE: AGGRESSIVE", Vec4{1.0f, 0.35f, 0.28f, 1.0f}); break;
+        case Act::StanceDefensive:  set_stance(StanceType::Defensive,  "STANCE: DEFENSIVE",  Vec4{0.45f, 0.90f, 1.0f, 1.0f}); break;
+        case Act::StanceHoldGround: set_stance(StanceType::HoldGround, "STANCE: HOLD GROUND",Vec4{0.96f, 0.84f, 0.32f, 1.0f}); break;
+        case Act::StanceHoldFire:   set_stance(StanceType::HoldFire,   "STANCE: HOLD FIRE",  Vec4{0.70f, 0.85f, 1.0f, 1.0f}); break;
+        case Act::StanceRaid:       set_stance(StanceType::Raid,       "STANCE: RAID ECON",  Vec4{1.0f, 0.72f, 0.25f, 1.0f}); break;
+        case Act::StanceRaze:       set_stance(StanceType::Raze,       "STANCE: RAZE",       Vec4{1.0f, 0.42f, 0.24f, 1.0f}); break;
+        case Act::CycleFormation: {
+            ex.current_formation = static_cast<FormationType>((static_cast<u8>(ex.current_formation) + 1u) % 4u);
+            static const char* K_FMT_NAMES[4] = { "LINE", "WEDGE", "BOX", "COLUMN" };
+            char fbuf[48]{};
+            std::snprintf(fbuf, sizeof(fbuf), "FORMATION: %s", K_FMT_NAMES[static_cast<u8>(ex.current_formation)]);
+            ex.toast.show(fbuf, Vec4{0.95f, 0.85f, 0.36f, 1.0f}, 1.8f);
+            break;
+        }
+        case Act::GuardVip:
+            if (ex.hud.issue_guard_vip(ex.world, ex.local_pid) > 0u) {
+                ex.toast.show("ESCORTING FRIENDLY VIP!", Vec4{0.42f, 0.96f, 0.65f, 1.0f}, 1.8f);
+            } else {
+                ex.toast.show("NO FRIENDLY VIP TO ESCORT", Vec4{0.92f, 0.78f, 0.35f, 1.0f}, 1.8f);
+            }
+            break;
+        case Act::AttackMoveMode:
+            ex.hud.start_attack_move_mode();
+            ex.toast.show("CLICK TARGET FOR ATTACK-MOVE [LMB]", Vec4{1.0f, 0.46f, 0.32f, 1.0f}, 1.8f);
+            break;
+        case Act::StopUnits:
+            (void)ex.hud.issue_stop_order(ex.world, ex.local_pid);
+            ex.toast.show("UNITS STOPPED", Vec4{0.82f, 0.88f, 0.96f, 1.0f}, 1.2f);
+            break;
+        case Act::LaunchNuke:
+            ex.hud.start_nuke_mode();
+            ex.toast.show("NUCLEAR TARGETING ACTIVE [LMB]", Vec4{1.0f, 0.32f, 0.24f, 1.0f}, 2.2f);
+            break;
+
+        case Act::GeneralEntrench:
+            if (ex.hud.issue_general_ability(ex.world, ex.local_pid, 1u).is_ok())
+                ex.toast.show("GENERAL ENTRENCH! (-30% DMG TAKEN)", Vec4{0.95f, 0.85f, 0.35f, 1.0f}, 2.2f);
+            break;
+        case Act::GeneralAmbush:
+            if (ex.hud.issue_general_ability(ex.world, ex.local_pid, 2u).is_ok())
+                ex.toast.show("GENERAL AMBUSH! (CLOAK ACTIVATED)", Vec4{0.68f, 0.56f, 1.0f, 1.0f}, 2.2f);
+            break;
+        case Act::GeneralForcedMarch:
+            if (ex.hud.issue_forced_march(ex.world, ex.local_pid).is_ok())
+                ex.toast.show("FORCED MARCH ACTIVATED (+35% SPEED)", Vec4{1.0f, 0.86f, 0.30f, 1.0f}, 2.2f);
+            else
+                ex.toast.show("NEED LIVING GENERAL WITH 40 CRAFT", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+            break;
+        case Act::GeneralDecoy:
+            if (ex.hud.issue_general_ability(ex.world, ex.local_pid, 3u).is_ok())
+                ex.toast.show("GENERAL DECOY DEPLOYED!", Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.0f);
+            break;
+        case Act::SpyBribe:
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 1u, EntityHandle::null()).is_ok())
+                ex.toast.show("SPY BRIBE INITIATED!", Vec4{0.98f, 0.82f, 0.30f, 1.0f}, 2.0f);
+            break;
+        case Act::SpyInformer:
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 2u, EntityHandle::null()).is_ok())
+                ex.toast.show("SPY INFORMER PLANTED!", Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.0f);
+            break;
+        case Act::SpySabotage:
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 3u, EntityHandle::null()).is_ok())
+                ex.toast.show("SPY SABOTAGE EXECUTED!", Vec4{1.0f, 0.42f, 0.28f, 1.0f}, 2.0f);
+            break;
+        case Act::SpyToggleCloak:
+            if (ex.hud.issue_general_ability(ex.world, ex.local_pid, 1u).is_ok())
+                ex.toast.show("PATRIOT INSPIRE! (+15% COMBAT AURA)", Vec4{1.0f, 0.86f, 0.32f, 1.0f}, 2.2f);
+            break;
+
+        case Act::SelectIdleCitizen: {
+            const auto& es = ex.world.entities();
+            const u32 n_e = es.active_count;
+            if (n_e > 0u) {
+                for (u32 step = 0u; step < n_e; ++step) {
+                    const u32 d = (ex.idle_cit_cursor + step) % n_e;
+                    if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
+                    if (es.player_id[d] != ex.local_pid || es.archetype_id[d] != ARCHETYPE_CITIZEN) continue;
+                    ex.idle_cit_cursor = (d + 1u) % n_e;
+                    ex.hud.selection().clear();
+                    ex.hud.selection().add(es.handle[d]);
+                    ex.cam.target_x = bridge::fx32_to_f32(es.curr_pos[d].x);
+                    ex.cam.target_z = bridge::fx32_to_f32(es.curr_pos[d].z);
+                    ex.toast.show("CITIZEN SELECTED", Vec4{0.45f, 0.95f, 0.55f, 1.0f}, 1.4f);
+                    break;
+                }
+            }
+            break;
+        }
+        case Act::SelectCapital: {
+            float cx = 0.0f, cz = 0.0f;
+            if (ex.hud.select_capital(ex.sim_bridge.front(), ex.local_pid, cx, cz)) {
+                ex.cam.target_x = cx;
+                ex.cam.target_z = cz;
+                ex.toast.show("CAPITAL SELECTED", Vec4{0.96f, 0.86f, 0.38f, 1.0f}, 1.4f);
+            }
+            break;
+        }
+        case Act::OpenTechTree:
+            ex.tech_modal_open = !ex.tech_modal_open;
+            if (ex.tech_modal_open) { ex.diplo_modal_open = false; ex.senate_modal_open = false; ex.lobby_modal_open = false; }
+            break;
+        case Act::OpenDiplomacy:
+            ex.diplo_modal_open = !ex.diplo_modal_open;
+            if (ex.diplo_modal_open) { ex.tech_modal_open = false; ex.senate_modal_open = false; ex.lobby_modal_open = false; }
+            break;
+        case Act::OpenSenateModal:
+            ex.senate_modal_open = !ex.senate_modal_open;
+            if (ex.senate_modal_open) { ex.tech_modal_open = false; ex.diplo_modal_open = false; ex.lobby_modal_open = false; }
+            break;
+
+        case Act::None:
+            break;
     }
+}
+
+static bool match_slot_scancode(SDL_Scancode sc, bool shift_held, const char* hk) noexcept {
+    if (!hk || hk[0] == '\0') return false;
+    // Plain WASD is reserved for camera panning; Shift+W/A/S/D triggers WASD context slots cleanly.
+    const bool is_wasd = (sc == SDL_SCANCODE_W || sc == SDL_SCANCODE_A || sc == SDL_SCANCODE_S || sc == SDL_SCANCODE_D);
+    if (is_wasd && !shift_held) return false;
+
+    if (std::strcmp(hk, "Sh+B") == 0) return shift_held && sc == SDL_SCANCODE_B;
+    if (std::strcmp(hk, "Sh+E") == 0) return shift_held && sc == SDL_SCANCODE_E;
+    if (std::strcmp(hk, "Sh+G") == 0) return shift_held && sc == SDL_SCANCODE_G;
+    if (std::strcmp(hk, "Sh+H") == 0) return shift_held && sc == SDL_SCANCODE_H;
+    if (std::strcmp(hk, "Sh+F") == 0) return shift_held && sc == SDL_SCANCODE_F;
+    if (std::strcmp(hk, "Sh+R") == 0) return shift_held && sc == SDL_SCANCODE_R;
+    if (std::strcmp(hk, "Sh+Z") == 0) return shift_held && sc == SDL_SCANCODE_Z;
+    if (std::strcmp(hk, "Sh+V") == 0) return shift_held && sc == SDL_SCANCODE_V;
+    if (std::strcmp(hk, "Tab") == 0)  return sc == SDL_SCANCODE_TAB;
+    if (std::strcmp(hk, "F2") == 0)   return sc == SDL_SCANCODE_F2;
+    if (std::strcmp(hk, "F4") == 0)   return sc == SDL_SCANCODE_F4;
+    if (std::strcmp(hk, "F10") == 0)  return sc == SDL_SCANCODE_F10;
+    if (std::strcmp(hk, ".") == 0)    return sc == SDL_SCANCODE_PERIOD;
+    if (std::strcmp(hk, "Home") == 0) return sc == SDL_SCANCODE_HOME;
+
+    if (hk[1] == '\0') {
+        const char ch = hk[0];
+        if (ch >= 'A' && ch <= 'Z') {
+            const SDL_Scancode target = static_cast<SDL_Scancode>(SDL_SCANCODE_A + (ch - 'A'));
+            if (sc != target) return false;
+            return is_wasd ? shift_held : !shift_held;
+        }
+    }
+    return false;
 }
 
 int main(int argc, char** argv) {
@@ -1029,13 +1265,19 @@ int main(int argc, char** argv) {
     u32  last_decal_bldg_count = world.state().buildings.active_count;
     bool tech_modal_open = false;
     bool diplo_modal_open = false;
+    bool senate_modal_open = false;
     bool lobby_modal_open = false;
     FormationType current_formation = FormationType::Line;
     bool rmb_drag_active = false;
     float rmb_drag_wx = 0.0f, rmb_drag_wz = 0.0f;
-    u8 lobby_nation = 0u;
-    u8 lobby_ai_diff = 1u;
-    u8 lobby_victory_mode = 0u;
+    bridge::SkirmishLobbyConfig lobby_cfg{};
+    lobby_cfg.map_seed = seed;
+    lobby_cfg.player_count = static_cast<u8>(std::clamp(num_players, 2, 4));
+    lobby_cfg.player_nation = static_cast<u8>(std::clamp(player_nation, 0, 3));
+    lobby_cfg.ai_difficulty = 1u;
+    lobby_cfg.starting_age = 0u;
+    lobby_cfg.victory_rules = 0u;
+    lobby_cfg.map_type = 0u;
     u8 last_p0_age = 0u;
     u8 last_p0_wonders = 0u;
     u32 last_p0_attack_tick = 0u;
@@ -1075,10 +1317,25 @@ int main(int argc, char** argv) {
         const float age_btn_w = 135.0f;
         const float age_btn_h = 26.0f;
 
-        // Library Tech Tree modal geometry (4 tracks x 4 tiers)
-        const float tmod_w = 720.0f, tmod_h = 420.0f;
+        // Library Tech Tree modal geometry (4 tracks x 4 tiers + Row 5 Age VIII Future Techs 16..19)
+        const float tmod_w = 740.0f, tmod_h = 505.0f;
         const float tmod_x = (static_cast<float>(win_w) - tmod_w) * 0.5f;
         const float tmod_y = (static_cast<float>(win_h) - tmod_h) * 0.5f;
+
+        // F2 Diplomacy modal geometry
+        const float dmod_w = 740.0f, dmod_h = 340.0f;
+        const float dmod_x = (static_cast<float>(win_w) - dmod_w) * 0.5f;
+        const float dmod_y = (static_cast<float>(win_h) - dmod_h) * 0.5f;
+
+        // F4 Senate Government modal geometry
+        const float smod_w = 680.0f, smod_h = 390.0f;
+        const float smod_x = (static_cast<float>(win_w) - smod_w) * 0.5f;
+        const float smod_y = (static_cast<float>(win_h) - smod_h) * 0.5f;
+
+        // F10 Skirmish Lobby modal geometry
+        const float lmod_w = 600.0f, lmod_h = 385.0f;
+        const float lmod_x = (static_cast<float>(win_w) - lmod_w) * 0.5f;
+        const float lmod_y = (static_cast<float>(win_h) - lmod_h) * 0.5f;
 
         // Victory/Defeat modal button rects
         const float modal_w = 460.0f, modal_h = 290.0f;
@@ -1090,18 +1347,41 @@ int main(int argc, char** argv) {
         bridge::CommandCardSlot cmd_slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
         hud.build_command_card(sim_bridge.front(), 0u, cmd_slots);
 
-        auto restart_match = [&]() {
-            seed++;
+        CommandExecContext exec_ctx{
+            hud, world, sim_bridge, 0u, toast, current_formation, cam, idle_cit_cursor,
+            tech_modal_open, diplo_modal_open, senate_modal_open, lobby_modal_open
+        };
+
+        auto launch_configured_match = [&](bool bump_seed) {
+            if (bump_seed) lobby_cfg.map_seed++;
+            seed = lobby_cfg.map_seed;
+            num_players = static_cast<int>(std::clamp<u8>(lobby_cfg.player_count, 2u, 4u));
+            player_nation = static_cast<int>(lobby_cfg.player_nation % 4u);
             tech_modal_open = false;
+            diplo_modal_open = false;
+            senate_modal_open = false;
+            lobby_modal_open = false;
+            overlays.craters().clear();
+            overlays.fog().reset();
+            rasterize_surface_grid(sampler, surface_grid);
             if (setup_skirmish_match(world, sim_bridge, hud, job_sys, engine_mem.match,
                                      sampler, surface_grid, game_db_ptr, num_players, seed, player_nation, world_props,
                                      active_players, p0_x, p0_z)) {
+                bridge::apply_skirmish_lobby_config(world, lobby_cfg, static_cast<u32>(num_players));
+                overlays.set_territory_owner(world.state().territory_owner);
+                stamp_world_decals(overlays, world.state().buildings);
+                sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
                 camera_init(cam, p0_x, p0_z, 0.42f, 92.0f);
                 camera_snap(cam, &sampler);
                 last_vfx_tick = ~0ull;
-                toast.show("NEW SKIRMISH STARTED!", Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.5f);
+                last_decal_bldg_count = world.state().buildings.active_count;
+                crater_seq = 1u;
+                last_p0_age = world.state().players[0].current_age;
+                last_player0_age = last_p0_age;
+                toast.show("NEW SKIRMISH LAUNCHED!", Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.6f);
             }
         };
+        auto restart_match = [&]() { launch_configured_match(true); };
 
         CameraInput cam_in{};
         SDL_Event ev;
@@ -1149,35 +1429,43 @@ int main(int argc, char** argv) {
 
                 if (tech_modal_open) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (!pt_in_rect(mx, my, tmod_x, tmod_y, tmod_w, tmod_h) ||
-                            pt_in_rect(mx, my, tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, 26.0f, 24.0f)) {
+                        if (!HudRenderer::hit_test(mx, my, tmod_x, tmod_y, tmod_w, tmod_h) ||
+                            HudRenderer::hit_test(mx, my, tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, 26.0f, 24.0f)) {
                             tech_modal_open = false;
                         } else {
                             const float col_w = (tmod_w - 40.0f) / 4.0f;
-                            const float row_h = 74.0f;
+                            const float row_h = 70.0f;
+                            auto try_click_tech = [&](u8 tid) {
+                                const TechSpec& ts = get_tech_spec(tid);
+                                const u64 pmask = sim_bridge.front().player_tech_mask[0];
+                                const bool already = ((pmask & (1ull << tid)) != 0ull);
+                                const bool can_do = !already &&
+                                    ((pmask & ts.prereq_mask) == ts.prereq_mask) &&
+                                    (sim_bridge.front().player_age[0] >= ts.min_age) &&
+                                    econ_can_afford(world.state().players[0], ts.cost);
+                                if (can_do && hud.issue_research_tech(world, 0u, tid).is_ok()) {
+                                    char tmsg[96]{};
+                                    std::snprintf(tmsg, sizeof(tmsg), "RESEARCHED %s!", tech_display_name(tid));
+                                    toast.show(tmsg, Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.8f);
+                                } else if (already) {
+                                    toast.show("ALREADY RESEARCHED", Vec4{0.55f, 0.85f, 1.0f, 1.0f}, 1.8f);
+                                } else {
+                                    toast.show("TECH LOCKED OR INSUFFICIENT RESOURCES", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+                                }
+                            };
                             for (u32 tr = 0u; tr < 4u; ++tr) {
                                 for (u32 tier = 0u; tier < 4u; ++tier) {
                                     const float cx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
-                                    const float cy = tmod_y + 82.0f + static_cast<float>(tier) * (row_h + 8.0f);
-                                    if (pt_in_rect(mx, my, cx, cy, col_w - 6.0f, row_h)) {
-                                        const u8 tid = static_cast<u8>(tr * 4u + tier);
-                                        const TechSpec& ts = get_tech_spec(tid);
-                                        const u64 pmask = sim_bridge.front().player_tech_mask[0];
-                                        const bool already = ((pmask & (1ull << tid)) != 0ull);
-                                        const bool can_do = !already &&
-                                            ((pmask & ts.prereq_mask) == ts.prereq_mask) &&
-                                            (sim_bridge.front().player_age[0] >= ts.min_age) &&
-                                            econ_can_afford(world.state().players[0], ts.cost);
-                                        if (can_do && hud.issue_research_tech(world, 0u, tid).is_ok()) {
-                                            char tmsg[96]{};
-                                            std::snprintf(tmsg, sizeof(tmsg), "RESEARCHED %s!", tech_display_name(tid));
-                                            toast.show(tmsg, Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.8f);
-                                        } else if (already) {
-                                            toast.show("ALREADY RESEARCHED", Vec4{0.55f, 0.85f, 1.0f, 1.0f}, 1.8f);
-                                        } else {
-                                            toast.show("TECH LOCKED OR INSUFFICIENT RESOURCES", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
-                                        }
+                                    const float cy = tmod_y + 76.0f + static_cast<float>(tier) * (row_h + 7.0f);
+                                    if (HudRenderer::hit_test(mx, my, cx, cy, col_w - 6.0f, row_h)) {
+                                        try_click_tech(static_cast<u8>(tr * 4u + tier));
                                     }
+                                }
+                                // Row 5: Age VIII Future Techs (16..19)
+                                const float fx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
+                                const float fy = tmod_y + 412.0f;
+                                if (HudRenderer::hit_test(mx, my, fx, fy, col_w - 6.0f, row_h)) {
+                                    try_click_tech(static_cast<u8>(16u + tr));
                                 }
                             }
                         }
@@ -1187,12 +1475,175 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
+                if (diplo_modal_open) {
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        if (!HudRenderer::hit_test(mx, my, dmod_x, dmod_y, dmod_w, dmod_h) ||
+                            HudRenderer::hit_test(mx, my, dmod_x + dmod_w - 34.0f, dmod_y + 8.0f, 26.0f, 24.0f)) {
+                            diplo_modal_open = false;
+                        } else {
+                            for (u32 p = 1u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
+                                const float ry = dmod_y + 60.0f + static_cast<float>(p) * 52.0f;
+                                const float btn_y = ry + 4.0f;
+                                const float btn_h = 26.0f;
+                                const float x_ally  = dmod_x + 412.0f;
+                                const float x_peace = dmod_x + 474.0f;
+                                const float x_war   = dmod_x + 542.0f;
+                                const float x_trib  = dmod_x + 604.0f;
+                                auto emit_diplo_sfx = [&]() {
+                                    bridge::SimEvent dev{};
+                                    dev.tick = world.state().current_tick;
+                                    dev.pos[0] = cam.x; dev.pos[1] = 10.0f; dev.pos[2] = cam.z;
+                                    dev.type = bridge::SimEventType::DiplomacyChanged;
+                                    sim_bridge.emit_event(dev);
+                                };
+                                if (HudRenderer::hit_test(mx, my, x_ally, btn_y, 56.0f, btn_h)) {
+                                    if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::Alliance).is_ok()) {
+                                        emit_diplo_sfx();
+                                        char dm[64]{};
+                                        std::snprintf(dm, sizeof(dm), "ALLIANCE FORMED WITH P%u!", p + 1u);
+                                        toast.show(dm, Vec4{0.42f, 0.96f, 0.56f, 1.0f}, 2.2f);
+                                    }
+                                } else if (HudRenderer::hit_test(mx, my, x_peace, btn_y, 62.0f, btn_h)) {
+                                    if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::Peace).is_ok()) {
+                                        emit_diplo_sfx();
+                                        char dm[64]{};
+                                        std::snprintf(dm, sizeof(dm), "PEACE TREATY SIGNED WITH P%u!", p + 1u);
+                                        toast.show(dm, Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.2f);
+                                    }
+                                } else if (HudRenderer::hit_test(mx, my, x_war, btn_y, 56.0f, btn_h)) {
+                                    if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::War).is_ok()) {
+                                        emit_diplo_sfx();
+                                        char dm[64]{};
+                                        std::snprintf(dm, sizeof(dm), "DECLARED WAR ON P%u!", p + 1u);
+                                        toast.show(dm, Vec4{1.0f, 0.36f, 0.28f, 1.0f}, 2.4f);
+                                    }
+                                } else if (HudRenderer::hit_test(mx, my, x_trib, btn_y, 118.0f, btn_h)) {
+                                    if (hud.issue_send_tribute(world, 0u, static_cast<u8>(p), ResourceType::Wealth).is_ok()) {
+                                        emit_diplo_sfx();
+                                        char dm[64]{};
+                                        std::snprintf(dm, sizeof(dm), "SENT 100 WEALTH TRIBUTE TO P%u!", p + 1u);
+                                        toast.show(dm, Vec4{0.98f, 0.86f, 0.32f, 1.0f}, 2.2f);
+                                    } else {
+                                        toast.show("NEED 100 WEALTH TO SEND TRIBUTE", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
+                                    }
+                                }
+                            }
+                        }
+                    } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                        diplo_modal_open = false;
+                    }
+                    continue;
+                }
+
+                if (senate_modal_open) {
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        if (!HudRenderer::hit_test(mx, my, smod_x, smod_y, smod_w, smod_h) ||
+                            HudRenderer::hit_test(mx, my, smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f)) {
+                            senate_modal_open = false;
+                        } else if (HudRenderer::hit_test(mx, my, smod_x + smod_w - 180.0f, smod_y + smod_h - 44.0f, 160.0f, 28.0f)) {
+                            senate_modal_open = false;
+                            hud.start_build_mode(BuildingType::Senate);
+                            toast.show("PLACE SENATE [LMB]", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.0f);
+                        } else {
+                            static const GovernmentType K_GOV_PAIRS[3][2] = {
+                                { GovernmentType::Despotism, GovernmentType::Republic   },
+                                { GovernmentType::Monarchy,  GovernmentType::Democracy  },
+                                { GovernmentType::Socialism, GovernmentType::Capitalism },
+                            };
+                            static const char* K_GOV_LABELS[7] = {
+                                "NONE", "DESPOTISM", "REPUBLIC", "MONARCHY", "DEMOCRACY", "SOCIALISM", "CAPITALISM"
+                            };
+                            const float col_w = (smod_w - 52.0f) * 0.5f;
+                            const float row_h = 74.0f;
+                            for (u32 era = 0u; era < 3u; ++era) {
+                                for (u32 side = 0u; side < 2u; ++side) {
+                                    const float gx = smod_x + 18.0f + static_cast<float>(side) * (col_w + 16.0f);
+                                    const float gy = smod_y + 74.0f + static_cast<float>(era) * (row_h + 10.0f);
+                                    if (HudRenderer::hit_test(mx, my, gx, gy, col_w, row_h)) {
+                                        const GovernmentType gov = K_GOV_PAIRS[era][side];
+                                        if (hud.issue_choose_government(world, 0u, gov).is_ok()) {
+                                            char gm[80]{};
+                                            std::snprintf(gm, sizeof(gm), "GOVERNMENT ENACTED: %s (+PATRIOT)",
+                                                          K_GOV_LABELS[static_cast<u8>(gov)]);
+                                            toast.show(gm, Vec4{0.98f, 0.86f, 0.34f, 1.0f}, 2.6f);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                        senate_modal_open = false;
+                    }
+                    continue;
+                }
+
+                if (lobby_modal_open) {
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        if (!HudRenderer::hit_test(mx, my, lmod_x, lmod_y, lmod_w, lmod_h) ||
+                            HudRenderer::hit_test(mx, my, lmod_x + lmod_w - 34.0f, lmod_y + 8.0f, 26.0f, 24.0f)) {
+                            lobby_modal_open = false;
+                        } else {
+                            const float vx = lmod_x + 190.0f;
+                            // Row 0: Map Seed & Map Type
+                            if (HudRenderer::hit_test(mx, my, vx, lmod_y + 56.0f, 36.0f, 26.0f)) {
+                                if (lobby_cfg.map_seed > 1ull) lobby_cfg.map_seed--;
+                            } else if (HudRenderer::hit_test(mx, my, vx + 150.0f, lmod_y + 56.0f, 36.0f, 26.0f)) {
+                                lobby_cfg.map_seed++;
+                            } else if (HudRenderer::hit_test(mx, my, vx + 196.0f, lmod_y + 56.0f, 190.0f, 26.0f)) {
+                                lobby_cfg.map_type = static_cast<u8>((lobby_cfg.map_type + 1u) % 4u);
+                            }
+                            // Row 1: Player Count (2..4)
+                            for (u32 pc = 2u; pc <= 4u; ++pc) {
+                                const float px = vx + static_cast<float>(pc - 2u) * 70.0f;
+                                if (HudRenderer::hit_test(mx, my, px, lmod_y + 96.0f, 62.0f, 26.0f)) {
+                                    lobby_cfg.player_count = static_cast<u8>(pc);
+                                }
+                            }
+                            // Row 2: Nation (0..3)
+                            for (u32 ni = 0u; ni < 4u; ++ni) {
+                                const float nx = vx + static_cast<float>(ni) * 96.0f;
+                                if (HudRenderer::hit_test(mx, my, nx, lmod_y + 136.0f, 90.0f, 26.0f)) {
+                                    lobby_cfg.player_nation = static_cast<u8>(ni);
+                                }
+                            }
+                            // Row 3: AI Difficulty (Easy/Moderate/Tough/Tougher)
+                            for (u32 di = 0u; di < 4u; ++di) {
+                                const float dx = vx + static_cast<float>(di) * 96.0f;
+                                if (HudRenderer::hit_test(mx, my, dx, lmod_y + 176.0f, 90.0f, 26.0f)) {
+                                    lobby_cfg.ai_difficulty = static_cast<u8>(di);
+                                }
+                            }
+                            // Row 4: Starting Age (I..VIII)
+                            if (HudRenderer::hit_test(mx, my, vx, lmod_y + 216.0f, 40.0f, 26.0f)) {
+                                lobby_cfg.starting_age = (lobby_cfg.starting_age > 0u) ? static_cast<u8>(lobby_cfg.starting_age - 1u) : 7u;
+                            } else if (HudRenderer::hit_test(mx, my, vx + 220.0f, lmod_y + 216.0f, 40.0f, 26.0f)) {
+                                lobby_cfg.starting_age = static_cast<u8>((lobby_cfg.starting_age + 1u) % 8u);
+                            }
+                            // Row 5: Victory Rules
+                            for (u32 vi = 0u; vi < 3u; ++vi) {
+                                const float vrx = vx + static_cast<float>(vi) * 128.0f;
+                                if (HudRenderer::hit_test(mx, my, vrx, lmod_y + 256.0f, 122.0f, 26.0f)) {
+                                    lobby_cfg.victory_rules = static_cast<u8>(vi);
+                                }
+                            }
+                            // Launch New Match button
+                            if (HudRenderer::hit_test(mx, my, lmod_x + 170.0f, lmod_y + lmod_h - 54.0f, 260.0f, 38.0f)) {
+                                launch_configured_match(false);
+                            }
+                        }
+                    } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                        lobby_modal_open = false;
+                    }
+                    continue;
+                }
+
                 if (my <= TOP_BAR_H) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (pt_in_rect(mx, my, tech_btn_x, tech_btn_y, tech_btn_w, tech_btn_h)) {
                             tech_modal_open = !tech_modal_open;
+                            if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
                         } else if (pt_in_rect(mx, my, age_btn_x, age_btn_y, age_btn_w, age_btn_h)) {
-                            execute_command_action(bridge::CommandCardAction::AdvanceAge, hud, world, 0u, toast);
+                            execute_command_action(bridge::CommandCardAction::AdvanceAge, exec_ctx);
                         }
                     }
                     continue;
@@ -1201,15 +1652,16 @@ int main(int argc, char** argv) {
                 if (pt_in_rect(mx, my, card_x, card_y, CARD_W, CARD_H)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         const float pad = 6.0f;
+                        const float hdr_h = 18.0f;
                         const float cell_w = (CARD_W - pad * 5.0f) / 4.0f;
-                        const float cell_h = (CARD_H - pad * 4.0f) / 3.0f;
+                        const float cell_h = (CARD_H - hdr_h - pad * 4.0f) / 3.0f;
                         for (u32 idx = 0u; idx < bridge::HUD_COMMAND_CARD_SLOTS; ++idx) {
                             const u32 col = idx % 4u;
                             const u32 row = idx / 4u;
                             const float bx = card_x + pad + static_cast<float>(col) * (cell_w + pad);
-                            const float by = card_y + pad + static_cast<float>(row) * (cell_h + pad);
-                            if (pt_in_rect(mx, my, bx, by, cell_w, cell_h)) {
-                                execute_command_action(cmd_slots[idx].action, hud, world, 0u, toast);
+                            const float by = card_y + hdr_h + pad + static_cast<float>(row) * (cell_h + pad);
+                            if (HudRenderer::hit_test(mx, my, bx, by, cell_w, cell_h)) {
+                                execute_command_action(cmd_slots[idx].action, exec_ctx);
                                 break;
                             }
                         }
@@ -1257,16 +1709,35 @@ int main(int argc, char** argv) {
                             }
                             hud.cancel_nuke_mode();
                         }
+                    } else if (hud.is_rally_mode()) {
+                        float wx = cam.x, wz = cam.z;
+                        if (raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mx, my, win_w, win_h, wx, wz)) {
+                            if (hud.issue_set_rally_point(world, 0u, wx, wz).is_ok()) {
+                                order_marker = OrderMarker{ wx, wz, 1.1f, false };
+                                toast.show("RALLY POINT UPDATED!", Vec4{0.35f, 0.92f, 1.0f, 1.0f}, 1.8f);
+                            }
+                            hud.cancel_rally_mode();
+                        }
+                    } else if (hud.is_attack_move_mode()) {
+                        float wx = cam.x, wz = cam.z;
+                        if (raycast_terrain(last_inv_vp, camera_eye(cam, &sampler), sampler, mx, my, win_w, win_h, wx, wz)) {
+                            if (hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, true) > 0u) {
+                                order_marker = OrderMarker{ wx, wz, 1.0f, true };
+                                toast.show("ATTACK-MOVE ORDERED!", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 1.6f);
+                            }
+                            hud.cancel_attack_move_mode();
+                        }
                     } else {
                         lmb_down = true;
                         drag_start_x = mx;
                         drag_start_y = my;
                     }
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                    if (hud.has_pending_build() || hud.is_nuke_mode()) {
+                    if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) {
                         hud.cancel_all_modes();
-                    } else if (diplo_modal_open || lobby_modal_open) {
+                    } else if (diplo_modal_open || senate_modal_open || lobby_modal_open) {
                         diplo_modal_open = false;
+                        senate_modal_open = false;
                         lobby_modal_open = false;
                     } else {
                         float wx = cam.x, wz = cam.z;
@@ -1356,6 +1827,14 @@ int main(int argc, char** argv) {
                 const bool ctrl_held  = (mods & SDL_KMOD_CTRL) != 0;
                 const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
 
+                if (senate_modal_open && ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_6) {
+                    const u8 gov_id = static_cast<u8>((ev.key.scancode - SDL_SCANCODE_1) + 1);
+                    if (hud.issue_choose_government(world, 0u, static_cast<GovernmentType>(gov_id)).is_ok()) {
+                        toast.show("SENATE GOVERNMENT ENACTED!", Vec4{0.98f, 0.86f, 0.34f, 1.0f}, 2.4f);
+                    }
+                    continue;
+                }
+
                 if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
                     const u32 grp = static_cast<u32>(ev.key.scancode - SDL_SCANCODE_1) + 1u;
                     if (ctrl_held) {
@@ -1376,29 +1855,55 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
+                // Context-sensitive Command Card hotkey dispatch (never steals plain WASD camera pan or modals)
+                if (!tech_modal_open && !diplo_modal_open && !senate_modal_open && !lobby_modal_open && !ctrl_held &&
+                    ev.key.scancode != SDL_SCANCODE_TAB && ev.key.scancode != SDL_SCANCODE_F2 &&
+                    ev.key.scancode != SDL_SCANCODE_F4 && ev.key.scancode != SDL_SCANCODE_F10) {
+                    bool handled_ctx = false;
+                    for (u32 idx = 0u; idx < bridge::HUD_COMMAND_CARD_SLOTS; ++idx) {
+                        if (cmd_slots[idx].action != bridge::CommandCardAction::None &&
+                            match_slot_scancode(ev.key.scancode, shift_held, cmd_slots[idx].hotkey)) {
+                            execute_command_action(cmd_slots[idx].action, exec_ctx);
+                            handled_ctx = true;
+                            break;
+                        }
+                    }
+                    if (handled_ctx) continue;
+                }
+
                 switch (ev.key.scancode) {
                     case SDL_SCANCODE_TAB:
-                        if (hud.selection().count > 1u && !tech_modal_open) {
+                        if (!tech_modal_open &&
+                            hud.primary_selection_context(sim_bridge.front(), 0u) == bridge::SelectionContext::Citizen) {
+                            hud.toggle_citizen_build_page();
+                            toast.show(hud.citizen_build_page() == 0u ? "CITIZEN PAGE 1: ECONOMY / CIVIC" : "CITIZEN PAGE 2: MILITARY",
+                                       Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
+                        } else if (hud.selection().count > 1u && !tech_modal_open) {
                             const u16 sub = hud.cycle_subgroup(sim_bridge.front());
                             char sbuf[48]{};
                             std::snprintf(sbuf, sizeof(sbuf), "SUBGROUP FOCUS: TYPE #%u [TAB]", static_cast<unsigned>(sub));
                             toast.show(sbuf, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
                         } else {
                             tech_modal_open = !tech_modal_open;
-                            if (tech_modal_open) { diplo_modal_open = false; lobby_modal_open = false; }
+                            if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
                         }
                         break;
                     case SDL_SCANCODE_F2:
                         diplo_modal_open = !diplo_modal_open;
-                        if (diplo_modal_open) { tech_modal_open = false; lobby_modal_open = false; }
+                        if (diplo_modal_open) { tech_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
                         break;
                     case SDL_SCANCODE_F3:
                         tech_modal_open = !tech_modal_open;
-                        if (tech_modal_open) { diplo_modal_open = false; lobby_modal_open = false; }
+                        if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
                         break;
                     case SDL_SCANCODE_F4:
-                        hud.start_build_mode(BuildingType::Senate);
-                        toast.show("BUILD SENATE [F4] - UNLOCKS 6 GOVERNMENTS + PATRIOT", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.2f);
+                        if (shift_held) {
+                            hud.start_build_mode(BuildingType::Senate);
+                            toast.show("BUILD SENATE [SHIFT+F4] - UNLOCKS 6 GOVERNMENTS + PATRIOT", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.2f);
+                        } else {
+                            senate_modal_open = !senate_modal_open;
+                            if (senate_modal_open) { tech_modal_open = false; diplo_modal_open = false; lobby_modal_open = false; }
+                        }
                         break;
                     case SDL_SCANCODE_F11:
                         hud.start_build_mode(BuildingType::Wonder);
@@ -1418,7 +1923,7 @@ int main(int argc, char** argv) {
                         break;
                     case SDL_SCANCODE_F10:
                         lobby_modal_open = !lobby_modal_open;
-                        if (lobby_modal_open) { tech_modal_open = false; diplo_modal_open = false; }
+                        if (lobby_modal_open) { tech_modal_open = false; diplo_modal_open = false; senate_modal_open = false; }
                         break;
                     case SDL_SCANCODE_BACKSPACE: {
                         const auto& sn = sim_bridge.front();
@@ -1430,12 +1935,13 @@ int main(int argc, char** argv) {
                         break;
                     }
                     case SDL_SCANCODE_ESCAPE:
-                        if (tech_modal_open || diplo_modal_open || lobby_modal_open) {
+                        if (tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open) {
                             tech_modal_open = false;
                             diplo_modal_open = false;
+                            senate_modal_open = false;
                             lobby_modal_open = false;
                         }
-                        else if (hud.has_pending_build() || hud.is_nuke_mode()) hud.cancel_all_modes();
+                        else if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) hud.cancel_all_modes();
                         else quit = true;
                         break;
                     case SDL_SCANCODE_HOME:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
@@ -1546,7 +2052,7 @@ int main(int argc, char** argv) {
                             if (hud.issue_set_stance(world, 0u, StanceType::Defensive) > 0u)
                                 toast.show("STANCE: DEFENSIVE [SHIFT+G]", Vec4{0.45f, 0.90f, 1.0f, 1.0f}, 1.8f);
                         } else {
-                            execute_command_action(bridge::CommandCardAction::AdvanceAge, hud, world, 0u, toast);
+                            execute_command_action(bridge::CommandCardAction::AdvanceAge, exec_ctx);
                         }
                         break;
                     case SDL_SCANCODE_N:     hud.start_nuke_mode(); break;
@@ -1632,11 +2138,14 @@ int main(int argc, char** argv) {
             }
         }
 
+        const bool any_modal_open = tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open;
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    cam_in.pan_z += 1.0f;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  cam_in.pan_z -= 1.0f;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) cam_in.pan_x += 1.0f;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  cam_in.pan_x -= 1.0f;
+        if (!any_modal_open) {
+            if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    cam_in.pan_z += 1.0f;
+            if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  cam_in.pan_z -= 1.0f;
+            if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) cam_in.pan_x += 1.0f;
+            if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  cam_in.pan_x -= 1.0f;
+        }
         if (keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT]) {
             if (keys[SDL_SCANCODE_Q]) cam_in.rotate -= 1.0f;
             if (keys[SDL_SCANCODE_E]) cam_in.rotate += 1.0f;
@@ -2461,22 +2970,34 @@ int main(int argc, char** argv) {
                     const float bar_w = sel_w - (tx0 - sel_x) - 14.0f;
                     hud_gfx.rect(tx0, sel_y + 26.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
                     hud_gfx.rect(tx0 + 1.0f, sel_y + 27.0f, std::max(0.0f, (bar_w - 2.0f) * hp_frac), 3.0f, Vec4{0.28f, 0.90f, 0.42f, 0.96f});
+                    const bool is_prod_bldg = (btype == BuildingType::CityCenter || btype == BuildingType::Barracks ||
+                                               btype == BuildingType::ArmorFactory || btype == BuildingType::Dock ||
+                                               btype == BuildingType::Airbase);
+                    if (is_prod_bldg) {
+                        HudQueueItem qitems[5]{};
+                        const u32 qcnt = std::min<u32>(sel_b->train_queue_count, 5u);
+                        for (u32 qi = 0u; qi < qcnt; ++qi) {
+                            qitems[qi].label    = unit_archetype_name(sel_b->train_arch);
+                            qitems[qi].icon_idx = unit_archetype_icon(sel_b->train_arch);
+                            qitems[qi].progress = (qi == 0u) ? sel_b->train_progress : 0.0f;
+                            qitems[qi].count    = 1u;
+                        }
+                        hud_gfx.draw_production_queue(sel_x, sel_y - 72.0f, sel_w, 68.0f,
+                                                      building_short_name(btype), qitems, qcnt,
+                                                      sel_b->train_progress, sel_b->train_queue_count);
+                    }
                     if (sel_b->train_queue_count > 0u) {
-                        const char* uname = (sel_b->train_arch == ARCHETYPE_CITIZEN) ? "CITIZEN"
-                                          : (sel_b->train_arch == ARCHETYPE_SUPPLY_WAGON ? "SUPPLY WGN"
-                                          : (sel_b->train_arch == ARCHETYPE_GENERAL ? "GENERAL"
-                                          : (sel_b->train_arch == 1u ? "CAVALRY"
-                                          : (sel_b->train_arch == 2u ? "SIEGE/MBT" : "INFANTRY"))));
                         char qbuf[80]{};
                         std::snprintf(qbuf, sizeof(qbuf), "TRAIN %s (%u%%) [Q:%u]",
-                                      uname, static_cast<unsigned>(sel_b->train_progress * 100.0f),
+                                      unit_archetype_name(sel_b->train_arch),
+                                      static_cast<unsigned>(sel_b->train_progress * 100.0f),
                                       static_cast<unsigned>(sel_b->train_queue_count));
                         draw_text_shadow(hud_gfx, tx0, sel_y + 35.0f, 1.12f, Vec4{0.52f, 0.96f, 0.60f, 1.0f}, qbuf);
                         hud_gfx.rect(tx0, sel_y + 50.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
                         hud_gfx.rect(tx0 + 1.0f, sel_y + 51.0f, std::max(0.0f, (bar_w - 2.0f) * sel_b->train_progress), 3.0f, Vec4{0.96f, 0.82f, 0.30f, 0.96f});
                     } else {
                         draw_text_shadow(hud_gfx, tx0, sel_y + 38.0f, 1.12f, Vec4{0.68f, 0.82f, 0.94f, 1.0f},
-                                         "RMB: RALLY  K: CIT  T: INF  Q: GEN  J: SUP");
+                                         "RMB: RALLY  USE CONTEXT COMMAND CARD");
                     }
                 } else if (hud.selection().count > 0u) {
                     u32 n_cit = 0u, n_inf = 0u, n_cav = 0u, n_mbt = 0u, n_sup = 0u, n_gen = 0u;
@@ -2508,74 +3029,76 @@ int main(int argc, char** argv) {
             }
         }
 
-        // 7j. Bottom-Right 3x4 Context Command Card
+        // 7j. Bottom-Right 3x4 Context-Sensitive Command Card + Anchored Hover Tooltip
         draw_aoe_panel(hud_gfx, card_x, card_y, CARD_W, CARD_H);
         {
+            const bridge::SelectionContext sel_ctx = hud.primary_selection_context(snap, 0u);
+            draw_text_shadow(hud_gfx, card_x + 8.0f, card_y + 5.0f, 1.08f, Vec4{0.95f, 0.86f, 0.52f, 1.0f},
+                             selection_context_header(sel_ctx, hud.citizen_build_page()));
             const float pad = 6.0f;
+            const float hdr_h = 18.0f;
             const float cell_w = (CARD_W - pad * 5.0f) / 4.0f;
-            const float cell_h = (CARD_H - pad * 4.0f) / 3.0f;
+            const float cell_h = (CARD_H - hdr_h - pad * 4.0f) / 3.0f;
+            i32 hovered_slot = -1;
+            float hovered_ax = card_x + CARD_W * 0.5f;
             for (u32 idx = 0u; idx < bridge::HUD_COMMAND_CARD_SLOTS; ++idx) {
                 const u32 col = idx % 4u;
                 const u32 row = idx / 4u;
                 const float bx = card_x + pad + static_cast<float>(col) * (cell_w + pad);
-                const float by = card_y + pad + static_cast<float>(row) * (cell_h + pad);
+                const float by = card_y + hdr_h + pad + static_cast<float>(row) * (cell_h + pad);
                 const auto& slot = cmd_slots[idx];
-                const bool hover = pt_in_rect(mouse_x, mouse_y, bx, by, cell_w, cell_h);
+                const bool hover = !any_modal_open && HudRenderer::hit_test(mouse_x, mouse_y, bx, by, cell_w, cell_h);
 
-                Vec4 bg = slot.active
-                    ? Vec4{0.16f, 0.40f, 0.22f, 0.96f}
-                    : (slot.enabled
-                        ? (hover ? Vec4{0.18f, 0.22f, 0.28f, 0.96f} : Vec4{0.09f, 0.11f, 0.15f, 0.94f})
-                        : Vec4{0.06f, 0.07f, 0.09f, 0.86f});
-                Vec4 border = slot.active
-                    ? Vec4{0.44f, 0.98f, 0.54f, 1.0f}
-                    : (slot.enabled
-                        ? (hover ? Vec4{0.96f, 0.82f, 0.42f, 0.98f} : Vec4{0.62f, 0.50f, 0.26f, 0.88f})
-                        : Vec4{0.24f, 0.22f, 0.18f, 0.72f});
-                Vec4 fg = slot.enabled ? Vec4{0.95f, 0.94f, 0.88f, 1.0f} : Vec4{0.44f, 0.46f, 0.50f, 1.0f};
-                Vec4 icon_col = slot.active
-                    ? Vec4{0.58f, 1.00f, 0.64f, 1.0f}
-                    : (slot.enabled
-                        ? (hover ? Vec4{1.00f, 0.88f, 0.46f, 1.0f} : Vec4{0.90f, 0.80f, 0.52f, 0.96f})
-                        : Vec4{0.38f, 0.40f, 0.44f, 0.80f});
+                HudButtonDesc btn{};
+                btn.x        = bx;
+                btn.y        = by;
+                btn.w        = cell_w;
+                btn.h        = cell_h;
+                btn.label    = slot.label;
+                btn.hotkey   = slot.hotkey;
+                btn.icon_idx = (slot.action != bridge::CommandCardAction::None)
+                                   ? bridge::RtsHudController::action_icon_index(slot.action)
+                                   : 0xFFFFFFFFu;
+                btn.enabled  = slot.enabled && (slot.action != bridge::CommandCardAction::None);
+                btn.active   = slot.active;
+                btn.hovered  = hover;
+                btn.accent   = (slot.action == bridge::CommandCardAction::AdvanceAge ||
+                                slot.action == bridge::CommandCardAction::LaunchNuke);
+                hud_gfx.draw_button(btn);
 
-                hud_gfx.rect(bx, by, cell_w, cell_h, bg);
-                hud_gfx.rect(bx + 1.0f, by + 1.0f, cell_w - 2.0f, 2.0f, Vec4{0.85f, 0.72f, 0.40f, slot.enabled ? 0.18f : 0.06f});
-                hud_gfx.rect_outline(bx, by, cell_w, cell_h, 1.5f, border);
-                if (slot.action != bridge::CommandCardAction::None) {
-                    const float ic_sz = 20.0f;
-                    hud_gfx.icon(bx + (cell_w - ic_sz) * 0.5f, by + 5.0f, ic_sz, command_action_icon(slot.action), icon_col);
+                if (hover && slot.action != bridge::CommandCardAction::None) {
+                    hovered_slot = static_cast<i32>(idx);
+                    hovered_ax = bx + cell_w * 0.5f;
                 }
-                if (slot.hotkey[0] != '\0') {
-                    draw_text_shadow(hud_gfx, bx + 4.0f, by + 4.0f, 1.05f, Vec4{0.98f, 0.82f, 0.32f, 1.0f}, slot.hotkey);
-                }
-                if (slot.label[0] != '\0') {
-                    const float lw = HudRenderer::text_width(slot.label, 1.05f);
-                    const float lx = bx + std::max(3.0f, (cell_w - lw) * 0.5f);
-                    draw_text_shadow(hud_gfx, lx, by + cell_h - 14.0f, 1.05f, fg, slot.label);
-                }
-                if (hover && slot.action != bridge::CommandCardAction::None && !tech_modal_open) {
-                    char tt_title[96]{}, tt_cost[128]{};
-                    format_command_tooltip(slot.action, snap.player_age[0], tt_title, sizeof(tt_title), tt_cost, sizeof(tt_cost));
-                    const float tip_w = CARD_W;
-                    const float tip_h = 46.0f;
-                    const float tip_x = card_x;
-                    const float tip_y = card_y - tip_h - 6.0f;
-                    hud_gfx.rect(tip_x, tip_y, tip_w, tip_h, Vec4{0.05f, 0.07f, 0.11f, 0.95f});
-                    hud_gfx.rect_outline(tip_x, tip_y, tip_w, tip_h, 1.5f, Vec4{0.55f, 0.78f, 0.98f, 0.95f});
-                    draw_text_shadow(hud_gfx, tip_x + 10.0f, tip_y + 8.0f, 1.25f, Vec4{0.98f, 0.95f, 0.82f, 1.0f}, tt_title);
-                    draw_text_shadow(hud_gfx, tip_x + 10.0f, tip_y + 26.0f, 1.20f, Vec4{0.48f, 0.92f, 0.62f, 1.0f}, tt_cost);
-                }
+            }
+            if (hovered_slot >= 0) {
+                const auto& hslot = cmd_slots[static_cast<u32>(hovered_slot)];
+                bridge::CommandCardTooltip ctip{};
+                hud.build_command_tooltip(snap, 0u, hslot.action, ctip);
+                HudTooltipDesc tip{};
+                tip.title           = ctip.title;
+                tip.hotkey          = (ctip.hotkey[0] != '\0') ? ctip.hotkey : hslot.hotkey;
+                tip.role_hint       = ctip.hint;
+                tip.disabled_reason = ctip.disabled_reason;
+                tip.cost_food       = static_cast<i32>(ctip.cost[0]);
+                tip.cost_timber     = static_cast<i32>(ctip.cost[1]);
+                tip.cost_metal      = static_cast<i32>(ctip.cost[2]);
+                tip.cost_oil        = static_cast<i32>(ctip.cost[3]);
+                tip.cost_wealth     = static_cast<i32>(ctip.cost[4]);
+                tip.cost_knowledge  = static_cast<i32>(ctip.cost[5]);
+                tip.min_age         = ctip.min_age;
+                tip.enabled         = ctip.enabled;
+                tip.affordable      = ctip.enabled;
+                hud_gfx.draw_tooltip_card(hovered_ax, card_y, tip);
             }
         }
 
-        // 7j-2. Step 2: Library Tech Tree Modal ([TAB])
+        // 7j-2. Library Tech Tree Modal ([TAB]) - 16 Standard Techs + 4 Age VIII Future Techs (16..19)
         if (tech_modal_open && snap.match_over == 0u) {
-            hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.56f});
+            hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.58f});
             draw_aoe_panel(hud_gfx, tmod_x, tmod_y, tmod_w, tmod_h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
-            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 14.0f, 1.9f, Vec4{0.95f, 0.97f, 1.0f, 1.0f},
+            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 14.0f, 1.75f, Vec4{0.95f, 0.97f, 1.0f, 1.0f},
                              "LIBRARY TECH TREE  [CLICK TO RESEARCH - TAB/ESC CLOSE]");
-            // Close button
             hud_gfx.rect(tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, 26.0f, 24.0f, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
             hud_gfx.rect_outline(tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, 26.0f, 24.0f, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
             draw_text_shadow(hud_gfx, tmod_x + tmod_w - 26.0f, tmod_y + 13.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
@@ -2588,46 +3111,53 @@ int main(int argc, char** argv) {
                 Vec4{0.72f, 0.58f, 1.00f, 1.0f},
             };
             const float col_w = (tmod_w - 40.0f) / 4.0f;
-            const float row_h = 74.0f;
+            const float row_h = 70.0f;
             const u64 pmask = snap.player_tech_mask[0];
+
+            auto draw_tech_tile = [&](u8 tid, float cx, float cy, bool is_future) {
+                const TechSpec& ts = get_tech_spec(tid);
+                const bool unlocked = ((pmask & (1ull << tid)) != 0ull);
+                const bool prereq_ok = ((pmask & ts.prereq_mask) == ts.prereq_mask) && (snap.player_age[0] >= ts.min_age);
+                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, cx, cy, col_w - 6.0f, row_h);
+
+                Vec4 bg = unlocked ? Vec4{0.14f, 0.40f, 0.22f, 0.94f}
+                        : (prereq_ok ? (hov ? Vec4{0.24f, 0.36f, 0.52f, 0.96f}
+                                            : (is_future ? Vec4{0.18f, 0.14f, 0.30f, 0.94f} : Vec4{0.14f, 0.20f, 0.30f, 0.92f}))
+                                     : Vec4{0.09f, 0.10f, 0.14f, 0.86f});
+                Vec4 bd = unlocked ? Vec4{0.38f, 0.98f, 0.52f, 0.96f}
+                        : (prereq_ok ? (is_future ? Vec4{0.86f, 0.66f, 1.0f, 0.96f} : Vec4{0.52f, 0.78f, 1.0f, 0.92f})
+                                     : Vec4{0.26f, 0.28f, 0.34f, 0.75f});
+                hud_gfx.rect(cx, cy, col_w - 6.0f, row_h, bg);
+                hud_gfx.rect_outline(cx, cy, col_w - 6.0f, row_h, hov ? 2.0f : 1.5f, bd);
+
+                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 7.0f, 1.15f,
+                                 unlocked ? Vec4{0.75f, 1.0f, 0.80f, 1.0f} : Vec4{0.94f, 0.96f, 1.0f, 1.0f},
+                                 tech_display_name(tid));
+
+                char cbuf[96]{};
+                if (unlocked) std::snprintf(cbuf, sizeof(cbuf), "RESEARCHED");
+                else format_bundle_cost(ts.cost, cbuf, sizeof(cbuf));
+                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 28.0f, 1.02f,
+                                 unlocked ? Vec4{0.42f, 0.98f, 0.55f, 1.0f} : Vec4{0.95f, 0.84f, 0.40f, 1.0f}, cbuf);
+
+                char abuf[32]{};
+                std::snprintf(abuf, sizeof(abuf), "AGE %u+", static_cast<unsigned>(ts.min_age) + 1u);
+                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 48.0f, 0.98f,
+                                 is_future ? Vec4{0.82f, 0.72f, 1.0f, 1.0f} : Vec4{0.68f, 0.74f, 0.84f, 1.0f}, abuf);
+            };
+
             for (u32 tr = 0u; tr < 4u; ++tr) {
                 const float hx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
-                draw_text_shadow(hud_gfx, hx + 4.0f, tmod_y + 52.0f, 1.25f, K_TRACK_COLS[tr], K_TRACK_NAMES[tr]);
+                draw_text_shadow(hud_gfx, hx + 4.0f, tmod_y + 48.0f, 1.22f, K_TRACK_COLS[tr], K_TRACK_NAMES[tr]);
                 for (u32 tier = 0u; tier < 4u; ++tier) {
-                    const u8 tid = static_cast<u8>(tr * 4u + tier);
-                    const TechSpec& ts = get_tech_spec(tid);
-                    const bool unlocked = ((pmask & (1ull << tid)) != 0ull);
-                    const bool prereq_ok = ((pmask & ts.prereq_mask) == ts.prereq_mask) && (snap.player_age[0] >= ts.min_age);
-                    const float cx = hx;
-                    const float cy = tmod_y + 82.0f + static_cast<float>(tier) * (row_h + 8.0f);
-                    const bool hov = pt_in_rect(mouse_x, mouse_y, cx, cy, col_w - 6.0f, row_h);
-
-                    Vec4 bg = unlocked ? Vec4{0.14f, 0.40f, 0.22f, 0.94f}
-                            : (prereq_ok ? (hov ? Vec4{0.22f, 0.34f, 0.50f, 0.96f} : Vec4{0.14f, 0.20f, 0.30f, 0.92f})
-                                         : Vec4{0.10f, 0.11f, 0.14f, 0.85f});
-                    Vec4 bd = unlocked ? Vec4{0.38f, 0.98f, 0.52f, 0.96f}
-                            : (prereq_ok ? Vec4{0.52f, 0.78f, 1.0f, 0.92f} : Vec4{0.26f, 0.28f, 0.34f, 0.75f});
-                    hud_gfx.rect(cx, cy, col_w - 6.0f, row_h, bg);
-                    hud_gfx.rect_outline(cx, cy, col_w - 6.0f, row_h, 1.5f, bd);
-
-                    char title_line[48]{};
-                    std::snprintf(title_line, sizeof(title_line), "%s", tech_display_name(tid));
-                    draw_text_shadow(hud_gfx, cx + 8.0f, cy + 8.0f, 1.20f,
-                                     unlocked ? Vec4{0.75f, 1.0f, 0.80f, 1.0f} : Vec4{0.94f, 0.96f, 1.0f, 1.0f}, title_line);
-
-                    char cbuf[96]{};
-                    if (unlocked) {
-                        std::snprintf(cbuf, sizeof(cbuf), "RESEARCHED");
-                    } else {
-                        format_bundle_cost(ts.cost, cbuf, sizeof(cbuf));
-                    }
-                    draw_text_shadow(hud_gfx, cx + 8.0f, cy + 30.0f, 1.05f,
-                                     unlocked ? Vec4{0.42f, 0.98f, 0.55f, 1.0f} : Vec4{0.95f, 0.84f, 0.40f, 1.0f}, cbuf);
-
-                    char abuf[32]{};
-                    std::snprintf(abuf, sizeof(abuf), "MIN AGE %u", static_cast<unsigned>(ts.min_age) + 1u);
-                    draw_text_shadow(hud_gfx, cx + 8.0f, cy + 50.0f, 1.00f, Vec4{0.68f, 0.74f, 0.84f, 1.0f}, abuf);
+                    draw_tech_tile(static_cast<u8>(tr * 4u + tier), hx, tmod_y + 76.0f + static_cast<float>(tier) * (row_h + 7.0f), false);
                 }
+            }
+            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 390.0f, 1.22f, Vec4{0.88f, 0.72f, 1.0f, 1.0f},
+                             "AGE VIII FUTURE TECHNOLOGIES (INFORMATION AGE)");
+            for (u32 ft = 0u; ft < 4u; ++ft) {
+                const float fx = tmod_x + 16.0f + static_cast<float>(ft) * (col_w + 4.0f);
+                draw_tech_tile(static_cast<u8>(16u + ft), fx, tmod_y + 412.0f, true);
             }
         }
 
@@ -2766,58 +3296,208 @@ int main(int argc, char** argv) {
             }
         }
 
-        // 7n. F2 Scoreboard & Real-Time Diplomacy Modal
+        // 7n. F2 Interactive Diplomacy & Empire Scoreboard Modal
         if (diplo_modal_open && snap.match_over == 0u) {
-            const float dw = 680.0f, dh = 320.0f;
-            const float dx = (static_cast<float>(win_w) - dw) * 0.5f;
-            const float dy = (static_cast<float>(win_h) - dh) * 0.5f;
-            draw_aoe_panel(hud_gfx, dx, dy, dw, dh, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
-            draw_text_shadow(hud_gfx, dx + 18.0f, dy + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
-                             "DIPLOMACY & EMPIRE SCOREBOARD  [F2 CLOSE]");
+            hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.52f});
+            draw_aoe_panel(hud_gfx, dmod_x, dmod_y, dmod_w, dmod_h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
+            draw_text_shadow(hud_gfx, dmod_x + 18.0f, dmod_y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+                             "DIPLOMACY & EMPIRE SCOREBOARD  [F2 / ESC CLOSE]");
+            hud_gfx.rect(dmod_x + dmod_w - 34.0f, dmod_y + 8.0f, 26.0f, 24.0f, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
+            hud_gfx.rect_outline(dmod_x + dmod_w - 34.0f, dmod_y + 8.0f, 26.0f, 24.0f, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
+            draw_text_shadow(hud_gfx, dmod_x + dmod_w - 26.0f, dmod_y + 13.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
+
             static const char* K_NATION_NAMES[4] = { "ROMANS", "GERMANS", "AMERICANS", "JAPANESE" };
             static const char* K_GOV_NAMES[7]    = { "NONE", "DESPOTISM", "REPUBLIC", "MONARCHY", "DEMOCRACY", "SOCIALISM", "CAPITALISM" };
             static const char* K_DIP_NAMES[3]    = { "WAR", "PEACE", "ALLY" };
+            const bool can_trib = (snap.player_resources[0][4] >= 100);
             for (u32 p = 0u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
-                const float ry = dy + 58.0f + static_cast<float>(p) * 38.0f;
+                const float ry = dmod_y + 60.0f + static_cast<float>(p) * 52.0f;
                 const u8 dip = static_cast<u8>((snap.diplomacy_row[0] >> (p * 2u)) & 3u);
                 const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
-                char row[128]{};
-                std::snprintf(row, sizeof(row), "P%u %-9s | AGE %u | SCORE %4u | TERR %4.1f%% | %-10s | %s",
-                              p + 1u,
-                              K_NATION_NAMES[snap.player_nation[p] % 4u],
-                              static_cast<unsigned>(snap.player_age[p] + 1u),
-                              snap.player_score[p],
-                              tpct,
-                              K_GOV_NAMES[snap.player_government[p] % 7u],
+                hud_gfx.rect(dmod_x + 14.0f, ry - 4.0f, dmod_w - 28.0f, 44.0f, Vec4{0.07f, 0.09f, 0.14f, 0.84f});
+                hud_gfx.rect_outline(dmod_x + 14.0f, ry - 4.0f, dmod_w - 28.0f, 44.0f, 1.0f, Vec4{0.30f, 0.36f, 0.46f, 0.65f});
+
+                char row1[96]{}, row2[96]{};
+                std::snprintf(row1, sizeof(row1), "P%u %-9s  |  AGE %u  |  SCORE %4u  |  %s",
+                              p + 1u, K_NATION_NAMES[snap.player_nation[p] % 4u],
+                              static_cast<unsigned>(snap.player_age[p] + 1u), snap.player_score[p],
                               (p == 0u) ? "YOU" : K_DIP_NAMES[dip % 3u]);
+                std::snprintf(row2, sizeof(row2), "TERR %4.1f%%  |  GOV: %-10s",
+                              tpct, K_GOV_NAMES[snap.player_government[p] % 7u]);
                 const Vec4 rcol = (p == 0u) ? Vec4{0.48f, 0.95f, 0.56f, 1.0f}
                                 : (dip == 0u ? Vec4{1.0f, 0.48f, 0.42f, 1.0f} : Vec4{0.55f, 0.88f, 1.0f, 1.0f});
-                draw_text_shadow(hud_gfx, dx + 18.0f, ry, 1.12f, rcol, row);
+                draw_text_shadow(hud_gfx, dmod_x + 22.0f, ry + 2.0f, 1.12f, rcol, row1);
+                draw_text_shadow(hud_gfx, dmod_x + 22.0f, ry + 20.0f, 1.00f, Vec4{0.76f, 0.82f, 0.90f, 0.95f}, row2);
+
+                if (p > 0u) {
+                    const float btn_y = ry + 4.0f;
+                    const float btn_h = 26.0f;
+                    auto mk_btn = [&](float bx, float bw, const char* lbl, bool active, bool en, bool acc, Vec4 acc_col) {
+                        HudButtonDesc b{};
+                        b.x = bx; b.y = btn_y; b.w = bw; b.h = btn_h;
+                        b.label = lbl; b.enabled = en; b.active = active;
+                        b.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bx, btn_y, bw, btn_h);
+                        b.accent = acc; b.accent_color = acc_col;
+                        hud_gfx.draw_button(b);
+                    };
+                    mk_btn(dmod_x + 412.0f, 56.0f,  "ALLY",        dip == 2u, true,     false, Vec4{0.35f, 0.92f, 0.52f, 1.0f});
+                    mk_btn(dmod_x + 474.0f, 62.0f,  "PEACE",       dip == 1u, true,     false, Vec4{0.45f, 0.84f, 1.0f, 1.0f});
+                    mk_btn(dmod_x + 542.0f, 56.0f,  "WAR",         dip == 0u, true,     true,  Vec4{0.92f, 0.34f, 0.28f, 1.0f});
+                    mk_btn(dmod_x + 604.0f, 118.0f, "TRIBUTE +100",false,     can_trib, true,  Vec4{0.96f, 0.82f, 0.34f, 1.0f});
+                }
             }
-            draw_text_shadow(hud_gfx, dx + 18.0f, dy + dh - 32.0f, 1.05f, Vec4{0.78f, 0.84f, 0.94f, 1.0f},
-                             "HOTKEYS: [F4] SENATE  [F11] WONDER  [F6] DOCK  [SHIFT+B] TOWN ALARM  [SHIFT+V] FORMATION  [F10] LOBBY");
+            draw_text_shadow(hud_gfx, dmod_x + 18.0f, dmod_y + dmod_h - 28.0f, 1.02f, Vec4{0.78f, 0.84f, 0.94f, 1.0f},
+                             "CLICK ALLY / PEACE / WAR / TRIBUTE (+100 WEALTH) TO UPDATE REAL-TIME DIPLOMACY");
         }
 
-        // 7o. F10 Skirmish Setup Lobby Modal
+        // 7n-2. F4 Interactive Senate Government Modal
+        if (senate_modal_open && snap.match_over == 0u) {
+            hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.54f});
+            draw_aoe_panel(hud_gfx, smod_x, smod_y, smod_w, smod_h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
+            draw_text_shadow(hud_gfx, smod_x + 18.0f, smod_y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+                             "SENATE GOVERNMENT COUNCIL  [1..6 OR CLICK - F4 CLOSE]");
+            hud_gfx.rect(smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
+            hud_gfx.rect_outline(smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
+            draw_text_shadow(hud_gfx, smod_x + smod_w - 26.0f, smod_y + 13.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
+
+            struct GovCardInfo { GovernmentType gov; const char* name; const char* hk; const char* desc; };
+            static const GovCardInfo K_GOV_CARDS[3][2] = {
+                { { GovernmentType::Despotism,  "DESPOTISM",  "1", "CLASSICAL: -15% MILITARY COST + DESPOT PATRIOT" },
+                  { GovernmentType::Republic,   "REPUBLIC",   "2", "CLASSICAL: +20% COMMERCE CAP + SENATOR PATRIOT" } },
+                { { GovernmentType::Monarchy,   "MONARCHY",   "3", "GUNPOWDER: +25% CAVALRY/FORT + MONARCH PATRIOT" },
+                  { GovernmentType::Democracy,  "DEMOCRACY",  "4", "GUNPOWDER: -20% TECH COST + PRESIDENT PATRIOT" } },
+                { { GovernmentType::Socialism,  "SOCIALISM",  "5", "MODERN: +25% INDUSTRY/TRAIN + COMRADE PATRIOT" },
+                  { GovernmentType::Capitalism, "CAPITALISM", "6", "MODERN: +100 OIL/WEALTH + CEO PATRIOT" } },
+            };
+            const u8 cur_gov = snap.player_government[0];
+            const float col_w = (smod_w - 52.0f) * 0.5f;
+            const float row_h = 74.0f;
+            for (u32 era = 0u; era < 3u; ++era) {
+                for (u32 side = 0u; side < 2u; ++side) {
+                    const auto& gc = K_GOV_CARDS[era][side];
+                    const float gx = smod_x + 18.0f + static_cast<float>(side) * (col_w + 16.0f);
+                    const float gy = smod_y + 74.0f + static_cast<float>(era) * (row_h + 10.0f);
+                    const bool is_active = (cur_gov == static_cast<u8>(gc.gov));
+                    const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, gx, gy, col_w, row_h);
+
+                    HudButtonDesc gb{};
+                    gb.x = gx; gb.y = gy; gb.w = col_w; gb.h = row_h;
+                    gb.label = ""; gb.hotkey = gc.hk; gb.icon_idx = 28u;
+                    gb.enabled = true; gb.active = is_active; gb.hovered = hov;
+                    hud_gfx.draw_button(gb);
+
+                    draw_text_shadow(hud_gfx, gx + 26.0f, gy + 10.0f, 1.30f,
+                                     is_active ? Vec4{0.58f, 1.0f, 0.68f, 1.0f} : Vec4{0.98f, 0.94f, 0.80f, 1.0f},
+                                     gc.name);
+                    draw_text_shadow(hud_gfx, gx + 10.0f, gy + 38.0f, 0.96f, Vec4{0.82f, 0.86f, 0.92f, 0.95f}, gc.desc);
+                    if (is_active) {
+                        draw_text_shadow(hud_gfx, gx + col_w - 92.0f, gy + 12.0f, 1.02f, Vec4{0.44f, 0.98f, 0.56f, 1.0f}, "ACTIVE");
+                    }
+                }
+            }
+
+            // Active Patriot Hero readout
+            bool has_patriot = false;
+            i32 patriot_hp = 0;
+            const auto& es = world.entities();
+            for (u32 d = 0u; d < es.active_count; ++d) {
+                if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
+                if (es.player_id[d] == 0u && es.archetype_id[d] == ARCHETYPE_PATRIOT) {
+                    has_patriot = true;
+                    patriot_hp = es.hp[d];
+                    break;
+                }
+            }
+            char pbuf[96]{};
+            if (has_patriot) {
+                std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: FIELDED (HP %d)  +15%% NATION AURA", patriot_hp);
+            } else {
+                std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: NONE - ENACT A GOVERNMENT TO SPAWN PATRIOT");
+            }
+            draw_text_shadow(hud_gfx, smod_x + 18.0f, smod_y + smod_h - 38.0f, 1.04f,
+                             has_patriot ? Vec4{0.48f, 0.96f, 0.60f, 1.0f} : Vec4{0.95f, 0.82f, 0.42f, 1.0f}, pbuf);
+
+            HudButtonDesc bsen{};
+            bsen.x = smod_x + smod_w - 180.0f; bsen.y = smod_y + smod_h - 44.0f;
+            bsen.w = 160.0f; bsen.h = 28.0f;
+            bsen.label = "BUILD SENATE"; bsen.icon_idx = 29u;
+            bsen.enabled = true; bsen.accent = true;
+            bsen.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bsen.x, bsen.y, bsen.w, bsen.h);
+            hud_gfx.draw_button(bsen);
+        }
+
+        // 7o. F10 Interactive Skirmish Setup Lobby Modal
         if (lobby_modal_open && snap.match_over == 0u) {
-            const float lw = 520.0f, lh = 260.0f;
-            const float lx = (static_cast<float>(win_w) - lw) * 0.5f;
-            const float ly = (static_cast<float>(win_h) - lh) * 0.5f;
-            draw_aoe_panel(hud_gfx, lx, ly, lw, lh, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.06f, 0.08f, 0.14f, 0.96f});
-            draw_text_shadow(hud_gfx, lx + 18.0f, ly + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
-                             "SKIRMISH SETUP LOBBY  [F10 CLOSE]");
-            static const char* K_NATION_NAMES[4] = { "ROMANS (+BORDER)", "GERMANS (+INDUSTRY)", "AMERICANS (+COMMERCE)", "JAPANESE (+MILITARY)" };
-            static const char* K_DIFF_NAMES[3]   = { "EASY", "NORMAL", "HARD" };
-            static const char* K_VMODE_NAMES[3]  = { "STANDARD (ALL)", "CONQUEST ONLY", "WONDER / 70% TERRITORY" };
-            char l1[96]{}, l2[96]{}, l3[96]{};
-            std::snprintf(l1, sizeof(l1), "NATION:       %s", K_NATION_NAMES[lobby_nation % 4u]);
-            std::snprintf(l2, sizeof(l2), "AI TIER:      %s", K_DIFF_NAMES[lobby_ai_diff % 3u]);
-            std::snprintf(l3, sizeof(l3), "VICTORY MODE: %s", K_VMODE_NAMES[lobby_victory_mode % 3u]);
-            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 66.0f,  1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l1);
-            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 106.0f, 1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l2);
-            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 146.0f, 1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l3);
-            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 206.0f, 1.08f, Vec4{0.75f, 0.85f, 0.95f, 1.0f},
-                             "ACTIVE MATCH SETTINGS SYNCED TO SIM ENGINE");
+            hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.56f});
+            draw_aoe_panel(hud_gfx, lmod_x, lmod_y, lmod_w, lmod_h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.06f, 0.08f, 0.14f, 0.96f});
+            draw_text_shadow(hud_gfx, lmod_x + 18.0f, lmod_y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+                             "SKIRMISH SETUP LOBBY  [F10 / ESC CLOSE]");
+            hud_gfx.rect(lmod_x + lmod_w - 34.0f, lmod_y + 8.0f, 26.0f, 24.0f, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
+            hud_gfx.rect_outline(lmod_x + lmod_w - 34.0f, lmod_y + 8.0f, 26.0f, 24.0f, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
+            draw_text_shadow(hud_gfx, lmod_x + lmod_w - 26.0f, lmod_y + 13.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
+
+            static const char* K_MAP_NAMES[4]    = { "CONTINENTS", "PANGEA", "ARCHIPELAGO", "HIGHLANDS" };
+            static const char* K_NATION_SHORT[4] = { "ROMANS", "GERMANS", "AMERICANS", "JAPANESE" };
+            static const char* K_DIFF_NAMES[4]   = { "EASY", "MODERATE", "TOUGH", "TOUGHER" };
+            static const char* K_VMODE_NAMES[3]  = { "STANDARD", "CONQUEST", "WONDER/70%" };
+
+            const float vx = lmod_x + 190.0f;
+            auto draw_lbtn = [&](float bx, float by, float bw, float bh, const char* lbl, bool active, bool accent = false) {
+                HudButtonDesc b{};
+                b.x = bx; b.y = by; b.w = bw; b.h = bh;
+                b.label = lbl; b.enabled = true; b.active = active; b.accent = accent;
+                b.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                b.accent_color = Vec4{0.34f, 0.92f, 0.52f, 1.0f};
+                hud_gfx.draw_button(b);
+            };
+
+            // Row 0: Map Seed / Type
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 62.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "MAP SEED / TYPE:");
+            draw_lbtn(vx, lmod_y + 56.0f, 36.0f, 26.0f, "-", false);
+            char sbuf[32]{};
+            std::snprintf(sbuf, sizeof(sbuf), "%llu", static_cast<unsigned long long>(lobby_cfg.map_seed));
+            draw_text_shadow(hud_gfx, vx + 46.0f, lmod_y + 62.0f, 1.12f, Vec4{0.98f, 0.92f, 0.62f, 1.0f}, sbuf);
+            draw_lbtn(vx + 150.0f, lmod_y + 56.0f, 36.0f, 26.0f, "+", false);
+            draw_lbtn(vx + 196.0f, lmod_y + 56.0f, 190.0f, 26.0f, K_MAP_NAMES[lobby_cfg.map_type % 4u], false);
+
+            // Row 1: Players (2..4)
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 102.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "PLAYERS (2-4):");
+            for (u32 pc = 2u; pc <= 4u; ++pc) {
+                char plbl[16]{};
+                std::snprintf(plbl, sizeof(plbl), "%uP", pc);
+                draw_lbtn(vx + static_cast<float>(pc - 2u) * 70.0f, lmod_y + 96.0f, 62.0f, 26.0f, plbl, lobby_cfg.player_count == pc);
+            }
+
+            // Row 2: Nation
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 142.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "NATION:");
+            for (u32 ni = 0u; ni < 4u; ++ni) {
+                draw_lbtn(vx + static_cast<float>(ni) * 96.0f, lmod_y + 136.0f, 90.0f, 26.0f,
+                          K_NATION_SHORT[ni], lobby_cfg.player_nation == ni);
+            }
+
+            // Row 3: AI Difficulty
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 182.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "AI DIFFICULTY:");
+            for (u32 di = 0u; di < 4u; ++di) {
+                draw_lbtn(vx + static_cast<float>(di) * 96.0f, lmod_y + 176.0f, 90.0f, 26.0f,
+                          K_DIFF_NAMES[di], lobby_cfg.ai_difficulty == di);
+            }
+
+            // Row 4: Starting Age
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 222.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "STARTING AGE:");
+            draw_lbtn(vx, lmod_y + 216.0f, 40.0f, 26.0f, "<", false);
+            draw_text_shadow(hud_gfx, vx + 52.0f, lmod_y + 222.0f, 1.12f, Vec4{0.98f, 0.92f, 0.62f, 1.0f},
+                             get_age_spec(lobby_cfg.starting_age % NUM_AGES).name);
+            draw_lbtn(vx + 220.0f, lmod_y + 216.0f, 40.0f, 26.0f, ">", false);
+
+            // Row 5: Victory Rules
+            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 262.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "VICTORY RULES:");
+            for (u32 vi = 0u; vi < 3u; ++vi) {
+                draw_lbtn(vx + static_cast<float>(vi) * 128.0f, lmod_y + 256.0f, 122.0f, 26.0f,
+                          K_VMODE_NAMES[vi], lobby_cfg.victory_rules == vi);
+            }
+
+            // Launch New Match CTA
+            draw_lbtn(lmod_x + 170.0f, lmod_y + lmod_h - 54.0f, 260.0f, 38.0f, "LAUNCH NEW MATCH", false, true);
         }
 
         hud_gfx.flush(shader_lib);

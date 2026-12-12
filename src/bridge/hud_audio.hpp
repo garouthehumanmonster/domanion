@@ -49,23 +49,110 @@ private:
 };
 
 // -------------------------------------------------------------------------
-// Phase B: 3x4 Context Command Card Descriptors
+// Sprint 2: Selection Context & 3x4 Context-Sensitive Command Card
 // -------------------------------------------------------------------------
+enum class SelectionContext : u8 {
+    None          = 0,
+    Citizen       = 1,
+    CityCenter    = 2,
+    Barracks      = 3,
+    ArmorFactory  = 4,
+    Dock          = 5,
+    Airbase       = 6,
+    Market        = 7,
+    MilitaryUnit  = 8,
+    OtherBuilding = 9,
+};
+
 enum class CommandCardAction : u8 {
-    None            = 0,
-    BuildFarm       = 1,
-    BuildLumber     = 2,
-    BuildMine       = 3,
-    BuildCity       = 4,
-    BuildBarracks   = 5,
-    BuildUniversity = 6,
-    BuildSilo       = 7,
-    AdvanceAge      = 8,
-    TrainInfantry   = 9,
-    TrainMbt        = 10,
-    LaunchNuke      = 11,
-    StopUnits       = 12,
-    TrainCitizen    = 13,
+    None                 = 0,
+    // Buildings (Economy / Civic + Military)
+    BuildFarm            = 1,
+    BuildLumber          = 2,
+    BuildMine            = 3,
+    BuildCity            = 4,
+    BuildBarracks        = 5,
+    BuildUniversity      = 6,
+    BuildSilo            = 7,
+    AdvanceAge           = 8,
+    TrainInfantry        = 9,
+    TrainMbt             = 10,
+    LaunchNuke           = 11,
+    StopUnits            = 12,
+    TrainCitizen         = 13,
+    BuildOilWell         = 14,
+    BuildMarket          = 15,
+    BuildSenate          = 16,
+    BuildDock            = 17,
+    BuildWonder          = 18,
+    BuildArmorFactory    = 19,
+    BuildAirbase         = 20,
+    BuildFort            = 21,
+    // Citizen page & utility
+    ToggleCitizenPage    = 22,
+    RepairBuilding       = 23,
+    // City Center actions
+    TownAlarm            = 24,
+    UpgradeCity          = 25,
+    SetRallyPoint        = 26,
+    Ungarrison           = 27,
+    // Barracks units
+    TrainLightInf        = 28,
+    TrainScout           = 29,
+    TrainGeneral         = 30,
+    TrainSpy             = 31,
+    // Armor Factory / Stable units
+    TrainCavalry         = 32,
+    TrainLightArmor      = 33,
+    TrainArtillery       = 34,
+    TrainSupplyWagon     = 35,
+    TrainShorad          = 36,
+    // Dock units
+    TrainFishingBoat     = 37,
+    TrainTransport       = 38,
+    TrainWarship         = 39,
+    TrainSubmarine       = 40,
+    // Airbase units
+    TrainFighter         = 41,
+    TrainBomber          = 42,
+    TrainHelo            = 43,
+    TrainUcav            = 44,
+    TrainFpvSwarm        = 45,
+    // Market units & commodity exchange
+    TrainCaravan         = 46,
+    TrainMerchant        = 47,
+    MarketBuyFood        = 48,
+    MarketSellFood       = 49,
+    MarketBuyTimber      = 50,
+    MarketSellTimber     = 51,
+    MarketBuyMetal       = 52,
+    MarketSellMetal      = 53,
+    MarketBuyOil         = 54,
+    MarketSellOil        = 55,
+    // Military stances, formations, orders, and hero/specialist abilities
+    StanceAggressive     = 56,
+    StanceDefensive      = 57,
+    StanceHoldGround     = 58,
+    StanceHoldFire       = 59,
+    StanceRaid           = 60,
+    StanceRaze           = 61,
+    CycleFormation       = 62,
+    GuardVip             = 63,
+    AttackMoveMode       = 64,
+    GeneralForcedMarch   = 65,
+    GeneralEntrench      = 66,
+    GeneralAmbush        = 67,
+    GeneralDecoy         = 68,
+    SpyToggleCloak       = 69,
+    SpyBribe             = 70,
+    SpyInformer          = 71,
+    SpySabotage          = 72,
+    // No-selection / modal shortcuts
+    SelectIdleCitizen    = 73,
+    SelectCapital        = 74,
+    OpenTechTree         = 75,
+    OpenDiplomacy        = 76,
+    OpenSenateModal      = 77,
 };
 
 struct CommandCardSlot {
@@ -74,10 +161,38 @@ struct CommandCardSlot {
     CommandCardAction action{CommandCardAction::None};
     bool              enabled{false};
     bool              active{false};
+    u32               icon_idx{31u};
+};
+
+struct CommandCardTooltip {
+    char title[64]{};
+    char hotkey[16]{};
+    char hint[96]{};
+    char disabled_reason[64]{};
+    i64  cost[NUM_RESOURCES]{}; // Whole units: Food, Timber, Metal, Oil, Wealth, Knowledge
+    u8   min_age{0u};           // 0 = Age I .. 7 = Age VIII
+    bool has_cost{false};
+    bool enabled{false};
 };
 
 // -------------------------------------------------------------------------
-// Gate 25 + Phase B: RTS HUD & Input Controller (Consumes RenderSnapshot -> Emits SimCommands)
+// Sprint 2: F10 Skirmish Lobby Configuration
+// -------------------------------------------------------------------------
+struct SkirmishLobbyConfig {
+    u64 map_seed{2026001ull};
+    u8  map_type{0u};       // 0=Continent, 1=Highlands, 2=Islands, 3=Mediterranean
+    u8  player_count{4u};   // 2..4
+    u8  ai_difficulty{1u};  // 0=Easy, 1=Moderate, 2=Tough, 3=Tougher
+    u8  starting_age{0u};   // 0..7 (Age I..VIII)
+    u8  victory_rules{0u};  // 0=Standard(All), 1=ConquestOnly, 2=Wonder/Territory70
+    u8  player_nation{0u};  // 0=Romans, 1=Germans, 2=Americans, 3=Japanese
+};
+
+// Apply lobby rules (starting age, AI difficulty, victory rules, nations) onto a freshly initialized SimWorld.
+void apply_skirmish_lobby_config(SimWorld& world, const SkirmishLobbyConfig& cfg, u32 active_players) noexcept;
+
+// -------------------------------------------------------------------------
+// Gate 25 + Sprint 2: RTS HUD & Input Controller (Consumes RenderSnapshot -> Emits SimCommands)
 // -------------------------------------------------------------------------
 class RtsHudController {
 public:
@@ -107,23 +222,56 @@ public:
     u32  recall_control_group(u32 group_idx, const RenderSnapshot& snap) noexcept;
     bool control_group_centroid(u32 group_idx, const RenderSnapshot& snap, float& out_x, float& out_z) const noexcept;
 
-    // Build & Nuke targeting placement modes
+    // Citizen 2-page command card state (0 = Economy/Civic, 1 = Military)
+    u8   citizen_build_page() const noexcept { return citizen_build_page_; }
+    void set_citizen_build_page(u8 page) noexcept { citizen_build_page_ = (page & 1u); }
+    void toggle_citizen_build_page() noexcept { citizen_build_page_ ^= 1u; }
+
+    // Build, Nuke, Rally, and Attack-Move targeting placement modes
     void start_build_mode(BuildingType type) noexcept {
-        pending_build_ = type;
-        build_mode_    = true;
-        nuke_mode_     = false;
+        pending_build_    = type;
+        build_mode_       = true;
+        nuke_mode_        = false;
+        rally_mode_       = false;
+        attack_move_mode_ = false;
     }
     void cancel_build_mode() noexcept { build_mode_ = false; }
     bool has_pending_build() const noexcept { return build_mode_; }
     BuildingType pending_build() const noexcept { return pending_build_; }
 
     void start_nuke_mode() noexcept {
-        nuke_mode_  = true;
-        build_mode_ = false;
+        nuke_mode_        = true;
+        build_mode_       = false;
+        rally_mode_       = false;
+        attack_move_mode_ = false;
     }
     void cancel_nuke_mode() noexcept { nuke_mode_ = false; }
     bool is_nuke_mode() const noexcept { return nuke_mode_; }
-    void cancel_all_modes() noexcept { build_mode_ = false; nuke_mode_ = false; }
+
+    void start_rally_mode() noexcept {
+        rally_mode_       = true;
+        build_mode_       = false;
+        nuke_mode_        = false;
+        attack_move_mode_ = false;
+    }
+    void cancel_rally_mode() noexcept { rally_mode_ = false; }
+    bool is_rally_mode() const noexcept { return rally_mode_; }
+
+    void start_attack_move_mode() noexcept {
+        attack_move_mode_ = true;
+        build_mode_       = false;
+        nuke_mode_        = false;
+        rally_mode_       = false;
+    }
+    void cancel_attack_move_mode() noexcept { attack_move_mode_ = false; }
+    bool is_attack_move_mode() const noexcept { return attack_move_mode_; }
+
+    void cancel_all_modes() noexcept {
+        build_mode_       = false;
+        nuke_mode_        = false;
+        rally_mode_       = false;
+        attack_move_mode_ = false;
+    }
 
     // Right-click order: AttackTarget if an enemy is near (world_x, world_z), else Move / AttackMove.
     u32 issue_right_click_order(
@@ -136,10 +284,14 @@ public:
 
     u32 issue_stop_order(SimWorld& world, u8 local_player_id) noexcept;
     u32 issue_toggle_garrison(SimWorld& world, u8 local_player_id) noexcept;
+    u32 issue_ungarrison_selected(SimWorld& world, u8 local_player_id) noexcept;
     u32 issue_set_stance(SimWorld& world, u8 local_player_id, StanceType stance) noexcept;
     u32 issue_guard_vip(SimWorld& world, u8 local_player_id) noexcept;
+    u32 issue_repair_nearest(SimWorld& world, u8 local_player_id) noexcept;
     Result<void> issue_forced_march(SimWorld& world, u8 local_player_id) noexcept;
     Result<void> issue_market_trade(SimWorld& world, u8 local_player_id, ResourceType commodity, bool is_buy) noexcept;
+    Result<void> issue_set_rally_point(SimWorld& world, u8 local_player_id, float world_x, float world_z) noexcept;
+    Result<void> issue_upgrade_city(SimWorld& world, u8 local_player_id) noexcept;
 
     // RoN 2026 v5 Controls: Formation Drag, Subgroup Tab Cycling, Double-Click Same-Type, Idle Citizen
     static void compute_formation_slot(
@@ -173,6 +325,11 @@ public:
         u8 local_player_id,
         float& out_x, float& out_z) noexcept;
 
+    bool select_capital(
+        const RenderSnapshot& snap,
+        u8 local_player_id,
+        float& out_x, float& out_z) noexcept;
+
     Result<void> issue_town_alarm(SimWorld& world, u8 local_player_id, u8 mode = 2u) noexcept;
     Result<void> issue_choose_government(SimWorld& world, u8 local_player_id, GovernmentType gov) noexcept;
     Result<void> issue_diplomacy_set(SimWorld& world, u8 local_player_id, u8 target_pid, DiplomacyStatus status) noexcept;
@@ -188,11 +345,23 @@ public:
     Result<void> issue_research_tech(SimWorld& world, u8 player_id, u8 tech_id) noexcept;
     Result<void> issue_launch_nuke(SimWorld& world, u8 player_id, float world_x, float world_z) noexcept;
 
-    // Build 3x4 context command card descriptors with live resource/age affordability
+    // Sprint 2: Selection Context, 3x4 Context-Sensitive Command Card & Rich Hover Tooltip
+    SelectionContext primary_selection_context(
+        const RenderSnapshot& snap,
+        u8 local_player_id) const noexcept;
+
+    static u32 action_icon_index(CommandCardAction action) noexcept;
+
     void build_command_card(
         const RenderSnapshot& snap,
         u8 local_player_id,
         CommandCardSlot out_slots[HUD_COMMAND_CARD_SLOTS]) const noexcept;
+
+    void build_command_tooltip(
+        const RenderSnapshot& snap,
+        u8 local_player_id,
+        CommandCardAction action,
+        CommandCardTooltip& out_tooltip) const noexcept;
 
     // Format compact HUD status line for window title / overlay bar
     void format_hud_status(
@@ -207,6 +376,9 @@ private:
     BuildingType pending_build_{BuildingType::Barracks};
     bool         build_mode_{false};
     bool         nuke_mode_{false};
+    bool         rally_mode_{false};
+    bool         attack_move_mode_{false};
+    u8           citizen_build_page_{0u};
     u16          active_subgroup_arch_{0xFFFFu};
     u32          idle_citizen_cursor_{0u};
 };

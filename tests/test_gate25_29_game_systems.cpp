@@ -262,14 +262,19 @@ RON_TEST(Game_PhaseB_ControlGroupsCommandCardAndBuildMode) {
     RON_EXPECT_EQ(hud.recall_control_group(1u, br.front()), 1u);
     RON_EXPECT_TRUE(hud.selection().contains(h0.value));
 
-    // Verify build mode & 3x4 command card slot descriptors
-    hud.start_build_mode(BuildingType::Barracks);
-    RON_EXPECT_TRUE(hud.has_pending_build());
+    // Verify military context command card + stop order while infantry is selected
+    RON_EXPECT_EQ(hud.issue_stop_order(world, 0u), 1u);
     bridge::CommandCardSlot slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
     hud.build_command_card(br.front(), 0u, slots);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(bridge::CommandCardAction::StanceAggressive));
+
+    // Clear selection for No-Selection fallback card & verify build mode active highlight
+    hud.selection().clear();
+    hud.start_build_mode(BuildingType::Barracks);
+    RON_EXPECT_TRUE(hud.has_pending_build());
+    hud.build_command_card(br.front(), 0u, slots);
     RON_EXPECT_TRUE(slots[4].active);  // Barracks active
-    RON_EXPECT_TRUE(slots[11].enabled); // Citizen enabled (Food >= 50 & pop headroom)
-    RON_EXPECT_EQ(hud.issue_stop_order(world, 0u), 1u);
+    RON_EXPECT_TRUE(slots[8].enabled); // Citizen enabled (Food >= 50 & pop headroom)
 
     hud.cancel_all_modes();
     RON_EXPECT_TRUE(!hud.has_pending_build());
@@ -1341,4 +1346,343 @@ RON_TEST(Sprint1_FlowfieldOrca_200Tick_Determinism_1v4v8) {
     const u64 h8 = run_sim(8u);
     RON_EXPECT_EQ(h1, h4);
     RON_EXPECT_EQ(h1, h8);
+}
+
+
+// ============================================================================
+// Sprint 2: Context-Sensitive Command Card, Tooltips, Future Techs, & Modals
+// ============================================================================
+RON_TEST(Sprint2_ContextSensitiveCommandCardSwitching) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 5101ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    econ_init_player(world.state().players[0], true);
+    auto& p0 = world.state().players[0];
+    p0.current_age = 7u; // Age VIII so all buildings/units are unlocked
+    world.state().techs[0].current_age = 7u;
+    for (u32 r = 0u; r < 6u; ++r) p0.stockpile.milli[r] = 5000LL * ECON_MILLI_UNIT;
+
+    auto place_b = [&](BuildingType bt, i32 x, i32 z) -> EntityHandle {
+        auto r = building_place(world.state().buildings, world.entities(),
+                                world.state().players, world.state().techs,
+                                world.state().territory_owner, 0u, bt,
+                                { fx32::from_int(x), fx32::from_int(z) }, true);
+        RON_ALWAYS_ASSERT(r.is_ok(), "place building");
+        const u32 idx = world.state().buildings.find_by_uid(r.value);
+        RON_ALWAYS_ASSERT(idx != INVALID_DENSE_IDX, "find building uid");
+        return world.state().buildings.mirror_entity[idx];
+    };
+    auto spawn_u = [&](u16 arch, i32 x, i32 z) -> EntityHandle {
+        SpawnParams sp{};
+        sp.player_id = 0u; sp.archetype_id = arch; sp.domain = MovementDomain::Land_Infantry;
+        sp.pos = Vec3fx::from_xz({ fx32::from_int(x), fx32::from_int(z) }, fx32::zero());
+        sp.move_speed = fx32::from_int(8); sp.radius = fx32::one(); sp.max_hp = 100;
+        auto h = world.entities().spawn(sp);
+        RON_ALWAYS_ASSERT(h.is_ok(), "spawn unit");
+        return h.value;
+    };
+
+    const EntityHandle h_city  = place_b(BuildingType::CityCenter,   1000, 1000);
+    world.step_tick(js);
+    const EntityHandle h_bks   = place_b(BuildingType::Barracks,     1060, 1000);
+    const EntityHandle h_armor = place_b(BuildingType::ArmorFactory, 1000, 1060);
+    const EntityHandle h_dock  = place_b(BuildingType::Dock,          940, 1000);
+    const EntityHandle h_air   = place_b(BuildingType::Airbase,      1000,  940);
+    const EntityHandle h_mkt   = place_b(BuildingType::Market,       1060, 1060);
+
+    const EntityHandle h_cit   = spawn_u(ARCHETYPE_CITIZEN,  960, 1000);
+    const EntityHandle h_inf   = spawn_u(ARCHETYPE_INFANTRY, 940, 1000);
+    const EntityHandle h_gen   = spawn_u(ARCHETYPE_GENERAL,  920, 1000);
+    const EntityHandle h_spy   = spawn_u(ARCHETYPE_SPY,      900, 1000);
+
+    bridge::RtsHudController hud;
+    br.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+
+    using Act = bridge::CommandCardAction;
+    using Ctx = bridge::SelectionContext;
+    bridge::CommandCardSlot slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
+
+    auto check_select = [&](EntityHandle h, Ctx expected_ctx) {
+        hud.selection().clear();
+        if (h != EntityHandle::null()) hud.selection().add(h);
+        RON_EXPECT_EQ(static_cast<u32>(hud.primary_selection_context(br.front(), 0u)), static_cast<u32>(expected_ctx));
+        hud.build_command_card(br.front(), 0u, slots);
+    };
+
+    // 1. No Selection fallback (card is never dead)
+    check_select(EntityHandle::null(), Ctx::None);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::SelectIdleCitizen));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::SelectCapital));
+
+    // 2. Citizen Page 1 (Economy/Civic) & Page 2 (Military)
+    hud.set_citizen_build_page(0u);
+    check_select(h_cit, Ctx::Citizen);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action),  static_cast<u32>(Act::BuildCity));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action),  static_cast<u32>(Act::BuildFarm));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action),  static_cast<u32>(Act::BuildOilWell));
+    RON_EXPECT_EQ(static_cast<u32>(slots[7].action),  static_cast<u32>(Act::BuildSenate));
+    RON_EXPECT_EQ(static_cast<u32>(slots[8].action),  static_cast<u32>(Act::BuildDock));
+    RON_EXPECT_EQ(static_cast<u32>(slots[9].action),  static_cast<u32>(Act::BuildWonder));
+    RON_EXPECT_EQ(static_cast<u32>(slots[10].action), static_cast<u32>(Act::ToggleCitizenPage));
+    RON_EXPECT_EQ(static_cast<u32>(slots[11].action), static_cast<u32>(Act::RepairBuilding));
+
+    hud.toggle_citizen_build_page();
+    hud.build_command_card(br.front(), 0u, slots);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action),  static_cast<u32>(Act::BuildBarracks));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action),  static_cast<u32>(Act::BuildArmorFactory));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action),  static_cast<u32>(Act::BuildAirbase));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action),  static_cast<u32>(Act::BuildFort));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action),  static_cast<u32>(Act::BuildSilo));
+    RON_EXPECT_EQ(static_cast<u32>(slots[11].action), static_cast<u32>(Act::ToggleCitizenPage));
+
+    // 3. CityCenter
+    check_select(h_city, Ctx::CityCenter);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainCitizen));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::AdvanceAge));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::TownAlarm));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::UpgradeCity));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action), static_cast<u32>(Act::SetRallyPoint));
+    RON_EXPECT_EQ(static_cast<u32>(slots[5].action), static_cast<u32>(Act::Ungarrison));
+
+    // 4. Barracks
+    check_select(h_bks, Ctx::Barracks);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainInfantry));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::TrainLightInf));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::TrainScout));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::TrainGeneral));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action), static_cast<u32>(Act::TrainSpy));
+
+    // 5. ArmorFactory
+    check_select(h_armor, Ctx::ArmorFactory);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainCavalry));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::TrainLightArmor));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::TrainArtillery));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::TrainSupplyWagon));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action), static_cast<u32>(Act::TrainShorad));
+
+    // 6. Dock
+    check_select(h_dock, Ctx::Dock);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainFishingBoat));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::TrainTransport));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::TrainWarship));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::TrainSubmarine));
+
+    // 7. Airbase
+    check_select(h_air, Ctx::Airbase);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainFighter));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::TrainBomber));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::TrainHelo));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::TrainUcav));
+    RON_EXPECT_EQ(static_cast<u32>(slots[4].action), static_cast<u32>(Act::TrainFpvSwarm));
+
+    // 8. Market
+    check_select(h_mkt, Ctx::Market);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::TrainCaravan));
+    RON_EXPECT_EQ(static_cast<u32>(slots[1].action), static_cast<u32>(Act::TrainMerchant));
+    RON_EXPECT_EQ(static_cast<u32>(slots[2].action), static_cast<u32>(Act::MarketBuyFood));
+    RON_EXPECT_EQ(static_cast<u32>(slots[3].action), static_cast<u32>(Act::MarketSellFood));
+    RON_EXPECT_EQ(static_cast<u32>(slots[8].action), static_cast<u32>(Act::MarketBuyOil));
+    RON_EXPECT_EQ(static_cast<u32>(slots[9].action), static_cast<u32>(Act::MarketSellOil));
+
+    // 9. Military, General, Spy (all share Ctx::MilitaryUnit with archetype-specific ability slots)
+    check_select(h_inf, Ctx::MilitaryUnit);
+    RON_EXPECT_EQ(static_cast<u32>(slots[0].action), static_cast<u32>(Act::StanceAggressive));
+    RON_EXPECT_EQ(static_cast<u32>(slots[5].action), static_cast<u32>(Act::StanceRaze));
+    RON_EXPECT_EQ(static_cast<u32>(slots[6].action), static_cast<u32>(Act::CycleFormation));
+    RON_EXPECT_EQ(static_cast<u32>(slots[7].action), static_cast<u32>(Act::GuardVip));
+    RON_EXPECT_EQ(static_cast<u32>(slots[8].action), static_cast<u32>(Act::AttackMoveMode));
+
+    check_select(h_gen, Ctx::MilitaryUnit);
+    RON_EXPECT_EQ(static_cast<u32>(slots[9].action),  static_cast<u32>(Act::GeneralForcedMarch));
+    RON_EXPECT_EQ(static_cast<u32>(slots[10].action), static_cast<u32>(Act::GeneralEntrench));
+    RON_EXPECT_EQ(static_cast<u32>(slots[11].action), static_cast<u32>(Act::GeneralAmbush));
+
+    check_select(h_spy, Ctx::MilitaryUnit);
+    RON_EXPECT_EQ(static_cast<u32>(slots[9].action),  static_cast<u32>(Act::SpyBribe));
+    RON_EXPECT_EQ(static_cast<u32>(slots[10].action), static_cast<u32>(Act::SpyInformer));
+    RON_EXPECT_EQ(static_cast<u32>(slots[11].action), static_cast<u32>(Act::SpySabotage));
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint2_CommandCardTooltipCostsAndDisabledReasons) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 5102ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    econ_init_player(world.state().players[0], true);
+    auto& p0 = world.state().players[0];
+    p0.current_age = 0u; // Age I
+    p0.stockpile.milli[0] = 500LL * ECON_MILLI_UNIT;
+    p0.stockpile.milli[1] = 10LL  * ECON_MILLI_UNIT; // 10 Timber (Farm needs 50 Timber -> NEED 40 TIMBER)
+    p0.stockpile.milli[2] = 0LL;
+    p0.stockpile.milli[3] = 0LL;
+    p0.stockpile.milli[4] = 0LL;
+    p0.stockpile.milli[5] = 0LL;
+
+    bridge::RtsHudController hud;
+    br.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+
+    // 1. Farm: exact Timber cost & explicit deficit reason "NEED 40 TIMBER"
+    bridge::CommandCardTooltip farm_tip{};
+    hud.build_command_tooltip(br.front(), 0u, bridge::CommandCardAction::BuildFarm, farm_tip);
+    const auto& farm_spec = get_building_spec(BuildingType::Farm);
+    RON_EXPECT_EQ(farm_tip.cost[1], farm_spec.cost.milli[1] / ECON_MILLI_UNIT);
+    RON_EXPECT_TRUE(!farm_tip.enabled);
+    RON_EXPECT_TRUE(std::strstr(farm_tip.disabled_reason, "NEED") != nullptr);
+    RON_EXPECT_TRUE(std::strstr(farm_tip.disabled_reason, "TIMBER") != nullptr);
+
+    // 2. Airbase in Age I -> explicit Age requirement disabled reason "REQUIRES AGE ..."
+    bridge::CommandCardTooltip air_tip{};
+    hud.build_command_tooltip(br.front(), 0u, bridge::CommandCardAction::BuildAirbase, air_tip);
+    RON_EXPECT_TRUE(!air_tip.enabled);
+    RON_EXPECT_TRUE(air_tip.min_age >= 5u);
+    RON_EXPECT_TRUE(std::strstr(air_tip.disabled_reason, "REQUIRES AGE") != nullptr);
+
+    // 3. Spy in Age I -> requires Age II
+    bridge::CommandCardTooltip spy_tip{};
+    hud.build_command_tooltip(br.front(), 0u, bridge::CommandCardAction::TrainSpy, spy_tip);
+    RON_EXPECT_TRUE(!spy_tip.enabled);
+    RON_EXPECT_TRUE(std::strstr(spy_tip.disabled_reason, "REQUIRES AGE II") != nullptr);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint2_FutureTech16To19ResearchTriggers) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 5103ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    econ_init_player(world.state().players[0], true);
+    auto& p0 = world.state().players[0];
+    p0.current_age = 7u; // Age VIII (Information Age)
+    world.state().techs[0].current_age = 7u;
+    world.state().techs[0].unlocked_mask = 0xFFFFull; // Tier 1..4 prereqs complete
+    for (u32 r = 0u; r < 6u; ++r) p0.stockpile.milli[r] = 20000LL * ECON_MILLI_UNIT;
+
+    bridge::RtsHudController hud;
+    for (u8 tid = 16u; tid <= 19u; ++tid) {
+        RON_EXPECT_TRUE(hud.issue_research_tech(world, 0u, tid).is_ok());
+    }
+    world.step_tick(js);
+    br.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+
+    for (u8 tid = 16u; tid <= 19u; ++tid) {
+        const u64 bit = 1ull << tid;
+        RON_EXPECT_TRUE((world.state().techs[0].unlocked_mask & bit) != 0ull);
+        RON_EXPECT_TRUE((br.front().player_tech_mask[0] & bit) != 0ull);
+    }
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint2_InteractiveModalsDiplomacySenateAndLobby) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1, &mem).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 5104ull).is_ok());
+    bridge::SimBridge br;
+    RON_CHECK(br.init(mem.match).is_ok());
+
+    econ_init_player(world.state().players[0], true);
+    econ_init_player(world.state().players[1], true);
+    auto& p0 = world.state().players[0];
+    p0.current_age = 1u;
+    world.state().techs[0].current_age = 1u;
+    for (u32 r = 0u; r < 6u; ++r) p0.stockpile.milli[r] = 5000LL * ECON_MILLI_UNIT;
+    RON_CHECK(building_place(world.state().buildings, world.entities(),
+                             world.state().players, world.state().techs,
+                             world.state().territory_owner, 0u, BuildingType::CityCenter,
+                             { fx32::from_int(1000), fx32::from_int(1000) }, true).is_ok());
+    world.step_tick(js);
+    RON_CHECK(building_place(world.state().buildings, world.entities(),
+                             world.state().players, world.state().techs,
+                             world.state().territory_owner, 0u, BuildingType::Senate,
+                             { fx32::from_int(1040), fx32::from_int(1000) }, true).is_ok());
+
+    bridge::RtsHudController hud;
+
+    // 1. Interactive Diplomacy: Ally -> Peace -> War + Tribute (+100 Wealth)
+    RON_EXPECT_TRUE(hud.issue_diplomacy_set(world, 0u, 1u, DiplomacyStatus::Alliance).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().strategic.get_diplomacy(0u, 1u)), static_cast<u32>(DiplomacyStatus::Alliance));
+
+    RON_EXPECT_TRUE(hud.issue_diplomacy_set(world, 0u, 1u, DiplomacyStatus::Peace).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().strategic.get_diplomacy(0u, 1u)), static_cast<u32>(DiplomacyStatus::Peace));
+
+    const i64 p1_wl_before = world.state().players[1].stockpile.milli[4];
+    RON_EXPECT_TRUE(hud.issue_send_tribute(world, 0u, 1u, ResourceType::Wealth).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_TRUE(world.state().players[1].stockpile.milli[4] > p1_wl_before);
+
+    RON_EXPECT_TRUE(hud.issue_diplomacy_set(world, 0u, 1u, DiplomacyStatus::War).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().strategic.get_diplomacy(0u, 1u)), static_cast<u32>(DiplomacyStatus::War));
+
+    // 2. Interactive Senate Government Modal: choose Republic -> Democracy, verify Patriot spawned
+    RON_EXPECT_TRUE(hud.issue_choose_government(world, 0u, GovernmentType::Republic).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[0].government_type), static_cast<u32>(GovernmentType::Republic));
+    bool found_patriot = false;
+    for (u32 d = 0u; d < world.entities().active_count; ++d) {
+        if ((world.entities().flags[d] & EntityFlags::Alive) != 0u &&
+            world.entities().player_id[d] == 0u &&
+            world.entities().archetype_id[d] == ARCHETYPE_PATRIOT) {
+            found_patriot = true;
+            break;
+        }
+    }
+    RON_EXPECT_TRUE(found_patriot);
+
+    RON_EXPECT_TRUE(hud.issue_choose_government(world, 0u, GovernmentType::Democracy).is_ok());
+    world.step_tick(js);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[0].government_type), static_cast<u32>(GovernmentType::Democracy));
+
+    // 3. Interactive Skirmish Lobby reset config dispatch
+    bridge::SkirmishLobbyConfig cfg{};
+    cfg.map_seed = 9999ull;
+    cfg.player_count = 3u;
+    cfg.player_nation = 2u; // Americans
+    cfg.ai_difficulty = 3u; // Tougher
+    cfg.starting_age = 3u;  // Age IV
+    cfg.victory_rules = 1u; // ConquestOnly
+    bridge::apply_skirmish_lobby_config(world, cfg, 3u);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[0].current_age), 3u);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[0].nation_id), 2u);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[1].ai_difficulty), static_cast<u32>(AiDifficulty::Hard));
+    RON_EXPECT_TRUE(world.state().players[1].stockpile.whole_units(ResourceType::Food) >= 200LL);
+    RON_EXPECT_EQ(static_cast<u32>(world.state().players[3].alive), 0u);
+
+    js.shutdown();
+    mem.shutdown_all();
 }

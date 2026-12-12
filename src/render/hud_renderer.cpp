@@ -1,6 +1,7 @@
 #include "render/hud_renderer.hpp"
 #include "render/gl_state.hpp"
 #include <glad/gl.h>
+#include <cstdio>
 #include <cstring>
 
 namespace ron::render {
@@ -105,6 +106,10 @@ constexpr float K_MSDF_ADV_FRAC[95] = {
 };
 
 constexpr float MSDF_CELL_SCALE = 13.0f;
+
+constexpr const char* K_AGE_ROMAN[8] = {
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII"
+};
 
 } // namespace
 
@@ -294,6 +299,280 @@ void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* st
         q.color[3] = color.w;
         push_quad(q);
         cx += adv;
+    }
+}
+
+void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
+    if (btn.w <= 0.0f || btn.h <= 0.0f) return;
+
+    Vec4 bg     = {0.07f, 0.10f, 0.15f, 0.90f};
+    Vec4 border = {0.36f, 0.44f, 0.54f, 0.85f};
+    Vec4 fg     = {0.93f, 0.94f, 0.92f, 1.0f};
+    Vec4 hk_col = {0.86f, 0.76f, 0.42f, 0.96f};
+    Vec4 ic_col = {0.88f, 0.82f, 0.64f, 0.95f};
+
+    if (!btn.enabled) {
+        bg     = {0.05f, 0.06f, 0.09f, 0.78f};
+        border = {0.22f, 0.25f, 0.30f, 0.60f};
+        fg     = {0.48f, 0.50f, 0.54f, 0.82f};
+        hk_col = {0.40f, 0.42f, 0.46f, 0.75f};
+        ic_col = {0.42f, 0.44f, 0.48f, 0.62f};
+    } else if (btn.active) {
+        bg     = {0.14f, 0.28f, 0.20f, 0.95f};
+        border = {0.42f, 0.94f, 0.56f, 1.0f};
+        fg     = {0.98f, 1.00f, 0.96f, 1.0f};
+        hk_col = {0.72f, 1.00f, 0.78f, 1.0f};
+        ic_col = {0.66f, 0.98f, 0.74f, 1.0f};
+    } else if (btn.accent) {
+        bg     = {btn.accent_color.x * 0.22f, btn.accent_color.y * 0.22f, btn.accent_color.z * 0.22f, 0.94f};
+        border = btn.accent_color;
+        fg     = {0.99f, 0.96f, 0.88f, 1.0f};
+        ic_col = btn.accent_color;
+    }
+
+    if (btn.hovered) {
+        if (btn.enabled) {
+            bg.x += 0.08f; bg.y += 0.10f; bg.z += 0.12f;
+            border = {0.96f, 0.84f, 0.46f, 1.0f};
+        } else {
+            border = {0.58f, 0.34f, 0.34f, 0.88f};
+        }
+    }
+
+    rect(btn.x, btn.y, btn.w, btn.h, bg);
+    if (btn.enabled) {
+        rect(btn.x + 1.5f, btn.y + 1.5f, btn.w - 3.0f, 1.0f,
+             btn.hovered ? Vec4{1.0f, 0.94f, 0.72f, 0.36f} : Vec4{0.92f, 0.88f, 0.78f, 0.14f});
+    }
+    rect_outline(btn.x, btn.y, btn.w, btn.h, btn.hovered || btn.active ? 2.0f : 1.25f, border);
+
+    const bool has_icon = (btn.icon_idx < 32u) && has_msdf_atlas();
+    const bool has_hk   = (btn.hotkey != nullptr && btn.hotkey[0] != '\0');
+    const bool has_lbl  = (btn.label != nullptr && btn.label[0] != '\0');
+
+    if (has_hk) {
+        const float hk_scale = (btn.h >= 34.0f) ? 1.05f : 0.95f;
+        const float hkw = text_width(btn.hotkey, hk_scale);
+        text(btn.x + btn.w - hkw - 4.0f, btn.y + 3.0f, hk_scale, hk_col, btn.hotkey);
+    }
+
+    if (has_icon) {
+        const float icon_sz = (btn.h >= 36.0f) ? 14.0f : ((btn.h >= 24.0f) ? 12.0f : 10.0f);
+        if (btn.h >= 34.0f) {
+            icon(btn.x + 5.0f, btn.y + 3.5f, icon_sz, btn.icon_idx, ic_col);
+        } else {
+            icon(btn.x + 5.0f, btn.y + (btn.h - icon_sz) * 0.5f, icon_sz, btn.icon_idx, ic_col);
+        }
+    }
+
+    if (has_lbl) {
+        const float lbl_scale = (btn.h >= 34.0f) ? 1.15f : 1.08f;
+        const float ty = (btn.h >= 34.0f)
+            ? (btn.y + btn.h - text_height(lbl_scale) - 5.0f)
+            : (btn.y + (btn.h - text_height(lbl_scale)) * 0.5f);
+        const float tx = (has_icon && btn.h < 34.0f) ? (btn.x + 21.0f) : (btn.x + 5.0f);
+        text(tx, ty, lbl_scale, fg, btn.label);
+    }
+}
+
+void HudRenderer::draw_tooltip_card(float anchor_x, float anchor_y, const HudTooltipDesc& tip) noexcept {
+    if (!tip.title || tip.title[0] == '\0') return;
+
+    const bool has_costs = (tip.cost_food > 0 || tip.cost_timber > 0 || tip.cost_metal > 0 ||
+                            tip.cost_oil > 0 || tip.cost_wealth > 0 || tip.cost_knowledge > 0);
+    const bool has_age   = (tip.min_age > 0u);
+    const bool has_hint  = (tip.role_hint != nullptr && tip.role_hint[0] != '\0');
+    const bool has_dis   = (!tip.enabled && tip.disabled_reason != nullptr && tip.disabled_reason[0] != '\0');
+
+    // Split role_hint into up to 2 clean lines (~36 chars each)
+    char hint1[64]{};
+    char hint2[64]{};
+    if (has_hint) {
+        const std::size_t len = std::strlen(tip.role_hint);
+        if (len <= 36u) {
+            std::snprintf(hint1, sizeof(hint1), "%s", tip.role_hint);
+        } else {
+            std::size_t split = 36u;
+            while (split > 16u && tip.role_hint[split] != ' ') --split;
+            if (tip.role_hint[split] != ' ') split = 36u;
+            const std::size_t n1 = (split < sizeof(hint1) - 1u) ? split : (sizeof(hint1) - 1u);
+            std::memcpy(hint1, tip.role_hint, n1);
+            hint1[n1] = '\0';
+            const char* rest = tip.role_hint + split;
+            while (*rest == ' ') ++rest;
+            std::snprintf(hint2, sizeof(hint2), "%s", rest);
+        }
+    }
+
+    char cost_buf[128]{};
+    if (has_costs) {
+        std::size_t pos = 0u;
+        auto append_cost = [&](const char* tag, i32 v) {
+            if (v <= 0 || pos >= sizeof(cost_buf) - 1u) return;
+            const int n = std::snprintf(cost_buf + pos, sizeof(cost_buf) - pos,
+                                        "%s%s:%d", (pos > 0u ? "  " : ""), tag, v);
+            if (n > 0) pos += static_cast<std::size_t>(n);
+        };
+        append_cost("FD", tip.cost_food);
+        append_cost("TB", tip.cost_timber);
+        append_cost("MT", tip.cost_metal);
+        append_cost("OL", tip.cost_oil);
+        append_cost("WL", tip.cost_wealth);
+        append_cost("KN", tip.cost_knowledge);
+    }
+
+    float card_w = 274.0f;
+    const float title_w = text_width(tip.title, 1.35f) + 74.0f;
+    if (title_w > card_w) card_w = title_w;
+    if (has_costs) {
+        const float cw = text_width(cost_buf, 1.15f) + 22.0f;
+        if (cw > card_w) card_w = cw;
+    }
+    if (has_hint) {
+        const float hw1 = text_width(hint1, 1.10f) + 20.0f;
+        const float hw2 = (hint2[0] != '\0') ? (text_width(hint2, 1.10f) + 20.0f) : 0.0f;
+        if (hw1 > card_w) card_w = hw1;
+        if (hw2 > card_w) card_w = hw2;
+    }
+    if (card_w > 340.0f) card_w = 340.0f;
+
+    float card_h = 34.0f; // title + divider
+    if (has_costs || has_age) card_h += 18.0f;
+    if (has_hint)             card_h += (hint2[0] != '\0') ? 30.0f : 16.0f;
+    if (has_dis)              card_h += 22.0f;
+    card_h += 6.0f;
+
+    float tx = anchor_x - card_w * 0.5f;
+    float ty = anchor_y - card_h - 10.0f;
+    if (tx < 8.0f) tx = 8.0f;
+    if (tx + card_w > static_cast<float>(win_w_) - 8.0f) {
+        tx = static_cast<float>(win_w_) - card_w - 8.0f;
+    }
+    if (ty < 8.0f) ty = anchor_y + 16.0f;
+    if (ty + card_h > static_cast<float>(win_h_) - 8.0f) {
+        ty = static_cast<float>(win_h_) - card_h - 8.0f;
+    }
+
+    const Vec4 border = has_dis ? Vec4{0.88f, 0.32f, 0.28f, 0.96f}
+                                : Vec4{0.84f, 0.70f, 0.36f, 0.95f};
+    panel(tx, ty, card_w, card_h, {0.03f, 0.05f, 0.09f, 0.96f}, border, 1.5f);
+
+    float cy = ty + 8.0f;
+    text(tx + 10.0f, cy, 1.32f, {0.98f, 0.93f, 0.76f, 1.0f}, tip.title);
+    if (tip.hotkey && tip.hotkey[0] != '\0') {
+        char hk_buf[24]{};
+        std::snprintf(hk_buf, sizeof(hk_buf), "[%s]", tip.hotkey);
+        const float hkw = text_width(hk_buf, 1.12f);
+        text(tx + card_w - hkw - 10.0f, cy + 1.0f, 1.12f, {0.82f, 0.88f, 0.98f, 0.95f}, hk_buf);
+    }
+    cy += 17.0f;
+    rect(tx + 8.0f, cy, card_w - 16.0f, 1.0f, {0.78f, 0.66f, 0.34f, 0.34f});
+    cy += 6.0f;
+
+    if (has_costs || has_age) {
+        if (has_costs) {
+            const Vec4 cost_col = tip.affordable ? Vec4{0.86f, 0.95f, 0.78f, 0.96f}
+                                                 : Vec4{0.98f, 0.54f, 0.42f, 0.98f};
+            text(tx + 10.0f, cy, 1.12f, cost_col, cost_buf);
+        }
+        if (has_age) {
+            const u8 age_idx = (tip.min_age < 8u) ? tip.min_age : 7u;
+            char age_buf[24]{};
+            std::snprintf(age_buf, sizeof(age_buf), "AGE %s+", K_AGE_ROMAN[age_idx]);
+            const float aw = text_width(age_buf, 1.05f);
+            text(tx + card_w - aw - 10.0f, cy, 1.05f, {0.72f, 0.84f, 0.98f, 0.94f}, age_buf);
+        }
+        cy += 17.0f;
+    }
+
+    if (has_hint) {
+        text(tx + 10.0f, cy, 1.08f, {0.82f, 0.86f, 0.90f, 0.94f}, hint1);
+        cy += 14.0f;
+        if (hint2[0] != '\0') {
+            text(tx + 10.0f, cy, 1.08f, {0.82f, 0.86f, 0.90f, 0.94f}, hint2);
+            cy += 14.0f;
+        }
+    }
+
+    if (has_dis) {
+        rect(tx + 8.0f, cy, card_w - 16.0f, 18.0f, {0.36f, 0.08f, 0.08f, 0.90f});
+        rect_outline(tx + 8.0f, cy, card_w - 16.0f, 18.0f, 1.0f, {0.94f, 0.36f, 0.32f, 0.92f});
+        text(tx + 14.0f, cy + 4.0f, 1.08f, {1.0f, 0.78f, 0.74f, 1.0f}, tip.disabled_reason);
+    }
+}
+
+void HudRenderer::draw_production_queue(float x, float y, float w, float h,
+                                        const char* building_name,
+                                        const HudQueueItem* items,
+                                        u32 item_count,
+                                        float active_progress,
+                                        u32 total_queued) noexcept {
+    if (w <= 0.0f || h <= 0.0f) return;
+    panel(x, y, w, h, {0.035f, 0.055f, 0.090f, 0.90f}, {0.74f, 0.60f, 0.28f, 0.86f}, 1.25f);
+
+    const float clamped_prog = (active_progress < 0.0f) ? 0.0f : ((active_progress > 1.0f) ? 1.0f : active_progress);
+
+    char hdr[64]{};
+    std::snprintf(hdr, sizeof(hdr), "%s  QUEUE %u",
+                  (building_name && building_name[0] != '\0') ? building_name : "PRODUCTION",
+                  total_queued);
+    text(x + 8.0f, y + 6.0f, 1.15f, {0.95f, 0.88f, 0.64f, 1.0f}, hdr);
+
+    if (item_count == 0u || !items || total_queued == 0u) {
+        text(x + 8.0f, y + 24.0f, 1.08f, {0.62f, 0.68f, 0.74f, 0.85f}, "IDLE - SELECT UNIT TO TRAIN");
+        return;
+    }
+
+    // Radial progress timer + active icon on the left
+    const float r_cx = x + 26.0f;
+    const float r_cy = y + h * 0.5f + 7.0f;
+    const float r_rad = 15.0f;
+    ring(r_cx, r_cy, r_rad, r_rad, 3.0f, 0.16f, {0.30f, 0.36f, 0.44f, 0.85f});
+    if (clamped_prog > 0.01f) {
+        const float inner_r = 4.0f + (r_rad - 4.0f) * clamped_prog;
+        ring(r_cx, r_cy, inner_r, inner_r, 2.5f, 0.26f, {0.36f, 0.92f, 0.52f, 0.96f});
+    }
+    if (items[0].icon_idx < 32u && has_msdf_atlas()) {
+        icon(r_cx - 8.0f, r_cy - 8.0f, 16.0f, items[0].icon_idx, {0.98f, 0.95f, 0.84f, 1.0f});
+    }
+
+    // Active item label + percentage + segmented linear bar
+    const float bx = x + 48.0f;
+    const float bw = w - 56.0f;
+    char pct[48]{};
+    std::snprintf(pct, sizeof(pct), "%s %u%%",
+                  (items[0].label && items[0].label[0] != '\0') ? items[0].label : "TRAINING",
+                  static_cast<unsigned>(clamped_prog * 100.0f));
+    text(bx, y + 21.0f, 1.08f, {0.92f, 0.96f, 0.94f, 1.0f}, pct);
+
+    const float bar_y = y + 34.0f;
+    const float bar_h = 6.0f;
+    rect(bx, bar_y, bw, bar_h, {0.06f, 0.09f, 0.14f, 0.95f});
+    rect(bx, bar_y, bw * clamped_prog, bar_h, {0.34f, 0.88f, 0.50f, 0.96f});
+    rect_outline(bx, bar_y, bw, bar_h, 1.0f, {0.62f, 0.72f, 0.80f, 0.65f});
+
+    // Queued item icons row (up to 5 slots)
+    const u32 max_slots = (item_count < 5u) ? item_count : 5u;
+    const float slot_sz = 18.0f;
+    const float slot_y  = y + 44.0f;
+    if (slot_y + slot_sz <= y + h - 3.0f) {
+        for (u32 i = 0u; i < max_slots; ++i) {
+            const float sx = bx + static_cast<float>(i) * (slot_sz + 4.0f);
+            if (sx + slot_sz > x + w - 6.0f) break;
+            const bool is_head = (i == 0u);
+            rect(sx, slot_y, slot_sz, slot_sz,
+                 is_head ? Vec4{0.14f, 0.24f, 0.18f, 0.95f} : Vec4{0.08f, 0.11f, 0.16f, 0.90f});
+            rect_outline(sx, slot_y, slot_sz, slot_sz, 1.0f,
+                         is_head ? Vec4{0.42f, 0.92f, 0.56f, 0.95f} : Vec4{0.42f, 0.50f, 0.60f, 0.75f});
+            if (items[i].icon_idx < 32u && has_msdf_atlas()) {
+                icon(sx + 2.0f, slot_y + 2.0f, slot_sz - 4.0f, items[i].icon_idx, {0.94f, 0.90f, 0.78f, 0.95f});
+            }
+            if (items[i].count > 1u) {
+                char cnt[8]{};
+                std::snprintf(cnt, sizeof(cnt), "%u", static_cast<unsigned>(items[i].count));
+                text(sx + slot_sz - 7.0f, slot_y + slot_sz - 8.0f, 0.85f, {1.0f, 0.95f, 0.65f, 1.0f}, cnt);
+            }
+        }
     }
 }
 

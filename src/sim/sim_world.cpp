@@ -40,6 +40,25 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     }
     spatial_grid_->clear();
 
+    flowfield_ = match_arena.alloc<FlowfieldCache>(1);
+    if (flowfield_ == nullptr) {
+        return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+    auto ff_res = flowfield_->init(match_arena);
+    if (!ff_res.is_ok()) {
+        return ff_res;
+    }
+
+    orca_pref_vels_ = match_arena.alloc<Vec2fx>(MAX_ENTITIES);
+    orca_out_vels_ = match_arena.alloc<Vec2fx>(MAX_ENTITIES);
+    orca_move_active_ = match_arena.alloc<u8>(MAX_ENTITIES);
+    if (orca_pref_vels_ == nullptr || orca_out_vels_ == nullptr || orca_move_active_ == nullptr) {
+        return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+
+    surface_grid_ = nullptr;
+    game_db_ = nullptr;
+
     tick_graph_.reset();
 
     // Stage 0: Sim_BeginTick
@@ -177,7 +196,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         world->state_->players, world->state_->techs,
                         world->state_->territory_owner,
                         cmd.player_id, static_cast<BuildingType>(cmd.param_id),
-                        cmd.target_xz, false);
+                        cmd.target_xz, false,
+                        world->surface_grid_, world->game_db_);
                     break;
                 }
                 case CommandType::TrainUnit: {
@@ -185,7 +205,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     (void)building_enqueue_train(
                         world->state_->buildings, world->state_->players,
                         world->state_->techs, cmd.subject.raw,
-                        cmd.player_id, cmd.param_id);
+                        cmd.player_id, cmd.param_id,
+                        world->game_db_);
                     break;
                 }
                 case CommandType::ResearchTech: {
@@ -193,7 +214,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         (void)tech_try_research(
                             world->state_->players[cmd.player_id],
                             world->state_->techs[cmd.player_id],
-                            static_cast<u8>(cmd.param_id));
+                            static_cast<u8>(cmd.param_id),
+                            world->game_db_);
                     }
                     break;
                 }
@@ -203,7 +225,9 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                             world->state_->players[cmd.player_id],
                             world->state_->techs[cmd.player_id],
                             world->state_->buildings,
-                            &entities);
+                            &entities,
+                            cmd.player_id,
+                            world->game_db_);
                     }
                     break;
                 }
@@ -306,10 +330,196 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     if (!n1.is_ok()) return Result<void>::err(n1.error);
 
     // Stage 2: Sim_Kinematics
-    auto n2 = tick_graph_.add_node("Sim_Kinematics", this, [](void* user_ctx, JobSystem& js, MemoryArena&) noexcept {
+    auto n2 = tick_graph_.add_node("Sim_Kinematics", this, [](void* user_ctx, JobSystem& js, MemoryArena& scratch) noexcept {
         auto* world = static_cast<SimWorld*>(user_ctx);
         const u32 count = world->state_->entities.active_count;
         if (count == 0) return;
+
+        if (world->surface_grid_ != nullptr && world->flowfield_ != nullptr) {
+            EntityStore& entities = world->state_->entities;
+            const u32 cur_tick = world->state_->current_tick;
+
+            // Phase A: Deterministic FlowfieldCache sampling & preferred velocity computation
+            for (u32 d = 0u; d < count; ++d) {
+                world->orca_pref_vels_[d] = {};
+                world->orca_move_active_[d] = 0u;
+
+                if ((entities.flags[d] & EntityFlags::Alive) == 0u ||
+                    (entities.flags[d] & EntityFlags::PendingDestroy) != 0u) {
+                    continue;
+                }
+                const auto dom = static_cast<MovementDomain>(entities.domain[d]);
+                if (dom == MovementDomain::Static_Building) continue;
+
+                const u8 order = entities.current_order[d];
+                if (order != static_cast<u8>(OrderType::Move) &&
+                    order != static_cast<u8>(OrderType::AttackMove) &&
+                    order != static_cast<u8>(OrderType::AttackTarget) &&
+                    order != static_cast<u8>(OrderType::Guard) &&
+                    order != static_cast<u8>(OrderType::Patrol) &&
+                    order != static_cast<u8>(OrderType::Rebase)) {
+                    continue;
+                }
+
+                entities.flags[d] &= ~EntityFlags::Entrenched;
+
+                if (order == static_cast<u8>(OrderType::AttackTarget) &&
+                    entities.stance[d] == static_cast<u8>(StanceType::HoldGround)) {
+                    entities.velocity_xz[d] = {};
+                    entities.flags[d] &= ~EntityFlags::Moving;
+                    continue;
+                }
+
+                if (order == static_cast<u8>(OrderType::AttackTarget) ||
+                    order == static_cast<u8>(OrderType::Guard)) {
+                    EntityHandle th = entities.target_entity[d];
+                    if (entities.is_alive(th)) {
+                        u32 td = entities.resolve_dense(th);
+                        entities.target_pos_xz[d] = entities.prev_pos[td].xz();
+                    } else if (order == static_cast<u8>(OrderType::Guard)) {
+                        entities.current_order[d] = static_cast<u8>(OrderType::Idle);
+                        entities.target_entity[d] = NULL_ENTITY;
+                        entities.velocity_xz[d] = {};
+                        entities.flags[d] &= ~EntityFlags::Moving;
+                        continue;
+                    }
+                }
+
+                const Vec2fx delta = entities.target_pos_xz[d] - entities.curr_pos[d].xz();
+                const fx32 dist = delta.length();
+                fx32 eff_speed = entities.move_speed[d];
+                if ((entities.flags[d] & EntityFlags::ForcedMarch) != 0u) {
+                    eff_speed = fx32::from_raw(static_cast<i32>((static_cast<i64>(eff_speed.raw) * 135LL) / 100LL));
+                }
+                const fx32 step = integrate_dt_20hz(eff_speed);
+
+                if (order == static_cast<u8>(OrderType::Guard) && dist <= fx32::from_int(14)) {
+                    entities.velocity_xz[d] = {};
+                    entities.flags[d] &= ~EntityFlags::Moving;
+                    continue;
+                }
+
+                const bool is_air = (dom == MovementDomain::Air_Low_Rotary_Swarm ||
+                                     dom == MovementDomain::Air_High_Sortie ||
+                                     dom == MovementDomain::Ballistic_Exo);
+
+                if (is_air) {
+                    if (dist <= step) {
+                        entities.curr_pos[d].x = entities.target_pos_xz[d].x;
+                        entities.curr_pos[d].z = entities.target_pos_xz[d].z;
+                        entities.velocity_xz[d] = {};
+                        entities.flags[d] &= ~EntityFlags::Moving;
+                        if (order == static_cast<u8>(OrderType::Move) || order == static_cast<u8>(OrderType::Rebase)) {
+                            entities.current_order[d] = static_cast<u8>(OrderType::Idle);
+                            entities.flags[d] &= ~EntityFlags::AirRtb;
+                        }
+                    } else {
+                        world->orca_pref_vels_[d] = normalize_safe(delta) * eff_speed;
+                        world->orca_move_active_[d] = 1u;
+                    }
+                } else {
+                    const u32 goal_cx = flow_coord(entities.target_pos_xz[d].x);
+                    const u32 goal_cz = flow_coord(entities.target_pos_xz[d].z);
+                    const u32 cur_cx  = flow_coord(entities.curr_pos[d].x);
+                    const u32 cur_cz  = flow_coord(entities.curr_pos[d].z);
+
+                    if (world->flowfield_->cell_cost(flow_cell_index(goal_cx, goal_cz), dom) == 0xFFu) {
+                        entities.velocity_xz[d] = {};
+                        entities.flags[d] &= ~EntityFlags::Moving;
+                        continue;
+                    }
+
+                    if (cur_cx == goal_cx && cur_cz == goal_cz) {
+                        if (dist <= step) {
+                            entities.curr_pos[d].x = entities.target_pos_xz[d].x;
+                            entities.curr_pos[d].z = entities.target_pos_xz[d].z;
+                            entities.velocity_xz[d] = {};
+                            entities.flags[d] &= ~EntityFlags::Moving;
+                            if (order == static_cast<u8>(OrderType::Move) || order == static_cast<u8>(OrderType::Rebase)) {
+                                entities.current_order[d] = static_cast<u8>(OrderType::Idle);
+                                entities.flags[d] &= ~EntityFlags::AirRtb;
+                            }
+                        } else {
+                            world->orca_pref_vels_[d] = normalize_safe(delta) * eff_speed;
+                            world->orca_move_active_[d] = 1u;
+                        }
+                    } else {
+                        const FlowfieldSlotData* slot = world->flowfield_->acquire(goal_cx, goal_cz, dom, cur_tick, scratch);
+                        const Vec2fx fdir = (slot != nullptr) ? FlowfieldCache::sample_dir(*slot, entities.curr_pos[d].xz()) : Vec2fx{};
+                        if (fdir.x.raw != 0 || fdir.z.raw != 0) {
+                            world->orca_pref_vels_[d] = fdir * eff_speed;
+                            world->orca_move_active_[d] = 1u;
+                        } else {
+                            entities.velocity_xz[d] = {};
+                            entities.flags[d] &= ~EntityFlags::Moving;
+                        }
+                    }
+                }
+            }
+
+            // Phase B: Parallel deterministic ORCA local avoidance
+            world->spatial_grid_->build(entities);
+            OrcaParams orca_params{};
+            step_orca_parallel(
+                entities,
+                *world->spatial_grid_,
+                world->orca_pref_vels_,
+                world->orca_out_vels_,
+                count,
+                orca_params,
+                js);
+
+            // Phase C: Parallel deterministic position integration with surface-domain guard
+            js.parallel_for_deterministic(count, 128, [world](u32 begin, u32 end, u32, MemoryArena&) noexcept {
+                EntityStore& ents = world->state_->entities;
+                for (u32 d = begin; d < end; ++d) {
+                    if (world->orca_move_active_[d] == 0u) continue;
+                    Vec2fx vel = world->orca_out_vels_[d];
+                    fx32 nx = clamp_fx(ents.curr_pos[d].x + integrate_dt_20hz(vel.x), fx32::zero(), fx32::from_int(4095));
+                    fx32 nz = clamp_fx(ents.curr_pos[d].z + integrate_dt_20hz(vel.z), fx32::zero(), fx32::from_int(4095));
+
+                    const auto dom = static_cast<MovementDomain>(ents.domain[d]);
+                    const bool is_air = (dom == MovementDomain::Air_Low_Rotary_Swarm ||
+                                         dom == MovementDomain::Air_High_Sortie ||
+                                         dom == MovementDomain::Ballistic_Exo);
+                    if (!is_air) {
+                        auto passable = [world, dom](fx32 px, fx32 pz) noexcept -> bool {
+                            return world->flowfield_->cell_cost(flow_cell_index(flow_coord(px), flow_coord(pz)), dom) != 0xFFu;
+                        };
+                        if (!passable(nx, nz)) {
+                            const Vec2fx pv = world->orca_pref_vels_[d];
+                            const fx32 pnx = clamp_fx(ents.curr_pos[d].x + integrate_dt_20hz(pv.x), fx32::zero(), fx32::from_int(4095));
+                            const fx32 pnz = clamp_fx(ents.curr_pos[d].z + integrate_dt_20hz(pv.z), fx32::zero(), fx32::from_int(4095));
+                            if (passable(pnx, pnz)) {
+                                vel = pv;
+                                nx = pnx;
+                                nz = pnz;
+                            } else if (passable(pnx, ents.curr_pos[d].z)) {
+                                vel = Vec2fx{pv.x, fx32::zero()};
+                                nx = pnx;
+                                nz = ents.curr_pos[d].z;
+                            } else if (passable(ents.curr_pos[d].x, pnz)) {
+                                vel = Vec2fx{fx32::zero(), pv.z};
+                                nx = ents.curr_pos[d].x;
+                                nz = pnz;
+                            } else {
+                                vel = {};
+                                nx = ents.curr_pos[d].x;
+                                nz = ents.curr_pos[d].z;
+                            }
+                        }
+                    }
+
+                    ents.velocity_xz[d] = vel;
+                    ents.curr_pos[d].x = nx;
+                    ents.curr_pos[d].z = nz;
+                    if (vel.x.raw != 0 || vel.z.raw != 0) {
+                        ents.curr_heading[d] = turn_towards_bam(ents.curr_heading[d], Vec2fx::heading_of(vel), 4096u);
+                    }
+                }
+            });
+            return;
+        }
 
         js.parallel_for_deterministic(count, 128, [world](u32 begin, u32 end, u32, MemoryArena&) noexcept {
             EntityStore& entities = world->state_->entities;
@@ -424,7 +634,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
         world->state_->total_spawned += buildings_step_tick(
             world->state_->buildings, world->state_->entities,
             world->state_->players, world->state_->techs,
-            world->state_->territory_owner, nullptr);
+            world->state_->territory_owner, world->surface_grid_, world->game_db_);
         if ((world->state_->current_tick % 20u) == 0u) {
             (void)step_general_craft_and_aura_tick(world->state_->entities);
             // Aircraft fuel (Craft) drain & automatic RTB to nearest friendly Airbase
@@ -481,6 +691,28 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     if (!d2.is_ok()) return d2;
 
     return tick_graph_.compile();
+}
+
+void SimWorld::set_surface_grid(std::span<const u8> grid) noexcept {
+    if (grid.empty() || grid.size() < FLOW_CELL_COUNT) {
+        surface_grid_ = nullptr;
+        return;
+    }
+    surface_grid_ = grid.data();
+    if (flowfield_ != nullptr) {
+        flowfield_->set_surface_grid(grid);
+    }
+    if (state_ != nullptr) {
+        state_->buildings.territory_dirty = 1u;
+    }
+}
+
+void SimWorld::set_surface_grid(const u8* grid, u32 cell_count) noexcept {
+    if (grid == nullptr || cell_count < FLOW_CELL_COUNT) {
+        surface_grid_ = nullptr;
+        return;
+    }
+    set_surface_grid(std::span<const u8>{grid, cell_count});
 }
 
 void SimWorld::step_tick(JobSystem& js, Profiler* profiler) noexcept {

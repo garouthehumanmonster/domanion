@@ -8,10 +8,13 @@
 
 namespace ron {
 
-inline constexpr u32 MAX_BUILDINGS      = 2048u;
-inline constexpr u32 BUILDING_QUEUE_CAP = 8u;
-inline constexpr u8  NUM_AGES           = 8u;
-inline constexpr u8  NUM_TECHS          = 20u; // 16 standard + 4 Future Techs
+namespace db { class GameDb; }
+
+inline constexpr u32 MAX_BUILDINGS         = 2048u;
+inline constexpr u32 BUILDING_QUEUE_CAP    = 8u;
+inline constexpr u8  MAX_BUILDING_GARRISON = 6u;
+inline constexpr u8  NUM_AGES              = 8u;
+inline constexpr u8  NUM_TECHS             = 20u; // 16 standard + 4 Future Techs
 
 enum class BuildingType : u16 {
     CityCenter   = 0,
@@ -149,6 +152,8 @@ struct RON_CACHE_ALIGN BuildingStore {
     Vec2fx       rally_point_xz[MAX_BUILDINGS];
     EntityHandle mirror_entity[MAX_BUILDINGS];
     u8           garrison_count[MAX_BUILDINGS];
+    u16          garrison_archetype[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
+    u16          garrison_hp[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
 
     void init() noexcept;
     u32 find_by_uid(u32 building_uid) const noexcept;
@@ -165,11 +170,16 @@ const BuildingSpec&  get_building_spec(BuildingType type) noexcept;
 const UnitTrainSpec& get_unit_train_spec(u16 archetype_id) noexcept;
 const TechSpec&      get_tech_spec(u8 tech_id) noexcept;
 
+BuildingSpec  resolve_building_spec(BuildingType type, const db::GameDb* game_db_or_null = nullptr) noexcept;
+UnitTrainSpec resolve_unit_train_spec(u16 archetype_id, const db::GameDb* game_db_or_null = nullptr) noexcept;
+TechSpec      resolve_tech_spec(u8 tech_id, const db::GameDb* game_db_or_null = nullptr) noexcept;
+
 // Escalating duplicate cost (Rise of Nations: +10% per existing building of same type)
 ResourceBundle compute_escalated_building_cost(
     const BuildingStore& buildings,
     u8 player_id,
-    BuildingType type) noexcept;
+    BuildingType type,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // City Growth Tier (0 = Small, 1 = Large, 2 = Major) based on nearby player buildings & Age
 u8 compute_city_tier(
@@ -177,7 +187,7 @@ u8 compute_city_tier(
     u32 city_idx,
     u8 player_age) noexcept;
 
-// Place a building (validates Age, resources, territory, spawns Static_Building mirror entity).
+// Place a building (validates Age, resources, territory, coastal Dock check, spawns mirror entity).
 Result<u32> building_place(
     BuildingStore& buildings,
     EntityStore& entities,
@@ -187,7 +197,9 @@ Result<u32> building_place(
     u8 player_id,
     BuildingType type,
     Vec2fx pos_xz,
-    bool instant_complete = false) noexcept;
+    bool instant_complete = false,
+    const u8* surface_grid_or_null = nullptr,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Enqueue a unit for training at a completed building.
 Result<void> building_enqueue_train(
@@ -196,20 +208,24 @@ Result<void> building_enqueue_train(
     const TechState (&techs)[MAX_PLAYERS],
     u32 building_uid,
     u8 player_id,
-    u16 unit_archetype_id) noexcept;
+    u16 unit_archetype_id,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Research a tech bit for player_id (checks Age, prereqs, resources, updates bonuses).
 Result<void> tech_try_research(
     PlayerEconState& player,
     TechState& tech,
-    u8 tech_id) noexcept;
+    u8 tech_id,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Advance player_id to current_age + 1 (Age I -> Age VIII) with automatic global unit/building upgrade.
 Result<void> tech_try_advance_age(
     PlayerEconState& player,
     TechState& tech,
     BuildingStore& buildings,
-    EntityStore* entities_or_null = nullptr) noexcept;
+    EntityStore* entities_or_null = nullptr,
+    u8 player_id = 0u,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Choose Senate Government (1..6) and spawn/refresh Patriot unit at player's Senate/CityCenter.
 Result<void> senate_choose_government(
@@ -234,11 +250,10 @@ u32 buildings_step_tick(
     PlayerEconState (&players)[MAX_PLAYERS],
     const TechState (&techs)[MAX_PLAYERS],
     u8 (&territory_owner)[TERRITORY_CELLS],
-    const u8* surface_grid_or_null = nullptr) noexcept;
+    const u8* surface_grid_or_null = nullptr,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Phase C: CityCenter/Fort Garrisoning (max 6 units per building)
-inline constexpr u8 MAX_BUILDING_GARRISON = 6u;
-
 bool building_garrison_unit(
     BuildingStore& buildings,
     EntityStore& entities,
@@ -248,7 +263,8 @@ bool building_garrison_unit(
 u32 building_ungarrison_all(
     BuildingStore& buildings,
     EntityStore& entities,
-    u32 building_idx) noexcept;
+    u32 building_idx,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 // Step 1 Gameplay Vertical Slice: City Capture, Garrison Fire, Citizen Build Boost, Unit Separation
 struct CityCaptureResult {

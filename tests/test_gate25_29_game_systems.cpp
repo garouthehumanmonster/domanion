@@ -1056,3 +1056,289 @@ RON_TEST(Game_RoN2026_Diplomacy_Spy_General_Air_Formation) {
     world.step_tick(js);
     RON_EXPECT_TRUE((world.entities().flags[ed] & EntityFlags::Moving) != 0u);
 }
+
+// -------------------------------------------------------------------------
+// Sprint 1: Age-Up Player Filtering, Garrison Archetype/HP Preservation,
+//           Coastal Dock Placement, Flowfield/ORCA Water-Channel Navigation
+//           and 200-Tick 1v4v8 Worker Determinism
+// -------------------------------------------------------------------------
+RON_TEST(Sprint1_AgeUpIsolation_And_GarrisonPreservation) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1u).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1u, &mem).is_ok());
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 0x51A9E1ULL).is_ok());
+
+    econ_init_player(world.state().players[0], true);
+    econ_init_player(world.state().players[1], true);
+    world.state().players[0].stockpile = ResourceBundle::from_units(5000, 5000, 5000, 5000, 5000, 5000);
+    world.state().players[1].stockpile = ResourceBundle::from_units(5000, 5000, 5000, 5000, 5000, 5000);
+
+    auto b0 = building_place(world.state().buildings, world.entities(), world.state().players, world.state().techs,
+        world.state().territory_owner, 0u, BuildingType::CityCenter, { fx32::from_int(800), fx32::from_int(800) }, true);
+    auto b1 = building_place(world.state().buildings, world.entities(), world.state().players, world.state().techs,
+        world.state().territory_owner, 1u, BuildingType::CityCenter, { fx32::from_int(2400), fx32::from_int(2400) }, true);
+    RON_CHECK(b0.is_ok());
+    RON_CHECK(b1.is_ok());
+
+    SpawnParams sp0{};
+    sp0.player_id = 0u; sp0.archetype_id = ARCHETYPE_INFANTRY; sp0.domain = MovementDomain::Land_Infantry;
+    sp0.pos = Vec3fx::from_xz({ fx32::from_int(840), fx32::from_int(800) }, fx32::zero());
+    sp0.move_speed = fx32::from_int(7); sp0.radius = fx32::one(); sp0.max_hp = 100;
+    auto u0 = world.entities().spawn(sp0);
+    RON_CHECK(u0.is_ok());
+
+    SpawnParams sp1 = sp0;
+    sp1.player_id = 1u;
+    sp1.pos = Vec3fx::from_xz({ fx32::from_int(2440), fx32::from_int(2400) }, fx32::zero());
+    auto u1 = world.entities().spawn(sp1);
+    RON_CHECK(u1.is_ok());
+
+    const u32 b0_idx = world.state().buildings.find_by_uid(b0.value);
+    const u32 b1_idx = world.state().buildings.find_by_uid(b1.value);
+    const i32 b0_hp_before = world.state().buildings.max_hp[b0_idx];
+    const i32 b1_hp_before = world.state().buildings.max_hp[b1_idx];
+    const i32 u0_hp_before = world.entities().max_hp[world.entities().resolve_dense(u0.value)];
+    const i32 u1_hp_before = world.entities().max_hp[world.entities().resolve_dense(u1.value)];
+
+    // (a) P0 Age-up must buff P0 buildings (+10%) and units (+12%), never P1
+    RON_CHECK(tech_try_advance_age(
+        world.state().players[0], world.state().techs[0], world.state().buildings, &world.entities(), 0u).is_ok());
+
+    RON_EXPECT_EQ(world.state().buildings.max_hp[b0_idx], b0_hp_before + (b0_hp_before / 10));
+    RON_EXPECT_EQ(world.state().buildings.max_hp[b1_idx], b1_hp_before);
+    RON_EXPECT_EQ(world.entities().max_hp[world.entities().resolve_dense(u0.value)], u0_hp_before + (u0_hp_before * 12) / 100);
+    RON_EXPECT_EQ(world.entities().max_hp[world.entities().resolve_dense(u1.value)], u1_hp_before);
+
+    // (b) Garrison Cavalry, Citizen, General with distinct HPs -> ungarrison returns exact archetype_id & hp
+    SpawnParams sp_cav{};
+    sp_cav.player_id = 0u; sp_cav.archetype_id = ARCHETYPE_CAVALRY; sp_cav.domain = MovementDomain::Land_Heavy;
+    sp_cav.pos = Vec3fx::from_xz({ fx32::from_int(820), fx32::from_int(810) }, fx32::zero());
+    sp_cav.move_speed = fx32::from_int(12); sp_cav.radius = fx32::from_int(2); sp_cav.max_hp = 150;
+    auto h_cav = world.entities().spawn(sp_cav);
+    RON_CHECK(h_cav.is_ok());
+    world.entities().hp[world.entities().resolve_dense(h_cav.value)] = 97;
+
+    SpawnParams sp_cit{};
+    sp_cit.player_id = 0u; sp_cit.archetype_id = ARCHETYPE_CITIZEN; sp_cit.domain = MovementDomain::Land_Infantry;
+    sp_cit.pos = Vec3fx::from_xz({ fx32::from_int(822), fx32::from_int(810) }, fx32::zero());
+    sp_cit.move_speed = fx32::from_int(8); sp_cit.radius = fx32::one(); sp_cit.max_hp = 60;
+    auto h_cit = world.entities().spawn(sp_cit);
+    RON_CHECK(h_cit.is_ok());
+    world.entities().hp[world.entities().resolve_dense(h_cit.value)] = 43;
+
+    SpawnParams sp_gen{};
+    sp_gen.player_id = 0u; sp_gen.archetype_id = ARCHETYPE_GENERAL; sp_gen.domain = MovementDomain::Land_Infantry;
+    sp_gen.pos = Vec3fx::from_xz({ fx32::from_int(824), fx32::from_int(810) }, fx32::zero());
+    sp_gen.move_speed = fx32::from_int(10); sp_gen.radius = fx32::one(); sp_gen.max_hp = 220; sp_gen.max_capacitor = GENERAL_MAX_CRAFT;
+    auto h_gen = world.entities().spawn(sp_gen);
+    RON_CHECK(h_gen.is_ok());
+    world.entities().hp[world.entities().resolve_dense(h_gen.value)] = 185;
+
+    RON_EXPECT_TRUE(building_garrison_unit(world.state().buildings, world.entities(), b0_idx, h_cav.value));
+    RON_EXPECT_TRUE(building_garrison_unit(world.state().buildings, world.entities(), b0_idx, h_cit.value));
+    RON_EXPECT_TRUE(building_garrison_unit(world.state().buildings, world.entities(), b0_idx, h_gen.value));
+    RON_EXPECT_EQ(world.state().buildings.garrison_count[b0_idx], 3u);
+
+    world.entities().sweep_pending_destroys();
+
+    const u32 ungar = building_ungarrison_all(world.state().buildings, world.entities(), b0_idx);
+    RON_EXPECT_EQ(ungar, 3u);
+    RON_EXPECT_EQ(world.state().buildings.garrison_count[b0_idx], 0u);
+
+    bool found_cav = false, found_cit = false, found_gen = false;
+    for (u32 d = 0u; d < world.entities().active_count; ++d) {
+        if ((world.entities().flags[d] & EntityFlags::Alive) == 0u) continue;
+        if (world.entities().player_id[d] != 0u) continue;
+        if (world.entities().archetype_id[d] == ARCHETYPE_CAVALRY && world.entities().hp[d] == 97) found_cav = true;
+        if (world.entities().archetype_id[d] == ARCHETYPE_CITIZEN && world.entities().hp[d] == 43) found_cit = true;
+        if (world.entities().archetype_id[d] == ARCHETYPE_GENERAL && world.entities().hp[d] == 185) found_gen = true;
+    }
+    RON_EXPECT_TRUE(found_cav);
+    RON_EXPECT_TRUE(found_cit);
+    RON_EXPECT_TRUE(found_gen);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint1_FlowfieldWaterChannel_NavalDomain_And_CoastalDock) {
+    using namespace ron;
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1u).is_ok());
+    JobSystem js;
+    RON_CHECK(js.init(1u, &mem).is_ok());
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 0x51F100ULL).is_ok());
+
+    u8* surf = mem.match.alloc<u8>(FLOW_CELL_COUNT);
+    RON_CHECK(surf != nullptr);
+    std::memset(surf, FLOW_SURF_LAND, FLOW_CELL_COUNT);
+
+    // Carve a vertical water channel along cx in [98..102], cz in [0..108] (leaving a land bridge at cz >= 109)
+    for (u32 cz = 0u; cz <= 108u; ++cz) {
+        for (u32 cx = 98u; cx <= 102u; ++cx) {
+            surf[flow_cell_index(cx, cz)] = FLOW_SURF_DEEP_WATER;
+        }
+    }
+    world.set_surface_grid(surf, FLOW_CELL_COUNT);
+
+    // (e) Dock placement fails inland and succeeds on coastline (<= 24 m from water)
+    econ_init_player(world.state().players[0], true);
+    world.state().players[0].stockpile = ResourceBundle::from_units(5000, 5000, 5000, 5000, 5000, 5000);
+    // Inland: cx = 50 -> x = 404 m (far from channel at cx = 98 -> x = 784 m)
+    auto dock_inland = building_place(
+        world.state().buildings, world.entities(), world.state().players, world.state().techs,
+        world.state().territory_owner, 0u, BuildingType::Dock,
+        { fx32::from_int(404), fx32::from_int(404) }, true, surf);
+    RON_EXPECT_TRUE(dock_inland.is_err());
+
+    // Coastline: cx = 97 -> x = 780 m (adjacent to water cell cx = 98 -> center 788 m, dist 8 m <= 24 m)
+    auto dock_coast = building_place(
+        world.state().buildings, world.entities(), world.state().players, world.state().techs,
+        world.state().territory_owner, 0u, BuildingType::Dock,
+        { fx32::from_int(780), fx32::from_int(404) }, true, surf);
+    RON_EXPECT_TRUE(dock_coast.is_ok());
+
+    // (c) Land unit starts on west bank (cx=94, cz=100 -> x=756, z=804), ordered to east bank (cx=106, cz=100 -> x=852, z=804)
+    SpawnParams sp_land{};
+    sp_land.player_id = 0u; sp_land.archetype_id = ARCHETYPE_INFANTRY; sp_land.domain = MovementDomain::Land_Infantry;
+    sp_land.pos = Vec3fx::from_xz({ fx32::from_int(756), fx32::from_int(804) }, fx32::zero());
+    sp_land.move_speed = fx32::from_int(12); sp_land.radius = fx32::one(); sp_land.max_hp = 100;
+    auto h_land = world.entities().spawn(sp_land);
+    RON_CHECK(h_land.is_ok());
+
+    SimCommand cmd_land{};
+    cmd_land.execute_tick = 0u;
+    cmd_land.sequence_id = 1u;
+    cmd_land.subject = h_land.value;
+    cmd_land.type = CommandType::Move;
+    cmd_land.target_xz = { fx32::from_int(852), fx32::from_int(804) };
+    RON_CHECK(world.command_bus().enqueue(cmd_land).is_ok());
+
+    // (d) Naval unit starts in water channel (cx=100, cz=50 -> x=804, z=404), ordered onto land (x=404, z=404)
+    SpawnParams sp_ship{};
+    sp_ship.player_id = 0u; sp_ship.archetype_id = ARCHETYPE_WARSHIP; sp_ship.domain = MovementDomain::Naval_Deep;
+    sp_ship.pos = Vec3fx::from_xz({ fx32::from_int(804), fx32::from_int(404) }, fx32::zero());
+    sp_ship.move_speed = fx32::from_int(10); sp_ship.radius = fx32::from_int(3); sp_ship.max_hp = 380;
+    auto h_ship = world.entities().spawn(sp_ship);
+    RON_CHECK(h_ship.is_ok());
+
+    SimCommand cmd_ship{};
+    cmd_ship.execute_tick = 0u;
+    cmd_ship.sequence_id = 2u;
+    cmd_ship.subject = h_ship.value;
+    cmd_ship.type = CommandType::Move;
+    cmd_ship.target_xz = { fx32::from_int(404), fx32::from_int(404) };
+    RON_CHECK(world.command_bus().enqueue(cmd_ship).is_ok());
+
+    bool land_ever_touched_water = false;
+    bool ship_ever_touched_land  = false;
+    bool land_routed_south       = false;
+
+    for (u32 t = 0u; t < 600u; ++t) {
+        world.step_tick(js);
+        const u32 ld = world.entities().resolve_dense(h_land.value);
+        const u32 sd = world.entities().resolve_dense(h_ship.value);
+        RON_CHECK(ld != INVALID_DENSE_IDX && sd != INVALID_DENSE_IDX);
+
+        const u32 lcx = flow_coord(world.entities().curr_pos[ld].x);
+        const u32 lcz = flow_coord(world.entities().curr_pos[ld].z);
+        if (surf[flow_cell_index(lcx, lcz)] == FLOW_SURF_DEEP_WATER) {
+            land_ever_touched_water = true;
+        }
+        if (lcz >= 109u) {
+            land_routed_south = true;
+        }
+
+        const u32 scx = flow_coord(world.entities().curr_pos[sd].x);
+        const u32 scz = flow_coord(world.entities().curr_pos[sd].z);
+        if (surf[flow_cell_index(scx, scz)] != FLOW_SURF_DEEP_WATER) {
+            ship_ever_touched_land = true;
+        }
+    }
+
+    const u32 ld_end = world.entities().resolve_dense(h_land.value);
+    RON_EXPECT_TRUE(!land_ever_touched_water);
+    RON_EXPECT_TRUE(land_routed_south);
+    RON_EXPECT_TRUE(flow_coord(world.entities().curr_pos[ld_end].x) >= 103u);
+    RON_EXPECT_TRUE(!ship_ever_touched_land);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint1_FlowfieldOrca_200Tick_Determinism_1v4v8) {
+    using namespace ron;
+    constexpr u32 UNIT_COUNT = 64u;
+    constexpr u32 TICKS = 200u;
+    constexpr u64 SEED = 0x51D37E01ULL;
+
+    auto run_sim = [](u32 workers) -> u64 {
+        EngineMemory mem;
+        RON_ALWAYS_ASSERT(mem.init_all(workers).is_ok(), "mem.init_all");
+        JobSystem js;
+        RON_ALWAYS_ASSERT(js.init(workers, &mem).is_ok(), "js.init");
+        SimWorld world;
+        RON_ALWAYS_ASSERT(world.init(mem.match, SEED).is_ok(), "world.init");
+
+        u8* surf = mem.match.alloc<u8>(FLOW_CELL_COUNT);
+        RON_ALWAYS_ASSERT(surf != nullptr, "alloc surf");
+        std::memset(surf, FLOW_SURF_LAND, FLOW_CELL_COUNT);
+        for (u32 cz = 60u; cz <= 140u; ++cz) {
+            for (u32 cx = 120u; cx <= 126u; ++cx) {
+                surf[flow_cell_index(cx, cz)] = FLOW_SURF_DEEP_WATER;
+            }
+        }
+        world.set_surface_grid(surf, FLOW_CELL_COUNT);
+
+        u32 seq = 1u;
+        for (u32 i = 0u; i < UNIT_COUNT; ++i) {
+            const bool west = (i < UNIT_COUNT / 2u);
+            SpawnParams sp{};
+            sp.player_id = west ? 0u : 1u;
+            sp.archetype_id = (i % 2u == 0u) ? ARCHETYPE_INFANTRY : ARCHETYPE_CAVALRY;
+            sp.domain = (i % 2u == 0u) ? MovementDomain::Land_Infantry : MovementDomain::Land_Heavy;
+            const i32 sx = west ? (840 + static_cast<i32>((i % 8u) * 8u)) : (1080 + static_cast<i32>((i % 8u) * 8u));
+            const i32 sz = 720 + static_cast<i32>((i / 8u) * 10u);
+            sp.pos = Vec3fx::from_xz({ fx32::from_int(sx), fx32::from_int(sz) }, fx32::zero());
+            sp.move_speed = fx32::from_int(10);
+            sp.radius = fx32::one();
+            sp.max_hp = 120;
+            auto h = world.entities().spawn(sp);
+            RON_ALWAYS_ASSERT(h.is_ok(), "spawn unit");
+
+            SimCommand cmd{};
+            cmd.execute_tick = 0u;
+            cmd.sequence_id = seq++;
+            cmd.subject = h.value;
+            cmd.type = CommandType::Move;
+            cmd.target_xz = west ? Vec2fx{ fx32::from_int(1120), fx32::from_int(800) }
+                                 : Vec2fx{ fx32::from_int(820),  fx32::from_int(800) };
+            RON_ALWAYS_ASSERT(world.command_bus().enqueue(cmd).is_ok(), "enqueue move");
+        }
+
+        {
+            ron::test::ScopedNoHeapAlloc no_alloc_guard;
+            const u64 allocs_before = ron::test::heap_alloc_count();
+            for (u32 t = 0u; t < TICKS; ++t) {
+                world.step_tick(js);
+            }
+            RON_ALWAYS_ASSERT(ron::test::heap_alloc_count() == allocs_before,
+                              "Heap allocation occurred during Flowfield+ORCA step_tick");
+        }
+
+        const u64 h = world.compute_state_hash();
+        js.shutdown();
+        mem.shutdown_all();
+        return h;
+    };
+
+    const u64 h1 = run_sim(1u);
+    const u64 h4 = run_sim(4u);
+    const u64 h8 = run_sim(8u);
+    RON_EXPECT_EQ(h1, h4);
+    RON_EXPECT_EQ(h1, h8);
+}

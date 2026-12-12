@@ -4,6 +4,9 @@
 #include "entity_soa.hpp"
 #include "command_bus.hpp"
 #include "spatial_grid.hpp"
+#include "flowfield.hpp"
+#include "orca_steering.hpp"
+#include "game_db.hpp"
 #include "economy_territory.hpp"
 #include "buildings_tech.hpp"
 #include "combat_projectiles.hpp"
@@ -73,9 +76,24 @@ public:
     const SpatialGrid& spatial_grid() const noexcept { return *spatial_grid_; }
     SpatialGrid& spatial_grid() noexcept { return *spatial_grid_; }
 
+    void set_surface_grid(std::span<const u8> grid) noexcept;
+    void set_surface_grid(const u8* grid, u32 cell_count) noexcept;
+    void set_game_db(const db::GameDb* db) noexcept { game_db_ = db; }
+
+    const u8* surface_grid() const noexcept { return surface_grid_; }
+    const db::GameDb* game_db() const noexcept { return game_db_; }
+    FlowfieldCache* flowfield() noexcept { return flowfield_; }
+    const FlowfieldCache* flowfield() const noexcept { return flowfield_; }
+
 private:
     SimState* state_{nullptr};
     SpatialGrid* spatial_grid_{nullptr};
+    FlowfieldCache* flowfield_{nullptr};
+    const u8* surface_grid_{nullptr};
+    const db::GameDb* game_db_{nullptr};
+    Vec2fx* orca_pref_vels_{nullptr};
+    Vec2fx* orca_out_vels_{nullptr};
+    u8* orca_move_active_{nullptr};
     CommandBus cmd_bus_{};
     TaskGraph tick_graph_{};
 };

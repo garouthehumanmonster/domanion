@@ -619,6 +619,33 @@ static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, flo
     }
 }
 
+static void rasterize_surface_grid(const HeightSampler& sampler, std::vector<u8>& out_grid) {
+    out_grid.assign(FLOW_CELL_COUNT, FLOW_SURF_LAND);
+    constexpr float TAN_38_SQ = 0.7812856265f * 0.7812856265f;
+    for (u32 cz = 0u; cz < FLOW_GRID_DIM; ++cz) {
+        const float wz = static_cast<float>(cz) * static_cast<float>(FLOW_CELL_SIZE_M) + 4.0f;
+        for (u32 cx = 0u; cx < FLOW_GRID_DIM; ++cx) {
+            const float wx = static_cast<float>(cx) * static_cast<float>(FLOW_CELL_SIZE_M) + 4.0f;
+            const float y = sampler.height_m(wx, wz);
+            u8 surf = FLOW_SURF_LAND;
+            if (y < 0.5f) {
+                surf = FLOW_SURF_DEEP_WATER;
+            } else {
+                const float hx0 = sampler.height_m(std::max(0.0f, wx - 8.0f), wz);
+                const float hx1 = sampler.height_m(std::min(4095.0f, wx + 8.0f), wz);
+                const float hz0 = sampler.height_m(wx, std::max(0.0f, wz - 8.0f));
+                const float hz1 = sampler.height_m(wx, std::min(4095.0f, wz + 8.0f));
+                const float gx = (hx1 - hx0) * (1.0f / 16.0f);
+                const float gz = (hz1 - hz0) * (1.0f / 16.0f);
+                if (gx * gx + gz * gz > TAN_38_SQ) {
+                    surf = FLOW_SURF_CLIFF;
+                }
+            }
+            out_grid[flow_cell_index(cx, cz)] = surf;
+        }
+    }
+}
+
 static bool setup_skirmish_match(
     SimWorld& world,
     bridge::SimBridge& sim_bridge,
@@ -626,6 +653,8 @@ static bool setup_skirmish_match(
     JobSystem& job_sys,
     MemoryArena& match_arena,
     const HeightSampler& sampler,
+    std::span<const u8> surface_grid,
+    const db::GameDb* game_db,
     int num_players,
     u64 seed,
     int player_nation,
@@ -639,6 +668,8 @@ static bool setup_skirmish_match(
     hud.cancel_all_modes();
 
     if (!world.init(match_arena, seed).is_ok()) return false;
+    world.set_surface_grid(surface_grid);
+    world.set_game_db(game_db);
     if (!sim_bridge.init(match_arena).is_ok()) return false;
 
     Site sites[8]{};
@@ -659,12 +690,14 @@ static bool setup_skirmish_match(
         (void)building_place(
             world.state().buildings, world.entities(),
             world.state().players, world.state().techs, world.state().territory_owner,
-            static_cast<u8>(p), BuildingType::CityCenter, cap_xz, true);
+            static_cast<u8>(p), BuildingType::CityCenter, cap_xz, true,
+            world.surface_grid(), world.game_db());
         (void)building_place(
             world.state().buildings, world.entities(),
             world.state().players, world.state().techs, world.state().territory_owner,
             static_cast<u8>(p), BuildingType::Barracks,
-            { cap_xz.x + fx32::from_int(32), cap_xz.z }, true);
+            { cap_xz.x + fx32::from_int(32), cap_xz.z }, true,
+            world.surface_grid(), world.game_db());
 
         // Phase C: 2 starting Citizen gatherers near capital
         for (int c = 0; c < 2; ++c) {
@@ -916,6 +949,16 @@ int main(int argc, char** argv) {
                            sizeof(FrameUniforms), ssbo_align, ubo_align)) return 5;
     ledger.freeze();
 
+    std::vector<u8> surface_grid;
+    rasterize_surface_grid(sampler, surface_grid);
+
+    db::GameDb game_db;
+    const std::string db_path = find_asset_path("assets/compiled/game.dbbin");
+    const db::GameDb* game_db_ptr = nullptr;
+    if (game_db.load_file(db_path.c_str(), engine_mem.permanent).is_ok() && game_db.is_valid()) {
+        game_db_ptr = &game_db;
+    }
+
     SimWorld world;
     bridge::SimBridge sim_bridge;
     bridge::StepAccumulator step_acc;
@@ -926,7 +969,7 @@ int main(int argc, char** argv) {
     std::vector<WorldProp> world_props;
 
     if (!setup_skirmish_match(world, sim_bridge, hud, job_sys, engine_mem.match,
-                              sampler, num_players, seed, player_nation, world_props,
+                              sampler, surface_grid, game_db_ptr, num_players, seed, player_nation, world_props,
                               active_players, p0_x, p0_z)) {
         return 6;
     }
@@ -1051,7 +1094,7 @@ int main(int argc, char** argv) {
             seed++;
             tech_modal_open = false;
             if (setup_skirmish_match(world, sim_bridge, hud, job_sys, engine_mem.match,
-                                     sampler, num_players, seed, player_nation, world_props,
+                                     sampler, surface_grid, game_db_ptr, num_players, seed, player_nation, world_props,
                                      active_players, p0_x, p0_z)) {
                 camera_init(cam, p0_x, p0_z, 0.42f, 92.0f);
                 camera_snap(cam, &sampler);
@@ -1622,7 +1665,7 @@ int main(int argc, char** argv) {
                         world.state().current_tick, world.command_bus());
                 }
                 step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats,
-                                       &world.state().strategic, world.state().players);
+                                       &world.state().strategic, world.state().players, world.game_db());
                 const CityCaptureResult cap_res = step_city_capture_and_garrison_tick(
                     world.state().buildings, world.entities(), world.state().projectiles,
                     world.spatial_grid(), world.state().current_tick, cstats);

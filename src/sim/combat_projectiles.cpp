@@ -1,5 +1,6 @@
 #include "combat_projectiles.hpp"
 #include "economy_territory.hpp"
+#include "game_db.hpp"
 #include "strategic_ai.hpp"
 #include <cstring>
 
@@ -368,13 +369,36 @@ void step_projectiles_tick(
     }
 }
 
+namespace {
+
+const char* combat_db_unit_id(u16 arch) noexcept {
+    switch (arch) {
+        case ARCHETYPE_INFANTRY:     return "hoplite";
+        case ARCHETYPE_CAVALRY:      return "scout_horse";
+        case ARCHETYPE_MBT:          return "apfsds_mbt_aps";
+        case ARCHETYPE_SHORAD:       return "laser_shorad";
+        case ARCHETYPE_UCAV:         return "loyal_wingman_ucav";
+        case ARCHETYPE_FPV:          return "fpv_swarm";
+        case ARCHETYPE_SUPPLY_WAGON: return "supply_wagon";
+        case ARCHETYPE_FIGHTER:      return "stealth_fighter_6g";
+        case ARCHETYPE_CITIZEN:      return "citizen";
+        case ARCHETYPE_CARAVAN:      return "trade_caravan";
+        case ARCHETYPE_WARSHIP:      return "trireme";
+        case ARCHETYPE_UNIQUE:       return "legionary";
+        default:                     return nullptr;
+    }
+}
+
+} // namespace
+
 void step_unit_weapons_tick(
     ProjectileStore& projectiles,
     EntityStore& entities,
     const SpatialGrid& grid,
     CombatTickStats& stats,
     const StrategicState* strategic_or_null,
-    const PlayerEconState* players_or_null) noexcept
+    const PlayerEconState* players_or_null,
+    const db::GameDb* game_db_or_null) noexcept
 {
     u32 candidates[32]{};
     const u32 n = entities.active_count;
@@ -399,6 +423,7 @@ void step_unit_weapons_tick(
         auto pkind   = ProjectileKind::Bullet;
         bool can_int = false;
         fx32 splash  = fx32::zero();
+        fx32 proj_speed = fx32::from_int(80);
 
         switch (arch) {
             case ARCHETYPE_CAVALRY:   range_m = fx32::from_int(45); dmg = 25; cd = 20u; break;
@@ -414,6 +439,24 @@ void step_unit_weapons_tick(
             case ARCHETYPE_SUBMARINE: range_m = fx32::from_int(72); dmg = 50; cd = 34u; pkind = ProjectileKind::Atgm; break;
             case ARCHETYPE_UNIQUE:    range_m = fx32::from_int(56); dmg = 32; cd = 18u; break;
             default: break;
+        }
+
+        if (game_db_or_null != nullptr && game_db_or_null->is_valid()) {
+            const char* uid = combat_db_unit_id(arch);
+            if (uid != nullptr) {
+                const db::UnitDef* ud = game_db_or_null->find_unit(uid);
+                if (ud != nullptr && ud->weapon_primary != db::NONE16) {
+                    const db::WeaponDef* wd = game_db_or_null->get_weapon(ud->weapon_primary);
+                    if (wd != nullptr) {
+                        if (wd->range_max.raw > 0) range_m = wd->range_max;
+                        if (wd->damage > 0) dmg = wd->damage;
+                        if (wd->cooldown_ticks > 0u) cd = wd->cooldown_ticks;
+                        if (wd->splash_radius.raw > 0) splash = wd->splash_radius;
+                        if (wd->projectile_speed.raw > 0) proj_speed = wd->projectile_speed;
+                        if (wd->interceptable_mass > 0u) can_int = true;
+                    }
+                }
+            }
         }
 
         // Apply +20% General 38 m golden command aura damage bonus
@@ -501,9 +544,8 @@ void step_unit_weapons_tick(
 
         const Vec2fx to_target = entities.curr_pos[target_d].xz() - entities.curr_pos[d].xz();
         const Vec2fx dir = normalize_safe(to_target);
-        const fx32 speed = fx32::from_int(80);
         const Vec3fx start_pos{ entities.curr_pos[d].x, entities.curr_pos[d].y + fx32::from_int(2), entities.curr_pos[d].z };
-        const Vec3fx vel{ dir.x * speed, fx32::from_int(2), dir.z * speed };
+        const Vec3fx vel{ dir.x * proj_speed, fx32::from_int(2), dir.z * proj_speed };
 
         const i32 final_shot_dmg = apply_counter_triangle(
             dmg, arch, entities.archetype_id[target_d], static_cast<MovementDomain>(entities.domain[target_d]));

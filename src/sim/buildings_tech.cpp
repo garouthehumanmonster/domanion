@@ -1,4 +1,6 @@
 #include "buildings_tech.hpp"
+#include "flowfield.hpp"
+#include "game_db.hpp"
 #include <cstring>
 
 namespace ron {
@@ -124,6 +126,126 @@ const TechSpec& get_tech_spec(u8 tech_id) noexcept {
     return K_TECHS[(tech_id < NUM_TECHS) ? tech_id : 0u];
 }
 
+namespace {
+
+ResourceBundle resource_bundle_from_db_cost(const u16 cost[7]) noexcept {
+    return ResourceBundle::from_units(
+        static_cast<i64>(cost[0]),
+        static_cast<i64>(cost[1]),
+        static_cast<i64>(cost[2]),
+        static_cast<i64>(cost[5]),
+        static_cast<i64>(cost[3]),
+        static_cast<i64>(cost[4])
+    );
+}
+
+const char* db_building_id_for_type(BuildingType type) noexcept {
+    switch (type) {
+        case BuildingType::CityCenter:   return "city_center";
+        case BuildingType::Farm:         return "farm";
+        case BuildingType::LumberCamp:   return "lumber_camp";
+        case BuildingType::Mine:         return "mining_camp";
+        case BuildingType::Market:       return "market";
+        case BuildingType::University:   return "university";
+        case BuildingType::Barracks:     return "barracks";
+        case BuildingType::ArmorFactory: return "factory";
+        case BuildingType::Airbase:      return "airbase";
+        case BuildingType::Fort:         return "fortress";
+        case BuildingType::MissileSilo:  return "missile_silo";
+        case BuildingType::Dock:         return "port";
+        case BuildingType::OilWell:
+        case BuildingType::Senate:
+        case BuildingType::Wonder:
+        case BuildingType::Count:
+            return nullptr;
+    }
+    return nullptr;
+}
+
+const char* db_unit_id_for_archetype(u16 archetype_id) noexcept {
+    switch (archetype_id) {
+        case ARCHETYPE_INFANTRY:     return "hoplite";
+        case ARCHETYPE_CAVALRY:      return "scout_horse";
+        case ARCHETYPE_MBT:          return "apfsds_mbt_aps";
+        case ARCHETYPE_SHORAD:       return "laser_shorad";
+        case ARCHETYPE_UCAV:         return "loyal_wingman_ucav";
+        case ARCHETYPE_FPV:          return "fpv_swarm";
+        case ARCHETYPE_SUPPLY_WAGON: return "supply_wagon";
+        case ARCHETYPE_FIGHTER:      return "stealth_fighter_6g";
+        case ARCHETYPE_CITIZEN:      return "citizen";
+        case ARCHETYPE_CARAVAN:      return "trade_caravan";
+        case ARCHETYPE_WARSHIP:      return "trireme";
+        case ARCHETYPE_UNIQUE:       return "legionary";
+        default:                     return nullptr;
+    }
+}
+
+const char* db_tech_id_for_bit(u8 tech_id) noexcept {
+    switch (tech_id) {
+        case TechBit::Civic1:    return "civ_tribal_councils";
+        case TechBit::Civic2:    return "civ_written_codex";
+        case TechBit::Civic3:    return "civ_feudal_charters";
+        case TechBit::Civic4:    return "civ_administrative_state";
+        case TechBit::Military1: return "mil_weapons_bronze";
+        case TechBit::Military2: return "mil_iron_forging";
+        case TechBit::Military3: return "mil_steel_armor";
+        case TechBit::Military4: return "mil_gunpowder_arts";
+        case TechBit::Commerce1: return "com_barter_routes";
+        case TechBit::Commerce2: return "com_currency_mints";
+        case TechBit::Commerce3: return "com_merchant_guilds";
+        case TechBit::Commerce4: return "com_joint_stock_charters";
+        case TechBit::Science1:  return "sci_astronomy_basic";
+        case TechBit::Science2:  return "sci_classical_geometry";
+        case TechBit::Science3:  return "sci_scholasticism";
+        case TechBit::Science4:  return "sci_scientific_method";
+        default:                 return nullptr;
+    }
+}
+
+} // namespace
+
+BuildingSpec resolve_building_spec(BuildingType type, const db::GameDb* game_db_or_null) noexcept {
+    BuildingSpec out = get_building_spec(type);
+    if (game_db_or_null == nullptr || !game_db_or_null->is_valid()) return out;
+    const char* id = db_building_id_for_type(type);
+    if (id == nullptr) return out;
+    const db::BuildingDef* bd = game_db_or_null->find_building(id);
+    if (bd == nullptr) return out;
+    out.cost = resource_bundle_from_db_cost(bd->cost);
+    if (bd->max_hp > 0) out.max_hp = bd->max_hp;
+    if (bd->build_ticks > 0u) out.build_ticks = bd->build_ticks;
+    if (bd->pop_cap > 0u) out.pop_cap_bonus = static_cast<u32>(bd->pop_cap);
+    if (bd->border_radius.raw > 0) out.border_radius_m = bd->border_radius;
+    return out;
+}
+
+UnitTrainSpec resolve_unit_train_spec(u16 archetype_id, const db::GameDb* game_db_or_null) noexcept {
+    UnitTrainSpec out = get_unit_train_spec(archetype_id);
+    if (game_db_or_null == nullptr || !game_db_or_null->is_valid()) return out;
+    const char* id = db_unit_id_for_archetype(archetype_id);
+    if (id == nullptr) return out;
+    const db::UnitDef* ud = game_db_or_null->find_unit(id);
+    if (ud == nullptr) return out;
+    out.cost = resource_bundle_from_db_cost(ud->cost);
+    if (ud->max_hp > 0) out.max_hp = ud->max_hp;
+    if (ud->move_speed.raw > 0) out.move_speed = ud->move_speed;
+    if (ud->radius.raw > 0) out.radius_m = ud->radius;
+    if (ud->train_ticks > 0u) out.train_ticks = ud->train_ticks;
+    out.aps_charges = ud->aps_max_charges;
+    return out;
+}
+
+TechSpec resolve_tech_spec(u8 tech_id, const db::GameDb* game_db_or_null) noexcept {
+    TechSpec out = get_tech_spec(tech_id);
+    if (game_db_or_null == nullptr || !game_db_or_null->is_valid()) return out;
+    const char* id = db_tech_id_for_bit(tech_id);
+    if (id == nullptr) return out;
+    const db::TechDef* td = game_db_or_null->find_tech(id);
+    if (td == nullptr) return out;
+    out.cost = resource_bundle_from_db_cost(td->cost);
+    return out;
+}
+
 void BuildingStore::init() noexcept {
     std::memset(static_cast<void*>(this), 0, sizeof(BuildingStore));
     active_count = 0u;
@@ -170,6 +292,10 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
         rally_point_xz[idx]       = rally_point_xz[last];
         mirror_entity[idx]        = mirror_entity[last];
         garrison_count[idx]       = garrison_count[last];
+        for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
+            garrison_archetype[idx][g] = garrison_archetype[last][g];
+            garrison_hp[idx][g]        = garrison_hp[last][g];
+        }
     }
 
     uid[last]                  = 0u;
@@ -192,6 +318,10 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     rally_point_xz[last]       = {};
     mirror_entity[last]        = NULL_ENTITY;
     garrison_count[last]       = 0u;
+    for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
+        garrison_archetype[last][g] = 0u;
+        garrison_hp[last][g]        = 0u;
+    }
     active_count = last;
 }
 
@@ -199,9 +329,10 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
 ResourceBundle compute_escalated_building_cost(
     const BuildingStore& buildings,
     u8 player_id,
-    BuildingType type) noexcept
+    BuildingType type,
+    const db::GameDb* game_db_or_null) noexcept
 {
-    const BuildingSpec& spec = get_building_spec(type);
+    const BuildingSpec spec = resolve_building_spec(type, game_db_or_null);
     u32 existing = 0u;
     const u16 tid = static_cast<u16>(type);
     for (u32 i = 0u; i < buildings.active_count; ++i) {
@@ -250,17 +381,49 @@ Result<u32> building_place(
     u8 player_id,
     BuildingType type,
     Vec2fx pos_xz,
-    bool instant_complete) noexcept
+    bool instant_complete,
+    const u8* surface_grid_or_null,
+    const db::GameDb* game_db_or_null) noexcept
 {
     if (player_id >= MAX_PLAYERS) return Result<u32>::err(ErrorCode::InvalidArgument);
     if (buildings.active_count >= MAX_BUILDINGS) return Result<u32>::err(ErrorCode::OutOfMemory);
 
-    const BuildingSpec& spec = get_building_spec(type);
+    const BuildingSpec spec = resolve_building_spec(type, game_db_or_null);
     const TechState& ts = techs[player_id];
     PlayerEconState& pe = players[player_id];
 
     if (ts.current_age < spec.min_age) {
         return Result<u32>::err(ErrorCode::InvalidArgument);
+    }
+
+    // Enforce coastal water adjacency (<= 24 m) for Dock placement when surface_grid is provided
+    if (type == BuildingType::Dock && surface_grid_or_null != nullptr) {
+        const i32 cx = static_cast<i32>(flow_coord(pos_xz.x));
+        const i32 cz = static_cast<i32>(flow_coord(pos_xz.z));
+        const i64 px_m = static_cast<i64>(pos_xz.x.raw >> 16);
+        const i64 pz_m = static_cast<i64>(pos_xz.z.raw >> 16);
+        bool has_water = false;
+        for (i32 dz = -3; dz <= 3 && !has_water; ++dz) {
+            const i32 nz = cz + dz;
+            if (nz < 0 || nz >= static_cast<i32>(FLOW_GRID_DIM)) continue;
+            for (i32 dx = -3; dx <= 3; ++dx) {
+                const i32 nx = cx + dx;
+                if (nx < 0 || nx >= static_cast<i32>(FLOW_GRID_DIM)) continue;
+                const i64 wx_m = static_cast<i64>(nx) * static_cast<i64>(FLOW_CELL_SIZE_M) + 4LL;
+                const i64 wz_m = static_cast<i64>(nz) * static_cast<i64>(FLOW_CELL_SIZE_M) + 4LL;
+                const i64 ddx = wx_m - px_m;
+                const i64 ddz = wz_m - pz_m;
+                if (ddx * ddx + ddz * ddz > 24LL * 24LL) continue;
+                const u8 surf = surface_grid_or_null[flow_cell_index(static_cast<u32>(nx), static_cast<u32>(nz))];
+                if (surf == FLOW_SURF_DEEP_WATER || surf == FLOW_SURF_SHALLOW_WATER) {
+                    has_water = true;
+                    break;
+                }
+            }
+        }
+        if (!has_water) {
+            return Result<u32>::err(ErrorCode::InvalidArgument);
+        }
     }
 
     // Non-CityCenter buildings must be placed inside friendly territory (once player owns territory)
@@ -272,7 +435,7 @@ Result<u32> building_place(
     }
 
     if (!instant_complete) {
-        const ResourceBundle eff_cost = compute_escalated_building_cost(buildings, player_id, type);
+        const ResourceBundle eff_cost = compute_escalated_building_cost(buildings, player_id, type, game_db_or_null);
         if (!econ_try_spend(pe, eff_cost)) {
             return Result<u32>::err(ErrorCode::InvalidArgument);
         }
@@ -315,6 +478,11 @@ Result<u32> building_place(
     buildings.train_ticks_left[idx]     = 0u;
     buildings.rally_point_xz[idx]       = Vec2fx{ pos_xz.x + spec.radius_m + fx32::from_int(6), pos_xz.z };
     buildings.mirror_entity[idx]        = ent_res.value;
+    buildings.garrison_count[idx]       = 0u;
+    for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
+        buildings.garrison_archetype[idx][g] = 0u;
+        buildings.garrison_hp[idx][g]        = 0u;
+    }
     if (!instant_complete) {
         const u32 md = entities.resolve_dense(ent_res.value);
         if (md != INVALID_DENSE_IDX) {
@@ -336,7 +504,8 @@ Result<void> building_enqueue_train(
     const TechState (&techs)[MAX_PLAYERS],
     u32 building_uid,
     u8 player_id,
-    u16 unit_archetype_id) noexcept
+    u16 unit_archetype_id,
+    const db::GameDb* game_db_or_null) noexcept
 {
     if (player_id >= MAX_PLAYERS) return Result<void>::err(ErrorCode::InvalidArgument);
     const u32 idx = buildings.find_by_uid(building_uid);
@@ -348,7 +517,7 @@ Result<void> building_enqueue_train(
         return Result<void>::err(ErrorCode::OutOfMemory);
     }
 
-    const UnitTrainSpec& uspec = get_unit_train_spec(unit_archetype_id);
+    const UnitTrainSpec uspec = resolve_unit_train_spec(unit_archetype_id, game_db_or_null);
     const TechState& ts = techs[player_id];
     PlayerEconState& pe = players[player_id];
 
@@ -386,12 +555,13 @@ Result<void> building_enqueue_train(
 Result<void> tech_try_research(
     PlayerEconState& player,
     TechState& tech,
-    u8 tech_id) noexcept
+    u8 tech_id,
+    const db::GameDb* game_db_or_null) noexcept
 {
     if (tech_id >= NUM_TECHS) return Result<void>::err(ErrorCode::InvalidArgument);
     if (tech.has_tech(tech_id)) return Result<void>::err(ErrorCode::InvalidArgument);
 
-    const TechSpec& spec = get_tech_spec(tech_id);
+    const TechSpec spec = resolve_tech_spec(tech_id, game_db_or_null);
     if (tech.current_age < spec.min_age) return Result<void>::err(ErrorCode::InvalidArgument);
     if ((tech.unlocked_mask & spec.prereq_mask) != spec.prereq_mask) {
         return Result<void>::err(ErrorCode::InvalidArgument);
@@ -430,13 +600,24 @@ Result<void> tech_try_advance_age(
     PlayerEconState& player,
     TechState& tech,
     BuildingStore& buildings,
-    EntityStore* entities_or_null) noexcept
+    EntityStore* entities_or_null,
+    u8 player_id,
+    const db::GameDb* game_db_or_null) noexcept
 {
+    if (player_id >= MAX_PLAYERS) return Result<void>::err(ErrorCode::InvalidArgument);
     if (tech.current_age + 1u >= NUM_AGES) return Result<void>::err(ErrorCode::InvalidArgument);
     const u8 next_age = static_cast<u8>(tech.current_age + 1u);
     const AgeSpec& spec = get_age_spec(next_age);
 
-    if (!econ_try_spend(player, spec.advance_cost)) {
+    ResourceBundle adv_cost = spec.advance_cost;
+    if (game_db_or_null != nullptr && game_db_or_null->is_valid()) {
+        const db::AgeDef* ad = game_db_or_null->get_age(next_age);
+        if (ad != nullptr) {
+            adv_cost = resource_bundle_from_db_cost(ad->advance_cost);
+        }
+    }
+
+    if (!econ_try_spend(player, adv_cost)) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
 
@@ -451,13 +632,11 @@ Result<void> tech_try_advance_age(
         }
     }
 
-    // Rise of Nations automatic global Era upgrade: +12% max_hp & healed delta to living player units & buildings
+    // Automatic global Era upgrade strictly filtered to advancing player_id
     if (entities_or_null != nullptr) {
-        // Identify owning player_id from buildings or entities (caller updates via player reference;
-        // find matching player_id from any building/entity with same age or upgrade all matching units)
         for (u32 b = 0u; b < buildings.active_count; ++b) {
             if (buildings.completed[b] == 0u) continue;
-            // Upgrade completed buildings belonging to players at next_age
+            if (buildings.player_id[b] != player_id) continue;
             const u32 md = buildings.mirror_entity[b].is_null() ? INVALID_DENSE_IDX : entities_or_null->resolve_dense(buildings.mirror_entity[b]);
             if (md != INVALID_DENSE_IDX && entities_or_null->hp[md] > 0) {
                 const i32 bonus = buildings.max_hp[b] / 10;
@@ -469,6 +648,7 @@ Result<void> tech_try_advance_age(
         }
         for (u32 d = 0u; d < entities_or_null->active_count; ++d) {
             if ((entities_or_null->flags[d] & EntityFlags::Alive) == 0u) continue;
+            if (entities_or_null->player_id[d] != player_id) continue;
             if (entities_or_null->archetype_id[d] >= 100u) continue;
             const i32 bonus = (entities_or_null->max_hp[d] * 12) / 100;
             if (bonus > 0) {
@@ -605,7 +785,8 @@ u32 buildings_step_tick(
     PlayerEconState (&players)[MAX_PLAYERS],
     const TechState (&techs)[MAX_PLAYERS],
     u8 (&territory_owner)[TERRITORY_CELLS],
-    const u8* surface_grid_or_null) noexcept
+    const u8* surface_grid_or_null,
+    const db::GameDb* game_db_or_null) noexcept
 {
     u32 spawned_this_tick = 0u;
 
@@ -642,7 +823,7 @@ u32 buildings_step_tick(
 
         const u8 pid = buildings.player_id[i];
         const auto btype = static_cast<BuildingType>(buildings.type_id[i]);
-        const BuildingSpec& bspec = get_building_spec(btype);
+        const BuildingSpec bspec = resolve_building_spec(btype, game_db_or_null);
 
         if (buildings.completed[i] == 0u) {
             buildings.build_progress_ticks[i]++;
@@ -711,7 +892,7 @@ u32 buildings_step_tick(
                 }
                 if (buildings.train_ticks_left[i] == 0u) {
                     const u16 arch = buildings.train_queue[i][0];
-                    const UnitTrainSpec& uspec = get_unit_train_spec(arch);
+                    const UnitTrainSpec uspec = resolve_unit_train_spec(arch, game_db_or_null);
                     SpawnParams sp{};
                     sp.archetype_id    = arch;
                     sp.player_id       = pid;
@@ -733,7 +914,7 @@ u32 buildings_step_tick(
                     buildings.train_queue_count[i]--;
                     buildings.train_queue[i][buildings.train_queue_count[i]] = 0u;
                     if (buildings.train_queue_count[i] > 0u) {
-                        buildings.train_ticks_left[i] = get_unit_train_spec(buildings.train_queue[i][0]).train_ticks;
+                        buildings.train_ticks_left[i] = resolve_unit_train_spec(buildings.train_queue[i][0], game_db_or_null).train_ticks;
                     }
                 }
             }
@@ -833,17 +1014,24 @@ bool building_garrison_unit(
     const u32 d = entities.resolve_dense(unit_handle);
     if (d == INVALID_DENSE_IDX) return false;
     if (entities.player_id[d] != buildings.player_id[building_idx]) return false;
-    if (static_cast<MovementDomain>(entities.domain[d]) != MovementDomain::Land_Infantry) return false;
+    const auto dom = static_cast<MovementDomain>(entities.domain[d]);
+    if (dom != MovementDomain::Land_Infantry && dom != MovementDomain::Land_Heavy) return false;
 
+    const u8 slot = buildings.garrison_count[building_idx];
+    buildings.garrison_archetype[building_idx][slot] = entities.archetype_id[d];
+    const i32 cur_hp = entities.hp[d];
+    buildings.garrison_hp[building_idx][slot] = static_cast<u16>(
+        cur_hp <= 0 ? 1 : (cur_hp > 65535 ? 65535 : cur_hp));
     entities.mark_for_destroy(unit_handle);
-    buildings.garrison_count[building_idx]++;
+    buildings.garrison_count[building_idx] = static_cast<u8>(slot + 1u);
     return true;
 }
 
 u32 building_ungarrison_all(
     BuildingStore& buildings,
     EntityStore& entities,
-    u32 building_idx) noexcept
+    u32 building_idx,
+    const db::GameDb* game_db_or_null) noexcept
 {
     if (building_idx >= buildings.active_count) return 0u;
     const u8 count = buildings.garrison_count[building_idx];
@@ -851,20 +1039,32 @@ u32 building_ungarrison_all(
 
     u32 spawned = 0u;
     for (u8 i = 0u; i < count; ++i) {
+        const u16 arch = buildings.garrison_archetype[building_idx][i];
+        const i32 saved_hp = static_cast<i32>(buildings.garrison_hp[building_idx][i]);
+        const UnitTrainSpec uspec = resolve_unit_train_spec(arch, game_db_or_null);
         SpawnParams sp{};
-        sp.player_id    = buildings.player_id[building_idx];
-        sp.archetype_id = 0u; // Infantry defender
-        sp.domain       = MovementDomain::Land_Infantry;
-        sp.pos          = Vec3fx::from_xz({
+        sp.player_id       = buildings.player_id[building_idx];
+        sp.archetype_id    = arch;
+        sp.domain          = uspec.domain;
+        sp.pos             = Vec3fx::from_xz({
             buildings.pos[building_idx].x + fx32::from_int(14 + static_cast<i32>(i) * 3),
             buildings.pos[building_idx].z + fx32::from_int(14)
         }, fx32::zero());
-        sp.move_speed   = fx32::from_int(7);
-        sp.radius       = fx32::one();
-        sp.max_hp       = 100;
-        if (entities.spawn(sp).is_ok()) {
+        sp.move_speed      = uspec.move_speed;
+        sp.radius          = uspec.radius_m;
+        sp.max_hp          = (saved_hp > uspec.max_hp) ? saved_hp : uspec.max_hp;
+        sp.aps_max_charges = uspec.aps_charges;
+        sp.max_capacitor   = uspec.max_capacitor;
+        auto res = entities.spawn(sp);
+        if (res.is_ok()) {
+            const u32 nd = entities.resolve_dense(res.value);
+            if (nd != INVALID_DENSE_IDX && saved_hp > 0) {
+                entities.hp[nd] = saved_hp;
+            }
             spawned++;
         }
+        buildings.garrison_archetype[building_idx][i] = 0u;
+        buildings.garrison_hp[building_idx][i]        = 0u;
     }
     buildings.garrison_count[building_idx] = 0u;
     return spawned;
@@ -922,6 +1122,10 @@ CityCaptureResult step_city_capture_and_garrison_tick(
                 buildings.player_id[b]         = capturer;
                 buildings.hp[b]                = buildings.max_hp[b] / 2;
                 buildings.garrison_count[b]    = 0u;
+                for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
+                    buildings.garrison_archetype[b][g] = 0u;
+                    buildings.garrison_hp[b][g]        = 0u;
+                }
                 buildings.train_queue_count[b] = 0u;
                 buildings.train_ticks_left[b]  = 0u;
                 buildings.territory_dirty      = 1u;

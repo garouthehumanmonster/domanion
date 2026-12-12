@@ -107,6 +107,7 @@ static_assert(sizeof(ProjectileStore) % CACHE_LINE_BYTES == 0);
 // Steep downward velocity (vel.y < -|vel_xz|) counts as Top-attack.
 ArmorFacing classify_armor_facing(Vec3fx incoming_vel, Angle16 target_heading) noexcept;
 
+namespace db { class GameDb; }
 struct StrategicState;
 struct PlayerEconState;
 
@@ -144,6 +145,7 @@ void step_unit_weapons_tick(
     const SpatialGrid& grid,
     CombatTickStats& stats,
     const StrategicState* strategic_or_null = nullptr,
-    const PlayerEconState* players_or_null = nullptr) noexcept;
+    const PlayerEconState* players_or_null = nullptr,
+    const db::GameDb* game_db_or_null = nullptr) noexcept;
 
 } // namespace ron

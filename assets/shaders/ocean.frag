@@ -68,17 +68,17 @@ void main() {
     float NdotV = clamp(dot(n, V), 0.0, 1.0);
     float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.5);
 
-    // 5. Sky & warm horizon reflection
+    // 5. Golden-hour sky & warm horizon reflection
     vec3 R = reflect(-V, n);
-    vec3 sky = mix(vec3(0.62, 0.76, 0.90), vec3(0.16, 0.34, 0.68), clamp(R.y, 0.0, 1.0));
-    float sun_wrap = pow(clamp(dot(R, u_sun_dir.xyz), 0.0, 1.0), 12.0);
-    sky += u_sun_color.rgb * (0.18 * sun_wrap);
+    vec3 sky = mix(vec3(0.58, 0.70, 0.82), vec3(0.14, 0.36, 0.70), clamp(R.y, 0.0, 1.0));
+    float sun_wrap = pow(clamp(dot(R, u_sun_dir.xyz), 0.0, 1.0), 10.0);
+    sky += u_sun_color.rgb * (0.24 * sun_wrap);
 
-    // 6. Sun glint (tight sparkle + soft sheen)
+    // 6. Golden-hour sun path glint (tight sparkle + warm broad sheen)
     vec3 L = u_sun_dir.xyz;
     vec3 H = normalize(L + V);
     float NdotH = clamp(dot(n, H), 0.0, 1.0);
-    float glint = (pow(NdotH, 600.0) * 1.15 + pow(NdotH, 64.0) * 0.08) * u_sun_dir.w;
+    float glint = (pow(NdotH, 520.0) * 1.25 + pow(NdotH, 48.0) * 0.11) * u_sun_dir.w;
     vec3 sun_glint = u_sun_color.rgb * glint;
 
     vec3 color = mix(base, sky, clamp(fresnel * 0.82, 0.0, 0.92)) + sun_glint;
@@ -94,9 +94,9 @@ void main() {
         alpha = mix(alpha, 1.0, foam);
     }
 
-    // 8. Distance fog
-    float fog = 1.0 - exp(-v_dist * 0.00028);
-    color = mix(color, vec3(0.56, 0.70, 0.86), fog * 0.85);
+    // 8. Golden-hour distance haze
+    float fog = 1.0 - exp(-v_dist * 0.00026);
+    color = mix(color, vec3(0.48, 0.56, 0.62), fog * 0.82);
     alpha = mix(alpha, 1.0, fog * 0.85);
 
     // 9. Premultiplied alpha output

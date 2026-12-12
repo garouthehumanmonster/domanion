@@ -27,8 +27,14 @@ enum class SimEventType : u16 {
     WeaponFired   = 3,
     Explosion     = 4,
     HitImpact     = 5,
-    OrderAck      = 6,
-    CraterCreated = 7,
+    OrderAck         = 6,
+    CraterCreated    = 7,
+    AgeAdvanced      = 8,
+    AlertUnderAttack = 9,
+    TownAlarm        = 10,
+    WonderBuilt      = 11,
+    DiplomacyChanged = 12,
+    SpyAction        = 13,
 };
 
 // -------------------------------------------------------------------------
@@ -207,6 +213,27 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     RenderResourceNode resource_nodes[BRIDGE_MAX_RESOURCE_NODES]{};
     u32                building_count{0u};
     RenderBuildingInfo buildings[BRIDGE_MAX_BUILDINGS]{};
+
+    // RoN 2026 v5 Empire / Diplomacy / Victory / Alert mirror
+    u8   player_government[8]{};
+    u8   player_nation[8]{};
+    u8   player_town_alarm[8]{};
+    u8   player_wonders[8]{};
+    u8   player_rare_mask[8]{};
+    u8   player_future_mask[8]{};
+    u8   victory_reason{0u};
+    u8   wonder_victory_player{0xFFu};
+    u8   territory_leader{0xFFu};
+    u8   pad_v5{0u};
+    u32  wonder_countdown_ticks{0u};
+    u32  territory_countdown_ticks{0u};
+    u32  player_score[8]{};
+    i32  player_market_price[8][4]{};
+    u16  diplomacy_row[8]{};
+    u32  player_under_attack_tick[8]{};
+    i16  player_under_attack_x[8]{};
+    i16  player_under_attack_z[8]{};
+    u32  player_idle_citizens[8]{};
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

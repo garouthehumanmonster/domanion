@@ -25,6 +25,8 @@
 #include "render/particle_system.hpp"
 #include "render/postfx_system.hpp"
 #include "render/hud_renderer.hpp"
+#include "render/ui_source.hpp"
+#include "render/ui_atlas.hpp"
 
 #include "assets/theatre_data.hpp"
 #include "assets/texture_data.hpp"
@@ -160,6 +162,9 @@ static const char* building_short_name(BuildingType bt) {
         case BuildingType::Airbase:      return "AIRBASE";
         case BuildingType::Fort:         return "FORT";
         case BuildingType::MissileSilo:  return "MISSILE SILO";
+        case BuildingType::Senate:       return "SENATE";
+        case BuildingType::Wonder:       return "WONDER";
+        case BuildingType::Dock:         return "DOCK";
         case BuildingType::Count:        return "BUILDING";
     }
     return "BUILDING";
@@ -190,13 +195,17 @@ static void draw_text_shadow(HudRenderer& g, float x, float y, float scale, Vec4
 }
 
 static void draw_aoe_panel(HudRenderer& g, float x, float y, float w, float h,
-                           Vec4 border = Vec4{0.78f, 0.65f, 0.34f, 0.92f},
-                           Vec4 bg     = Vec4{0.06f, 0.08f, 0.13f, 0.92f}) {
+                           Vec4 border = Vec4{0.82f, 0.68f, 0.36f, 0.95f},
+                           Vec4 bg     = Vec4{0.05f, 0.06f, 0.09f, 0.94f}) {
+    // Rise of Nations / AoE IV layered dark-obsidian + brushed-bronze/gold panel
+    g.rect(x + 2.0f, y + 3.0f, w, h, Vec4{0.01f, 0.01f, 0.02f, 0.52f});
     g.rect(x, y, w, h, bg);
-    g.rect(x + 2.0f, y + 2.0f, std::max(0.0f, w - 4.0f), 3.0f, Vec4{0.26f, 0.32f, 0.44f, 0.32f});
+    g.rect(x + 2.0f, y + 2.0f, std::max(0.0f, w - 4.0f), 2.0f, Vec4{0.86f, 0.72f, 0.42f, 0.22f});
+    g.rect_outline(x + 3.0f, y + 3.0f, std::max(0.0f, w - 6.0f), std::max(0.0f, h - 6.0f),
+                   1.0f, Vec4{0.44f, 0.36f, 0.20f, 0.45f});
     g.rect_outline(x, y, w, h, 1.5f, border);
-    // Antique gold corner pips (Age of Empires IV panel framing)
-    const Vec4 gold{0.92f, 0.78f, 0.42f, border.w};
+    // Antique brushed-gold corner rivets
+    const Vec4 gold{0.96f, 0.82f, 0.44f, border.w};
     const float c = 4.0f;
     g.rect(x, y, c, c, gold);
     g.rect(x + w - c, y, c, c, gold);
@@ -205,28 +214,40 @@ static void draw_aoe_panel(HudRenderer& g, float x, float y, float w, float h,
 }
 
 static void draw_resource_icon(HudRenderer& g, u32 r, float x, float y) {
-    if (r == 0u) { // Food: golden wheat sheaf
-        g.rect(x + 2.0f, y + 1.0f, 8.0f, 10.0f, Vec4{0.94f, 0.68f, 0.24f, 1.0f});
-        g.rect(x + 4.0f, y + 3.0f, 4.0f, 6.0f,  Vec4{1.00f, 0.88f, 0.46f, 1.0f});
-    } else if (r == 1u) { // Timber: stacked logs
-        g.rect(x + 1.0f, y + 2.0f, 10.0f, 4.0f, Vec4{0.58f, 0.38f, 0.20f, 1.0f});
-        g.rect(x + 1.0f, y + 7.0f, 10.0f, 4.0f, Vec4{0.46f, 0.30f, 0.16f, 1.0f});
-        g.rect(x + 9.0f, y + 2.0f, 2.0f,  9.0f, Vec4{0.78f, 0.62f, 0.40f, 1.0f});
-    } else if (r == 2u) { // Metal: steel ingot
-        g.rect(x + 1.0f, y + 3.0f, 10.0f, 7.0f, Vec4{0.62f, 0.68f, 0.78f, 1.0f});
-        g.rect(x + 2.0f, y + 3.0f, 8.0f,  3.0f, Vec4{0.86f, 0.90f, 0.96f, 1.0f});
-    } else if (r == 3u) { // Oil: dark-blue droplet
-        g.rect(x + 4.0f, y + 1.0f, 4.0f,  4.0f, Vec4{0.35f, 0.62f, 0.95f, 1.0f});
-        g.rect(x + 2.0f, y + 4.0f, 8.0f,  7.0f, Vec4{0.22f, 0.48f, 0.86f, 1.0f});
-    } else if (r == 4u) { // Wealth: gold coin
-        g.rect(x + 1.0f, y + 1.0f, 10.0f, 10.0f, Vec4{0.96f, 0.78f, 0.20f, 1.0f});
-        g.rect(x + 3.0f, y + 3.0f, 6.0f,  6.0f,  Vec4{1.00f, 0.92f, 0.52f, 1.0f});
-    } else { // Knowledge: royal scroll/book
-        g.rect(x + 2.0f, y + 1.0f, 8.0f, 10.0f, Vec4{0.62f, 0.46f, 0.96f, 1.0f});
-        g.rect(x + 4.0f, y + 3.0f, 5.0f, 2.0f,  Vec4{0.92f, 0.88f, 1.00f, 1.0f});
-        g.rect(x + 4.0f, y + 6.0f, 5.0f, 2.0f,  Vec4{0.92f, 0.88f, 1.00f, 1.0f});
+    // TEX_MSDF resource icon indices: 14=food, 15=timber, 16=metal, 19=oil, 17=wealth, 18=knowledge
+    static constexpr u32  K_RES_MSDF[6] = { 14u, 15u, 16u, 19u, 17u, 18u };
+    static const Vec4     K_RES_TINT[6] = {
+        Vec4{0.98f, 0.72f, 0.28f, 1.0f},
+        Vec4{0.62f, 0.86f, 0.42f, 1.0f},
+        Vec4{0.78f, 0.84f, 0.92f, 1.0f},
+        Vec4{0.46f, 0.74f, 1.00f, 1.0f},
+        Vec4{1.00f, 0.86f, 0.28f, 1.0f},
+        Vec4{0.74f, 0.62f, 1.00f, 1.0f},
+    };
+    const u32 idx = (r < 6u) ? r : 0u;
+    g.rect(x - 1.0f, y - 2.0f, 18.0f, 18.0f, Vec4{0.10f, 0.12f, 0.16f, 0.94f});
+    g.rect_outline(x - 1.0f, y - 2.0f, 18.0f, 18.0f, 1.0f, Vec4{0.66f, 0.54f, 0.28f, 0.82f});
+    g.icon(x + 1.0f, y, 14.0f, K_RES_MSDF[idx], K_RES_TINT[idx]);
+}
+
+static u32 command_action_icon(bridge::CommandCardAction act) noexcept {
+    switch (act) {
+        case bridge::CommandCardAction::BuildFarm:       return 14u; // res_food
+        case bridge::CommandCardAction::BuildLumber:     return 15u; // res_timber
+        case bridge::CommandCardAction::BuildMine:       return 16u; // res_metal
+        case bridge::CommandCardAction::BuildCity:       return 29u; // ui_square_ring (city)
+        case bridge::CommandCardAction::BuildBarracks:   return 4u;  // sym_infantry
+        case bridge::CommandCardAction::BuildUniversity: return 18u; // res_knowledge
+        case bridge::CommandCardAction::BuildSilo:       return 10u; // sym_missile
+        case bridge::CommandCardAction::AdvanceAge:      return 21u; // ui_arrow_up
+        case bridge::CommandCardAction::TrainInfantry:   return 4u;  // sym_infantry
+        case bridge::CommandCardAction::TrainMbt:        return 5u;  // sym_armor
+        case bridge::CommandCardAction::TrainCitizen:    return 11u; // sym_engineer
+        case bridge::CommandCardAction::LaunchNuke:      return 10u; // sym_missile
+        case bridge::CommandCardAction::StopUnits:       return 24u; // ui_cross
+        case bridge::CommandCardAction::None:            return 31u; // ui_dot
     }
-    g.rect_outline(x, y, 12.0f, 12.0f, 1.0f, Vec4{0.04f, 0.05f, 0.08f, 0.90f});
+    return 31u;
 }
 
 static float sample_building_ground_y(const HeightSampler& sampler, float wx, float wz, float half_r, float plinth_sink) {
@@ -278,7 +299,7 @@ static void populate_world_props(
     int active_players)
 {
     out_props.clear();
-    out_props.reserve(320u);
+    out_props.reserve(3400u);
     u64 rng = seed ^ 0x9E3779B97F4A7C15ull;
     auto next_u32 = [&]() -> u32 {
         rng = rng * 6364136223846793005ull + 1442695040888963407ull;
@@ -287,55 +308,176 @@ static void populate_world_props(
     auto rand_f = [&]() -> float {
         return static_cast<float>(next_u32() & 0xFFFFu) / 65535.0f;
     };
-    auto far_from_capitals = [&](float x, float z) -> bool {
+    auto far_from_capitals = [&](float x, float z, float min_d) -> bool {
+        const float min_dsq = min_d * min_d;
         for (int p = 0; p < active_players; ++p) {
             const float cx = bridge::fx32_to_f32(capitals[p].x);
             const float cz = bridge::fx32_to_f32(capitals[p].z);
             const float dx = x - cx, dz = z - cz;
-            if (dx * dx + dz * dz < 65.0f * 65.0f) return false;
+            if (dx * dx + dz * dz < min_dsq) return false;
         }
         return true;
     };
 
-    // 55 forest groves (~340 trees) across temperate continent terrain (8..190 m)
-    int groves = 0;
-    for (int tries = 0; tries < 1400 && groves < 55; ++tries) {
-        const float gx = 280.0f + rand_f() * 3530.0f;
-        const float gz = 280.0f + rand_f() * 3530.0f;
-        const float gh = sampler.height_m(gx, gz);
-        if (gh < 8.0f || gh > 190.0f || !far_from_capitals(gx, gz)) continue;
-        groves++;
-        const int count = 5 + static_cast<int>(next_u32() % 3u);
-        for (int t = 0; t < count; ++t) {
-            const float ang = rand_f() * 6.28318f;
-            const float rad = 5.0f + rand_f() * 26.0f;
-            const float tx = std::clamp(gx + std::cos(ang) * rad, 64.0f, 4030.0f);
-            const float tz = std::clamp(gz + std::sin(ang) * rad, 64.0f, 4030.0f);
+    // 1. Lush framing groves, bushes (58) & boulders (57) right around each capital (34..82 m, h >= 2.2 m)
+    for (int p = 0; p < active_players; ++p) {
+        const float cx = bridge::fx32_to_f32(capitals[p].x);
+        const float cz = bridge::fx32_to_f32(capitals[p].z);
+        for (int k = 0; k < 88; ++k) {
+            const float ang = (static_cast<float>(k) / 88.0f) * 6.28318f + (rand_f() - 0.5f) * 0.16f;
+            const float rad = 34.0f + rand_f() * 48.0f;
+            const float tx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float tz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
-            if (th < 4.0f || th > 210.0f) continue;
+            if (th < 2.2f || th > 205.0f) continue;
             WorldProp wp{};
             wp.x = tx; wp.y = th; wp.z = tz;
-            wp.scale = 0.90f + rand_f() * 0.45f;
+            wp.scale = 1.25f + rand_f() * 0.50f;
             wp.yaw = rand_f() * 6.28318f;
-            wp.model_id = (th > 120.0f || (next_u32() & 1u) == 0u) ? 55u : 54u;
+            wp.model_id = (th > 105.0f || (next_u32() % 3u) == 0u) ? 55u : 54u;
             out_props.push_back(wp);
+        }
+        // Undergrowth bushes (model 58: res_berry_bush) tucked around capital meadows
+        for (int b = 0; b < 44; ++b) {
+            const float ang = rand_f() * 6.28318f;
+            const float rad = 30.0f + rand_f() * 54.0f;
+            const float bx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float bz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            const float bh = sampler.height_m(bx, bz);
+            if (bh < 2.2f || bh > 195.0f) continue;
+            WorldProp bp{};
+            bp.x = bx; bp.y = bh; bp.z = bz;
+            bp.scale = 1.35f + rand_f() * 0.95f;
+            bp.yaw = rand_f() * 6.28318f;
+            bp.model_id = 58u;
+            out_props.push_back(bp);
+        }
+        // Framing boulders (model 57: prop_rock)
+        for (int r = 0; r < 16; ++r) {
+            const float ang = rand_f() * 6.28318f;
+            const float rad = 36.0f + rand_f() * 48.0f;
+            const float rx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float rz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            const float rh = sampler.height_m(rx, rz);
+            if (rh < 2.2f || rh > 215.0f) continue;
+            WorldProp rp{};
+            rp.x = rx; rp.y = rh; rp.z = rz;
+            rp.scale = 0.95f + rand_f() * 0.70f;
+            rp.yaw = rand_f() * 6.28318f;
+            rp.model_id = 57u;
+            out_props.push_back(rp);
         }
     }
 
-    // ~90 highland boulder outcrops (100+ m)
+    // 2. 220 dense oak & pine continent groves (~2,300+ trees & undergrowth bushes)
+    int groves = 0;
+    for (int tries = 0; tries < 6500 && groves < 220; ++tries) {
+        const float gx = 160.0f + rand_f() * 3770.0f;
+        const float gz = 160.0f + rand_f() * 3770.0f;
+        const float gh = sampler.height_m(gx, gz);
+        if (gh < 3.0f || gh > 205.0f || !far_from_capitals(gx, gz, 52.0f)) continue;
+        groves++;
+        const int count = 9 + static_cast<int>(next_u32() % 4u);
+        for (int t = 0; t < count; ++t) {
+            const float ang = rand_f() * 6.28318f;
+            const float rad = 3.5f + rand_f() * 34.0f;
+            const float tx = std::clamp(gx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float tz = std::clamp(gz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            const float th = sampler.height_m(tx, tz);
+            if (th < 2.4f || th > 218.0f || !far_from_capitals(tx, tz, 44.0f)) continue;
+            WorldProp wp{};
+            wp.x = tx; wp.y = th; wp.z = tz;
+            wp.scale = 1.25f + rand_f() * 0.50f;
+            wp.yaw = rand_f() * 6.28318f;
+            wp.model_id = (th > 115.0f || (next_u32() & 1u) == 0u) ? 55u : 54u;
+            out_props.push_back(wp);
+        }
+        // 2 undergrowth bushes around grove perimeter
+        for (int b = 0; b < 2; ++b) {
+            const float ang = rand_f() * 6.28318f;
+            const float rad = 16.0f + rand_f() * 22.0f;
+            const float bx = std::clamp(gx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float bz = std::clamp(gz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            const float bh = sampler.height_m(bx, bz);
+            if (bh < 2.4f || bh > 205.0f || !far_from_capitals(bx, bz, 40.0f)) continue;
+            WorldProp bp{};
+            bp.x = bx; bp.y = bh; bp.z = bz;
+            bp.scale = 1.30f + rand_f() * 0.85f;
+            bp.yaw = rand_f() * 6.28318f;
+            bp.model_id = 58u;
+            out_props.push_back(bp);
+        }
+    }
+
+    // 3. ~180 coastal palm clusters along warm shorelines (1.2..11.5 m)
+    int palms = 0;
+    for (int tries = 0; tries < 4000 && palms < 180; ++tries) {
+        const float px = 140.0f + rand_f() * 3810.0f;
+        const float pz = 140.0f + rand_f() * 3810.0f;
+        const float ph = sampler.height_m(px, pz);
+        if (ph < 1.2f || ph > 11.5f || !far_from_capitals(px, pz, 45.0f)) continue;
+        WorldProp wp{};
+        wp.x = px; wp.y = ph; wp.z = pz;
+        wp.scale = 1.15f + rand_f() * 0.45f;
+        wp.yaw = rand_f() * 6.28318f;
+        wp.model_id = 56u;
+        out_props.push_back(wp);
+        palms++;
+    }
+
+    // 4. ~200 highland boulder outcrops (75+ m)
     int rocks = 0;
-    for (int tries = 0; tries < 1200 && rocks < 90; ++tries) {
-        const float rx = 240.0f + rand_f() * 3610.0f;
-        const float rz = 240.0f + rand_f() * 3610.0f;
+    for (int tries = 0; tries < 3200 && rocks < 200; ++tries) {
+        const float rx = 180.0f + rand_f() * 3730.0f;
+        const float rz = 180.0f + rand_f() * 3730.0f;
         const float rh = sampler.height_m(rx, rz);
-        if (rh < 95.0f || !far_from_capitals(rx, rz)) continue;
+        if (rh < 75.0f || !far_from_capitals(rx, rz, 50.0f)) continue;
         WorldProp wp{};
         wp.x = rx; wp.y = rh; wp.z = rz;
-        wp.scale = 1.1f + rand_f() * 1.1f;
+        wp.scale = 1.10f + rand_f() * 1.10f;
         wp.yaw = rand_f() * 6.28318f;
         wp.model_id = 57u;
         out_props.push_back(wp);
         rocks++;
+    }
+}
+
+static void stamp_world_decals(WorldOverlays& overlays, const BuildingStore& bs) {
+    // Cobblestone plazas under CityCenters/Markets, tilled furrows under Farms, and inter-building roads
+    for (u32 b = 0u; b < bs.active_count; ++b) {
+        const float bx = bridge::fx32_to_f32(bs.pos[b].x);
+        const float bz = bridge::fx32_to_f32(bs.pos[b].z);
+        const auto bt = static_cast<BuildingType>(bs.type_id[b]);
+        if (bt == BuildingType::CityCenter) {
+            overlays.stamp_city_plaza(bx, bz, 30.0f, 0.92f);
+        } else if (bt == BuildingType::Market) {
+            overlays.stamp_city_plaza(bx, bz, 18.0f, 0.86f);
+        } else if (bt == BuildingType::Farm) {
+            overlays.stamp_farm_plot(bx, bz, 15.0f, 0.90f);
+        } else if (bt == BuildingType::Barracks || bt == BuildingType::Fort) {
+            overlays.stamp_city_plaza(bx, bz, 14.0f, 0.78f);
+        }
+    }
+    // Connect each player's CityCenters to their Markets & Barracks with cobblestone/dirt roads
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        float cx = 0.0f, cz = 0.0f;
+        bool has_city = false;
+        for (u32 b = 0u; b < bs.active_count; ++b) {
+            if (bs.player_id[b] == pid && static_cast<BuildingType>(bs.type_id[b]) == BuildingType::CityCenter) {
+                cx = bridge::fx32_to_f32(bs.pos[b].x);
+                cz = bridge::fx32_to_f32(bs.pos[b].z);
+                has_city = true;
+                break;
+            }
+        }
+        if (!has_city) continue;
+        for (u32 b = 0u; b < bs.active_count; ++b) {
+            if (bs.player_id[b] != pid) continue;
+            const auto bt = static_cast<BuildingType>(bs.type_id[b]);
+            if (bt == BuildingType::Market || bt == BuildingType::Barracks || bt == BuildingType::University) {
+                overlays.stamp_road_segment(cx, cz, bridge::fx32_to_f32(bs.pos[b].x), bridge::fx32_to_f32(bs.pos[b].z), 6.5f, 0.82f);
+            }
+        }
     }
 }
 
@@ -424,29 +566,40 @@ static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, flo
     switch (arch) {
         case 0u: // Infantry evolves across Ages: Spear -> Sword -> Musket -> Rifle
             out_model = (player_age >= 5u) ? 4u : (player_age >= 3u ? 3u : (player_age >= 1u ? 2u : 0u));
-            out_scale = 1.75f;
+            out_scale = 2.25f;
             break;
         case 1u: // Cavalry -> Early Tank across Ages
             out_model = (player_age >= 4u) ? 13u : (player_age >= 2u ? 10u : 9u);
-            out_scale = (player_age >= 4u) ? 1.00f : 1.35f;
+            out_scale = (player_age >= 4u) ? 1.15f : 1.75f;
             break;
         case 2u: // Catapult -> Cannon -> MBT across Ages
             out_model = (player_age >= 5u) ? 14u : (player_age >= 3u ? 12u : 11u);
-            out_scale = 1.00f;
+            out_scale = 1.15f;
             break;
-        case 3u: out_model = 19u; out_scale = 1.00f; break; // SHORAD -> veh_sam
-        case 4u: out_model = 25u; out_scale = 1.00f; break; // UCAV -> air_jet
-        case 5u: out_model = 29u; out_scale = 2.50f; break; // FPV -> air_fpv
+        case 3u: out_model = 19u; out_scale = 1.10f; break; // SHORAD -> veh_sam
+        case 4u: out_model = 25u; out_scale = 1.05f; break; // UCAV -> air_jet
+        case 5u: out_model = 29u; out_scale = 2.60f; break; // FPV -> air_fpv
         case 6u: // Supply Wagon/Truck -> Supply UGV
             out_model = (player_age >= 5u) ? 22u : 21u;
-            out_scale = (player_age >= 5u) ? 1.25f : 0.95f;
+            out_scale = (player_age >= 5u) ? 1.35f : 1.25f;
             break;
-        case 7u: out_model = 26u; out_scale = 1.00f; break; // Stealth -> air_stealth
-        case 8u: out_model = 7u;  out_scale = 1.75f; break; // Citizen -> inf_worker
+        case 7u: out_model = 26u; out_scale = 1.05f; break; // Stealth -> air_stealth
+        case 8u: out_model = 7u;  out_scale = 2.15f; break; // Citizen -> inf_worker
         case 9u: // Trade Caravan: Pack Horse (Ages I-IV) -> Cargo Truck (Ages V-VIII)
             out_model = (player_age >= 4u) ? 21u : 9u;
-            out_scale = (player_age >= 4u) ? 0.90f : 1.25f;
+            out_scale = (player_age >= 4u) ? 1.10f : 1.60f;
             break;
+        case 10u: // General Commander Hero (mounted officer silhouette + golden command aura)
+            out_model = (player_age >= 3u) ? 10u : 9u;
+            out_scale = 2.15f;
+            break;
+        case 11u: out_model = 10u; out_scale = 2.25f; break; // Patriot Hero
+        case 12u: out_model = 6u;  out_scale = 2.00f; break; // Spy
+        case 13u: out_model = 1u;  out_scale = 2.05f; break; // Scout
+        case 14u: out_model = 30u; out_scale = 1.25f; break; // Warship
+        case 15u: out_model = 32u; out_scale = 1.10f; break; // Submarine
+        case 16u: out_model = 27u; out_scale = 1.20f; break; // Strategic Bomber
+        case 17u: out_model = (player_age >= 5u) ? 14u : 2u; out_scale = (player_age >= 5u) ? 1.25f : 2.40f; break; // Nation Unique Unit
         case 100u: out_model = (player_age >= 5u) ? 38u : (player_age >= 2u ? 37u : 36u); out_scale = 1.00f; break; // CityCenter evolves with Age
         case 101u: out_model = 40u; out_scale = 1.00f; break; // Farm -> bld_farm
         case 102u: out_model = 41u; out_scale = 1.00f; break; // LumberCamp -> bld_lumber
@@ -459,6 +612,9 @@ static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, flo
         case 109u: out_model = 46u; out_scale = 1.00f; break; // Airbase -> bld_airfield
         case 110u: out_model = 49u; out_scale = 1.00f; break; // Fort -> bld_tower
         case 111u: out_model = 52u; out_scale = 1.00f; break; // MissileSilo -> bld_silo
+        case 112u: out_model = 48u; out_scale = 1.12f; break; // Senate -> monumental hall
+        case 113u: out_model = 38u; out_scale = 1.48f; break; // National Wonder -> grand monument
+        case 114u: out_model = 47u; out_scale = 1.08f; break; // Dock -> naval harbor
         default:   out_model = (arch < 71u) ? arch : 4u; out_scale = 1.00f; break;
     }
 }
@@ -712,6 +868,7 @@ int main(int argc, char** argv) {
 
     WorldOverlays overlays;
     if (!overlays.init(ledger, {}, &shader_lib)) return 5;
+    overlays.ubo().fog_unexplored = 1.0f; // Live atmospheric unexplored fog (tests leave 0.0)
     terrain_renderer.set_overlays(&overlays);
 
     MinimapRenderer minimap;
@@ -746,8 +903,13 @@ int main(int argc, char** argv) {
     postfx.set_params(1.06f, 0.18f, 1.0f, 0.5f, 1.0f,
                       TONEMAP_FLAG_BLOOM | TONEMAP_FLAG_ACES | TONEMAP_FLAG_DITHER | TONEMAP_FLAG_FXAA, 1.0f);
 
+    UiSource ui_source;
+    UiAtlas ui_atlas;
     HudRenderer hud_gfx;
     if (!hud_gfx.init(ledger)) return 5;
+    if (ui_source.init(tex_path.c_str()) && ui_atlas.init(ledger, ui_source)) {
+        hud_gfx.set_msdf_atlas(ui_atlas.texture_id());
+    }
 
     PersistentRing frame_ring;
     if (!frame_ring.create(ledger, VramCat::Staging, "frame_uniforms_ring",
@@ -769,8 +931,10 @@ int main(int argc, char** argv) {
         return 6;
     }
 
+    stamp_world_decals(overlays, world.state().buildings);
+
     CameraRts cam;
-    camera_init(cam, p0_x, p0_z, 0.0f, 142.0f);
+    camera_init(cam, p0_x, p0_z, 0.42f, 92.0f); // 3/4 golden-hour hero opening vista
     camera_snap(cam, &sampler);
 
     std::vector<Blip> blips;
@@ -818,7 +982,20 @@ int main(int argc, char** argv) {
     bool quit = false;
     bool fog_enabled = true;
     bool territory_enabled = true;
+    u32  market_commodity = 0u; // 0=Food, 1=Timber, 2=Metal, 3=Oil
+    u32  last_decal_bldg_count = world.state().buildings.active_count;
     bool tech_modal_open = false;
+    bool diplo_modal_open = false;
+    bool lobby_modal_open = false;
+    FormationType current_formation = FormationType::Line;
+    bool rmb_drag_active = false;
+    float rmb_drag_wx = 0.0f, rmb_drag_wz = 0.0f;
+    u8 lobby_nation = 0u;
+    u8 lobby_ai_diff = 1u;
+    u8 lobby_victory_mode = 0u;
+    u8 last_p0_age = 0u;
+    u8 last_p0_wonders = 0u;
+    u32 last_p0_attack_tick = 0u;
     bool paused = false;
     u8   last_player0_age = 0u;
     u32  idle_cit_cursor = 0u;
@@ -876,7 +1053,7 @@ int main(int argc, char** argv) {
             if (setup_skirmish_match(world, sim_bridge, hud, job_sys, engine_mem.match,
                                      sampler, num_players, seed, player_nation, world_props,
                                      active_players, p0_x, p0_z)) {
-                camera_init(cam, p0_x, p0_z, 0.0f, 142.0f);
+                camera_init(cam, p0_x, p0_z, 0.42f, 92.0f);
                 camera_snap(cam, &sampler);
                 last_vfx_tick = ~0ull;
                 toast.show("NEW SKIRMISH STARTED!", Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.5f);
@@ -1045,21 +1222,44 @@ int main(int argc, char** argv) {
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     if (hud.has_pending_build() || hud.is_nuke_mode()) {
                         hud.cancel_all_modes();
+                    } else if (diplo_modal_open || lobby_modal_open) {
+                        diplo_modal_open = false;
+                        lobby_modal_open = false;
                     } else {
                         float wx = cam.x, wz = cam.z;
                         const Vec3 eye_now = camera_eye(cam, &sampler);
                         if (raycast_terrain(last_inv_vp, eye_now, sampler, mx, my, win_w, win_h, wx, wz)) {
-                            if (hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, shift_held) > 0u) {
-                                order_marker = OrderMarker{ wx, wz, 0.9f, shift_held };
-                                bridge::SimEvent ack{};
-                                ack.tick = world.state().current_tick;
-                                ack.pos[0] = wx;
-                                ack.pos[1] = sampler.height_m(wx, wz) + 1.0f;
-                                ack.pos[2] = wz;
-                                ack.type = bridge::SimEventType::OrderAck;
-                                sim_bridge.emit_event(ack);
-                            }
+                            rmb_drag_active = true;
+                            rmb_drag_wx = wx;
+                            rmb_drag_wz = wz;
                         }
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_RIGHT) {
+                if (rmb_drag_active) {
+                    rmb_drag_active = false;
+                    const SDL_Keymod mods = SDL_GetModState();
+                    const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
+                    float wx = rmb_drag_wx, wz = rmb_drag_wz;
+                    const Vec3 eye_now = camera_eye(cam, &sampler);
+                    (void)raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz);
+                    const float ddx = wx - rmb_drag_wx;
+                    const float ddz = wz - rmb_drag_wz;
+                    u32 issued = 0u;
+                    if (ddx * ddx + ddz * ddz >= 36.0f && hud.selection().count > 1u) {
+                        issued = hud.issue_formation_move(world, rmb_drag_wx, rmb_drag_wz, wx, wz, current_formation, 0u, shift_held);
+                    } else {
+                        issued = hud.issue_right_click_order(world, sim_bridge.front(), wx, wz, 0u, shift_held);
+                    }
+                    if (issued > 0u) {
+                        order_marker = OrderMarker{ wx, wz, 0.9f, shift_held };
+                        bridge::SimEvent ack{};
+                        ack.tick = world.state().current_tick;
+                        ack.pos[0] = wx;
+                        ack.pos[1] = sampler.height_m(wx, wz) + 1.0f;
+                        ack.pos[2] = wz;
+                        ack.type = bridge::SimEventType::OrderAck;
+                        sim_bridge.emit_event(ack);
                     }
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_MIDDLE) {
@@ -1085,7 +1285,20 @@ int main(int argc, char** argv) {
                     } else {
                         float wx = cam.x, wz = cam.z;
                         if (raycast_terrain(last_inv_vp, eye_now, sampler, ev.button.x, ev.button.y, win_w, win_h, wx, wz)) {
-                            hud.select_at_world(sim_bridge.front(), wx, wz, 16.0f, 0u, shift_held);
+                            if (hud.select_at_world(sim_bridge.front(), wx, wz, 16.0f, 0u, shift_held) &&
+                                ev.button.clicks >= 2 && hud.selection().count > 0u) {
+                                const EntityHandle h0 = hud.selection().handles[0];
+                                const u32 d0 = world.entities().resolve_dense(h0);
+                                if (d0 != INVALID_DENSE_IDX) {
+                                    const u16 a0 = world.entities().archetype_id[d0];
+                                    const u32 cnt = hud.select_same_type_in_radius(sim_bridge.front(), wx, wz, 140.0f, 0u, a0);
+                                    if (cnt > 1u) {
+                                        char dbuf[48]{};
+                                        std::snprintf(dbuf, sizeof(dbuf), "SELECTED %u MATCHING UNITS", cnt);
+                                        toast.show(dbuf, Vec4{0.42f, 0.92f, 1.0f, 1.0f}, 1.5f);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1097,7 +1310,8 @@ int main(int argc, char** argv) {
                 }
 
                 const SDL_Keymod mods = SDL_GetModState();
-                const bool ctrl_held = (mods & SDL_KMOD_CTRL) != 0;
+                const bool ctrl_held  = (mods & SDL_KMOD_CTRL) != 0;
+                const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
 
                 if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
                     const u32 grp = static_cast<u32>(ev.key.scancode - SDL_SCANCODE_1) + 1u;
@@ -1121,18 +1335,105 @@ int main(int argc, char** argv) {
 
                 switch (ev.key.scancode) {
                     case SDL_SCANCODE_TAB:
-                        tech_modal_open = !tech_modal_open;
+                        if (hud.selection().count > 1u && !tech_modal_open) {
+                            const u16 sub = hud.cycle_subgroup(sim_bridge.front());
+                            char sbuf[48]{};
+                            std::snprintf(sbuf, sizeof(sbuf), "SUBGROUP FOCUS: TYPE #%u [TAB]", static_cast<unsigned>(sub));
+                            toast.show(sbuf, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
+                        } else {
+                            tech_modal_open = !tech_modal_open;
+                            if (tech_modal_open) { diplo_modal_open = false; lobby_modal_open = false; }
+                        }
                         break;
+                    case SDL_SCANCODE_F2:
+                        diplo_modal_open = !diplo_modal_open;
+                        if (diplo_modal_open) { tech_modal_open = false; lobby_modal_open = false; }
+                        break;
+                    case SDL_SCANCODE_F3:
+                        tech_modal_open = !tech_modal_open;
+                        if (tech_modal_open) { diplo_modal_open = false; lobby_modal_open = false; }
+                        break;
+                    case SDL_SCANCODE_F4:
+                        hud.start_build_mode(BuildingType::Senate);
+                        toast.show("BUILD SENATE [F4] - UNLOCKS 6 GOVERNMENTS + PATRIOT", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.2f);
+                        break;
+                    case SDL_SCANCODE_F11:
+                        hud.start_build_mode(BuildingType::Wonder);
+                        toast.show("BUILD NATIONAL WONDER [F11] - WONDER VICTORY", Vec4{1.0f, 0.88f, 0.30f, 1.0f}, 2.4f);
+                        break;
+                    case SDL_SCANCODE_F6:
+                        hud.start_build_mode(BuildingType::Dock);
+                        toast.show("BUILD DOCK [F6] - NAVAL WARSHIPS & SUBMARINES", Vec4{0.40f, 0.85f, 1.0f, 1.0f}, 2.2f);
+                        break;
+                    case SDL_SCANCODE_F7:
+                        if (hud.issue_general_ability(world, 0u, 1u).is_ok())
+                            toast.show("GENERAL ENTRENCH! (-30% DMG TAKEN)", Vec4{0.95f, 0.85f, 0.35f, 1.0f}, 2.2f);
+                        break;
+                    case SDL_SCANCODE_F8:
+                        if (hud.issue_general_ability(world, 0u, 2u).is_ok())
+                            toast.show("GENERAL AMBUSH! (CLOAK ACTIVATED)", Vec4{0.68f, 0.56f, 1.0f, 1.0f}, 2.2f);
+                        break;
+                    case SDL_SCANCODE_F10:
+                        lobby_modal_open = !lobby_modal_open;
+                        if (lobby_modal_open) { tech_modal_open = false; diplo_modal_open = false; }
+                        break;
+                    case SDL_SCANCODE_BACKSPACE: {
+                        const auto& sn = sim_bridge.front();
+                        if (sn.player_under_attack_tick[0] > 0u) {
+                            cam.x = static_cast<float>(sn.player_under_attack_x[0]);
+                            cam.z = static_cast<float>(sn.player_under_attack_z[0]);
+                            toast.show("JUMPED TO UNDER-ATTACK ALERT", Vec4{1.0f, 0.35f, 0.25f, 1.0f}, 1.6f);
+                        }
+                        break;
+                    }
                     case SDL_SCANCODE_ESCAPE:
-                        if (tech_modal_open) tech_modal_open = false;
+                        if (tech_modal_open || diplo_modal_open || lobby_modal_open) {
+                            tech_modal_open = false;
+                            diplo_modal_open = false;
+                            lobby_modal_open = false;
+                        }
                         else if (hud.has_pending_build() || hud.is_nuke_mode()) hud.cancel_all_modes();
                         else quit = true;
                         break;
-                    case SDL_SCANCODE_SPACE: camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
-                    case SDL_SCANCODE_H:     fog_enabled = !fog_enabled; break;
-                    case SDL_SCANCODE_V:     territory_enabled = !territory_enabled; break;
-                    case SDL_SCANCODE_B:     hud.start_build_mode(BuildingType::Barracks); break;
-                    case SDL_SCANCODE_F:     hud.start_build_mode(BuildingType::Farm); break;
+                    case SDL_SCANCODE_HOME:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
+                    case SDL_SCANCODE_H:
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::HoldGround) > 0u)
+                                toast.show("STANCE: HOLD GROUND [SHIFT+H]", Vec4{0.96f, 0.84f, 0.32f, 1.0f}, 1.8f);
+                        } else {
+                            fog_enabled = !fog_enabled;
+                        }
+                        break;
+                    case SDL_SCANCODE_V:
+                        if (shift_held) {
+                            current_formation = static_cast<FormationType>((static_cast<u8>(current_formation) + 1u) % 4u);
+                            static const char* K_FMT_NAMES[4] = { "LINE", "WEDGE", "BOX", "COLUMN" };
+                            char fbuf[48]{};
+                            std::snprintf(fbuf, sizeof(fbuf), "FORMATION: %s [HOLD RMB DRAG]", K_FMT_NAMES[static_cast<u8>(current_formation)]);
+                            toast.show(fbuf, Vec4{0.95f, 0.85f, 0.36f, 1.0f}, 1.8f);
+                        } else {
+                            territory_enabled = !territory_enabled;
+                        }
+                        break;
+                    case SDL_SCANCODE_B:
+                        if (shift_held) {
+                            if (hud.issue_town_alarm(world, 0u, 2u).is_ok()) {
+                                const bool ringing = (sim_bridge.front().player_town_alarm[0] == 0u);
+                                toast.show(ringing ? "TOWN ALARM BELL! CITIZENS GARRISONING" : "ALL CLEAR! CITIZENS RETURNING TO WORK",
+                                           ringing ? Vec4{1.0f, 0.40f, 0.25f, 1.0f} : Vec4{0.42f, 0.95f, 0.50f, 1.0f}, 2.4f);
+                            }
+                        } else {
+                            hud.start_build_mode(BuildingType::Barracks);
+                        }
+                        break;
+                    case SDL_SCANCODE_F:
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::HoldFire) > 0u)
+                                toast.show("STANCE: HOLD FIRE [SHIFT+F]", Vec4{0.70f, 0.85f, 1.0f, 1.0f}, 1.8f);
+                        } else {
+                            hud.start_build_mode(BuildingType::Farm);
+                        }
+                        break;
                     case SDL_SCANCODE_L:     hud.start_build_mode(BuildingType::LumberCamp); break;
                     case SDL_SCANCODE_M:     hud.start_build_mode(BuildingType::Mine); break;
                     case SDL_SCANCODE_U:     hud.start_build_mode(BuildingType::University); break;
@@ -1197,12 +1498,77 @@ int main(int argc, char** argv) {
                         toast.show(mbuf, Vec4{0.40f, 0.92f, 1.0f, 1.0f}, 1.8f);
                         break;
                     }
-                    case SDL_SCANCODE_G:     execute_command_action(bridge::CommandCardAction::AdvanceAge, hud, world, 0u, toast); break;
+                    case SDL_SCANCODE_G:
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::Defensive) > 0u)
+                                toast.show("STANCE: DEFENSIVE [SHIFT+G]", Vec4{0.45f, 0.90f, 1.0f, 1.0f}, 1.8f);
+                        } else {
+                            execute_command_action(bridge::CommandCardAction::AdvanceAge, hud, world, 0u, toast);
+                        }
+                        break;
                     case SDL_SCANCODE_N:     hud.start_nuke_mode(); break;
                     case SDL_SCANCODE_Z: {
-                        const u32 moved = hud.issue_toggle_garrison(world, 0u);
-                        if (moved > 0u) {
-                            toast.show("GARRISON UPDATED!", Vec4{0.40f, 0.90f, 1.0f, 1.0f}, 2.0f);
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::Raze) > 0u)
+                                toast.show("STANCE: RAZE BUILDINGS [SHIFT+Z]", Vec4{1.0f, 0.42f, 0.24f, 1.0f}, 1.8f);
+                        } else {
+                            const u32 moved = hud.issue_toggle_garrison(world, 0u);
+                            if (moved > 0u) {
+                                toast.show("GARRISON UPDATED!", Vec4{0.40f, 0.90f, 1.0f, 1.0f}, 2.0f);
+                            }
+                        }
+                        break;
+                    }
+                    case SDL_SCANCODE_Q:
+                        if (hud.issue_train(world, 0u, ARCHETYPE_GENERAL).is_ok()) {
+                            toast.show("TRAINING GENERAL [Q] (38M AURA + FORCED MARCH)", Vec4{1.0f, 0.86f, 0.28f, 1.0f}, 2.4f);
+                        } else {
+                            toast.show("NEED 60 FD 80 WL + FORT/BARRACKS/CITY FOR GENERAL", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.4f);
+                        }
+                        break;
+                    case SDL_SCANCODE_E:
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::Aggressive) > 0u)
+                                toast.show("STANCE: AGGRESSIVE [SHIFT+E]", Vec4{1.0f, 0.35f, 0.28f, 1.0f}, 1.8f);
+                        } else {
+                            if (hud.issue_forced_march(world, 0u).is_ok()) {
+                                toast.show("FORCED MARCH ACTIVATED (+35% SPEED, 8S)", Vec4{1.0f, 0.86f, 0.30f, 1.0f}, 2.2f);
+                            } else {
+                                toast.show("NEED LIVING GENERAL WITH 40 CRAFT FOR FORCED MARCH", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.2f);
+                            }
+                        }
+                        break;
+                    case SDL_SCANCODE_R:
+                        if (shift_held) {
+                            if (hud.issue_set_stance(world, 0u, StanceType::Raid) > 0u)
+                                toast.show("STANCE: RAID ECONOMY [SHIFT+R]", Vec4{1.0f, 0.72f, 0.25f, 1.0f}, 1.8f);
+                        } else {
+                            const u32 guarded = hud.issue_guard_vip(world, 0u);
+                            if (guarded > 0u) {
+                                toast.show("ESCORTING VIP (GENERAL/CARAVAN/SUPPLY) [R]", Vec4{0.42f, 0.96f, 0.65f, 1.0f}, 2.0f);
+                            } else {
+                                toast.show("SELECT UNITS TO GUARD FRIENDLY VIP [R]", Vec4{0.92f, 0.78f, 0.35f, 1.0f}, 2.0f);
+                            }
+                        }
+                        break;
+                    case SDL_SCANCODE_LEFTBRACKET:
+                    case SDL_SCANCODE_RIGHTBRACKET: {
+                        static const char* K_COMM[4] = { "FOOD", "TIMBER", "METAL", "OIL" };
+                        if (shift_held) {
+                            market_commodity = (market_commodity + 1u) & 3u;
+                            char mb[64]{};
+                            std::snprintf(mb, sizeof(mb), "MARKET COMMODITY: %s (PRICE %d WL)",
+                                          K_COMM[market_commodity], world.state().players[0].market_price[market_commodity]);
+                            toast.show(mb, Vec4{0.98f, 0.84f, 0.30f, 1.0f}, 1.8f);
+                        } else {
+                            const bool is_buy = (ev.key.scancode == SDL_SCANCODE_RIGHTBRACKET);
+                            const i32 price_before = world.state().players[0].market_price[market_commodity];
+                            (void)hud.issue_market_trade(world, 0u, static_cast<ResourceType>(market_commodity), is_buy);
+                            char mb[80]{};
+                            std::snprintf(mb, sizeof(mb), "MARKET %s 100 %s @ %d WL  [SHIFT+[/] CYCLE]",
+                                          is_buy ? "BUY" : "SELL", K_COMM[market_commodity],
+                                          is_buy ? price_before : (price_before * 80) / 100);
+                            toast.show(mb, is_buy ? Vec4{0.45f, 0.95f, 0.55f, 1.0f} : Vec4{1.0f, 0.84f, 0.30f, 1.0f}, 2.0f);
                         }
                         break;
                     }
@@ -1228,8 +1594,10 @@ int main(int argc, char** argv) {
         if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  cam_in.pan_z -= 1.0f;
         if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) cam_in.pan_x += 1.0f;
         if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  cam_in.pan_x -= 1.0f;
-        if (keys[SDL_SCANCODE_Q]) cam_in.rotate -= 1.0f;
-        if (keys[SDL_SCANCODE_E]) cam_in.rotate += 1.0f;
+        if (keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT]) {
+            if (keys[SDL_SCANCODE_Q]) cam_in.rotate -= 1.0f;
+            if (keys[SDL_SCANCODE_E]) cam_in.rotate += 1.0f;
+        }
         if (!lmb_down && !dragging_minimap && !mmb_panning) {
             constexpr float EDGE_PX = 10.0f;
             if (mouse_x > 0.0f && mouse_x < EDGE_PX) cam_in.pan_x -= 0.85f;
@@ -1253,7 +1621,8 @@ int main(int argc, char** argv) {
                         world.state(), static_cast<u8>(pid),
                         world.state().current_tick, world.command_bus());
                 }
-                step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats);
+                step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats,
+                                       &world.state().strategic, world.state().players);
                 const CityCaptureResult cap_res = step_city_capture_and_garrison_tick(
                     world.state().buildings, world.entities(), world.state().projectiles,
                     world.spatial_grid(), world.state().current_tick, cstats);
@@ -1362,11 +1731,15 @@ int main(int argc, char** argv) {
         mat4_inverse(view_proj, last_inv_vp);
         const Vec3 eye = camera_eye(cam, &sampler);
 
+        if (world.state().buildings.active_count != last_decal_bldg_count) {
+            stamp_world_decals(overlays, world.state().buildings);
+            last_decal_bldg_count = world.state().buildings.active_count;
+        }
         fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                             time_sec, static_cast<float>(snap.tick), alpha,
-                            Vec3{0.44f, 0.60f, 0.84f}, 1.12f,
-                            Vec3{3.25f, 2.95f, 2.48f});
-        set_sun(*uniforms, 44.0f, 125.0f);
+                            Vec3{0.26f, 0.42f, 0.66f}, 0.42f,
+                            Vec3{1.45f, 1.32f, 1.08f});
+        set_sun(*uniforms, 44.0f, 132.0f);
         uniforms->sun_dir[3] = 1.0f;
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
@@ -1387,7 +1760,18 @@ int main(int argc, char** argv) {
             inst.scale = vis_scale;
             if (arch >= 100u) {
                 const float r_fp = (arch == 100u) ? 11.0f : 8.0f;
-                const float gy = sample_building_ground_y(sampler, inst.pos_curr[0], inst.pos_curr[2], r_fp, 1.4f);
+                float gy = sample_building_ground_y(sampler, inst.pos_curr[0], inst.pos_curr[2], r_fp, 1.4f);
+                // Rising construction silhouette when building is still under construction
+                for (u32 bi = 0u; bi < snap.building_count; ++bi) {
+                    if (snap.buildings[bi].mirror_handle == snap.entity_handles[i]) {
+                        if (snap.buildings[bi].completed == 0u) {
+                            const float prog = std::clamp(snap.buildings[bi].progress, 0.10f, 1.0f);
+                            gy -= (1.0f - prog) * 3.6f;
+                            inst.scale = vis_scale * (0.72f + 0.28f * prog);
+                        }
+                        break;
+                    }
+                }
                 inst.pos_prev[1] = gy;
                 inst.pos_curr[1] = gy;
             } else {
@@ -1514,7 +1898,7 @@ int main(int argc, char** argv) {
         glDepthMask(GL_TRUE);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_GREATER);
-        const float fog_color[4] = { 0.50f, 0.62f, 0.80f, 1.0f };
+        const float fog_color[4] = { 0.58f, 0.66f, 0.78f, 1.0f };
         hdr_target.clear(fog_color);
         glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
         glViewport(0, 0, width, height);
@@ -1541,6 +1925,54 @@ int main(int argc, char** argv) {
                 tr_buf[i].pos[1] += sampler.height_m(tr_buf[i].pos[0], tr_buf[i].pos[2]) + 1.2f;
                 vfx_spawns.push_back(tr_buf[i]);
             }
+        }
+        // Construction dust puffs & damaged building smoke/fire VFX
+        if ((frame_count % 6u) == 0u) {
+            for (u32 bi = 0u; bi < snap.building_count && vfx_spawns.size() < 480u; ++bi) {
+                const auto& b = snap.buildings[bi];
+                const float gy = sampler.height_m(b.x, b.z);
+                if (b.completed == 0u) {
+                    vfx_spawns.push_back(make_particle_spawn(
+                        b.x + std::sin(time_sec * 3.0f + static_cast<float>(bi)) * 3.5f,
+                        gy + 1.2f,
+                        b.z + std::cos(time_sec * 2.5f + static_cast<float>(bi)) * 3.5f,
+                        0.0f, 1.8f, 0.0f, 0.85f,
+                        0.72f, 0.65f, 0.52f, 0.45f, 1.0f, 2.8f, 0.1f, 0u, 0u, 0u));
+                } else if (b.max_hp > 0u) {
+                    const float hpr = static_cast<float>(b.hp) / static_cast<float>(b.max_hp);
+                    if (hpr < 0.65f) {
+                        vfx_spawns.push_back(make_particle_spawn(
+                            b.x, gy + 4.5f, b.z,
+                            0.4f, 2.6f, 0.2f, 1.35f,
+                            0.18f, 0.18f, 0.20f, 0.65f, 1.2f, 3.8f, 0.2f, 0u, 0u, 0u));
+                    }
+                    if (hpr < 0.35f) {
+                        vfx_spawns.push_back(make_particle_spawn(
+                            b.x + std::sin(time_sec * 7.0f + static_cast<float>(bi)) * 2.2f,
+                            gy + 3.2f,
+                            b.z + std::cos(time_sec * 6.0f + static_cast<float>(bi)) * 2.2f,
+                            0.0f, 3.2f, 0.0f, 0.55f,
+                            3.6f, 1.2f, 0.18f, 0.95f, 0.9f, 2.2f, -0.5f, 1u, 1u, 0u));
+                    }
+                }
+            }
+        }
+        // Audio cues on Age-Up, Wonder Built, and Under-Attack alerts
+        if (snap.player_age[0] > last_p0_age) {
+            last_p0_age = snap.player_age[0];
+            bridge::SimEvent sfx_ev{}; sfx_ev.tick = snap.tick; sfx_ev.pos[0] = cam.x; sfx_ev.pos[2] = cam.z;
+            sfx_ev.type = bridge::SimEventType::AgeAdvanced; sim_bridge.emit_event(sfx_ev);
+        }
+        if (snap.player_wonders[0] > last_p0_wonders) {
+            last_p0_wonders = snap.player_wonders[0];
+            bridge::SimEvent sfx_ev{}; sfx_ev.tick = snap.tick; sfx_ev.pos[0] = cam.x; sfx_ev.pos[2] = cam.z;
+            sfx_ev.type = bridge::SimEventType::WonderBuilt; sim_bridge.emit_event(sfx_ev);
+            toast.show("NATIONAL WONDER COMPLETED! WONDER VICTORY COUNTDOWN STARTED!", Vec4{1.0f, 0.88f, 0.30f, 1.0f}, 4.0f);
+        }
+        if (snap.player_under_attack_tick[0] > last_p0_attack_tick + 60u) {
+            last_p0_attack_tick = snap.player_under_attack_tick[0];
+            bridge::SimEvent sfx_ev{}; sfx_ev.tick = snap.tick; sfx_ev.pos[0] = cam.x; sfx_ev.pos[2] = cam.z;
+            sfx_ev.type = bridge::SimEventType::AlertUnderAttack; sim_bridge.emit_event(sfx_ev);
         }
         if (!vfx_spawns.empty()) {
             (void)particles.emit_batch(vfx_spawns.data(), static_cast<u32>(vfx_spawns.size()));
@@ -1638,18 +2070,34 @@ int main(int argc, char** argv) {
             const auto& inst = snap.entities[i];
             if (inst.owner() != 0u) continue;
             const u32 arch_u = inst.model();
-            if (arch_u == ARCHETYPE_SUPPLY_WAGON) {
+            if (arch_u == ARCHETYPE_GENERAL) {
+                const float gx = inst.pos_curr[0];
+                const float gz = inst.pos_curr[2];
+                const float gy = sampler.height_m(gx, gz) + 0.38f;
+                float cx = 0.0f, cy = 0.0f, ex = 0.0f, ey = 0.0f;
+                if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy)) {
+                    const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
+                    if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(GENERAL_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
+                        const float rx = std::clamp(std::fabs(ex - cx), 28.0f, 185.0f);
+                        hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.6f, 0.03f, Vec4{0.98f, 0.84f, 0.28f, 0.44f});
+                    } else {
+                        hud_gfx.ring(cx, cy, 17.0f, 9.5f, 1.6f, 0.05f, Vec4{0.96f, 0.80f, 0.26f, 0.42f});
+                    }
+                    draw_text_shadow(hud_gfx, cx - 12.0f, cy - 26.0f, 1.0f, Vec4{1.0f, 0.88f, 0.32f, 0.94f}, "GEN");
+                }
+            } else if (arch_u == ARCHETYPE_SUPPLY_WAGON) {
                 const float gx = inst.pos_curr[0];
                 const float gz = inst.pos_curr[2];
                 const float gy = sampler.height_m(gx, gz) + 0.35f;
                 float cx = 0.0f, cy = 0.0f, ex = 0.0f, ey = 0.0f;
-                if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy) &&
-                    project_world_to_screen(last_vp, gx + static_cast<float>(SUPPLY_WAGON_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
-                    const float rx = std::clamp(std::fabs(ex - cx), 24.0f, 320.0f);
+                if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy)) {
                     const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
-                    const Vec4 aura_col = is_sel ? Vec4{0.32f, 0.94f, 1.00f, 0.82f}
-                                                 : Vec4{0.28f, 0.82f, 0.94f, 0.42f};
-                    hud_gfx.ring(cx, cy, rx, rx * 0.56f, is_sel ? 2.4f : 1.6f, is_sel ? 0.08f : 0.04f, aura_col);
+                    if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(SUPPLY_WAGON_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
+                        const float rx = std::clamp(std::fabs(ex - cx), 30.0f, 195.0f);
+                        hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.5f, 0.025f, Vec4{0.34f, 0.88f, 0.96f, 0.38f});
+                    } else {
+                        hud_gfx.ring(cx, cy, 16.0f, 9.0f, 1.5f, 0.04f, Vec4{0.32f, 0.84f, 0.94f, 0.36f});
+                    }
                 }
             } else if (arch_u < 100u && arch_u != 4u && arch_u != 5u && arch_u != 7u) {
                 const int gx_cell = std::clamp(static_cast<int>(inst.pos_curr[0] / 8.0f), 0, 511);
@@ -1692,12 +2140,18 @@ int main(int argc, char** argv) {
             if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H || sy > win_h + 40.0f) continue;
 
             const u32 arch_ui = inst.model();
-            const float r = (arch_ui >= 100u) ? 34.0f : (arch_ui == 2u || arch_ui == 1u ? 18.0f : 11.0f);
+            const float r = (arch_ui == 100u) ? 46.0f
+                          : (arch_ui >= 100u) ? 38.0f
+                          : (arch_ui == 1u || arch_ui == 2u || arch_ui == ARCHETYPE_SUPPLY_WAGON || arch_ui == ARCHETYPE_GENERAL) ? 20.0f
+                          : 15.0f;
             if (is_sel) {
                 const bool friendly = (inst.owner() == 0u);
-                const Vec4 ring_col = friendly ? Vec4{0.26f, 0.98f, 0.44f, 0.94f}
-                                               : Vec4{0.98f, 0.32f, 0.24f, 0.94f};
-                hud_gfx.ring(sx, sy + 2.0f, r * 1.15f, r * 0.62f, 2.4f, 0.14f, ring_col);
+                const Vec4 outer_col = friendly ? Vec4{0.96f, 0.84f, 0.34f, 0.88f}
+                                                : Vec4{0.98f, 0.34f, 0.24f, 0.88f};
+                const Vec4 inner_col = friendly ? Vec4{0.32f, 0.94f, 0.48f, 0.52f}
+                                                : Vec4{1.00f, 0.52f, 0.36f, 0.52f};
+                hud_gfx.ring(sx, sy + 2.0f, r, r * 0.56f, 2.0f, 0.06f, outer_col);
+                hud_gfx.ring(sx, sy + 2.0f, r * 0.82f, r * 0.45f, 1.2f, 0.0f, inner_col);
             }
             // Overhead HP bar
             const float bw = r * 2.0f;
@@ -1776,7 +2230,21 @@ int main(int argc, char** argv) {
                         const bool valid = (gy >= 0.5f);
                         const Vec4 edge = valid ? Vec4{0.30f, 1.00f, 0.48f, 0.95f} : Vec4{1.00f, 0.30f, 0.30f, 0.95f};
                         hud_gfx.ring(sx, sy, 36.0f, 20.0f, 2.6f, 0.24f, edge);
-                        draw_text_shadow(hud_gfx, sx - 28.0f, sy - 34.0f, 1.45f, edge, building_short_name(hud.pending_build()));
+                        const BuildingType pb = hud.pending_build();
+                        if (pb == BuildingType::CityCenter || pb == BuildingType::Fort) {
+                            const float border_m = (pb == BuildingType::CityCenter) ? 220.0f : 150.0f;
+                            float bx = 0.0f, by = 0.0f;
+                            if (project_world_to_screen(last_vp, gx + border_m, gy + 0.5f, gz, win_w, win_h, bx, by)) {
+                                const float brx = std::clamp(std::fabs(bx - sx), 48.0f, 640.0f);
+                                hud_gfx.ring(sx, sy, brx, brx * 0.56f, 2.2f, 0.04f, Vec4{0.40f, 0.86f, 1.0f, 0.72f});
+                            }
+                            float fx = 0.0f, fy = 0.0f;
+                            if (project_world_to_screen(last_vp, gx + 65.0f, gy + 0.5f, gz, win_w, win_h, fx, fy)) {
+                                const float frx = std::clamp(std::fabs(fx - sx), 30.0f, 360.0f);
+                                hud_gfx.ring(sx, sy, frx, frx * 0.56f, 1.8f, 0.05f, Vec4{1.0f, 0.78f, 0.25f, 0.68f});
+                            }
+                        }
+                        draw_text_shadow(hud_gfx, sx - 28.0f, sy - 34.0f, 1.45f, edge, building_short_name(pb));
                     } else {
                         const Vec4 red{1.00f, 0.24f, 0.18f, 0.95f};
                         hud_gfx.ring(sx, sy, 52.0f, 29.0f, 3.0f, 0.20f, red);
@@ -1803,62 +2271,67 @@ int main(int argc, char** argv) {
         hud_gfx.rect_outline(minimap_rect.x - 2.0f, minimap_rect.y - 2.0f,
                              minimap_rect.w + 4.0f, minimap_rect.h + 4.0f, 2.0f, Vec4{0.78f, 0.65f, 0.34f, 0.94f});
 
-        // 7g. Top Bar: Nation + 6 Resource Icons + Pop + Tech + Age-Up + Armageddon Clock
-        hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), TOP_BAR_H, Vec4{0.05f, 0.07f, 0.12f, 0.93f});
-        hud_gfx.rect(0.0f, TOP_BAR_H - 2.0f, static_cast<float>(win_w), 2.0f, Vec4{0.78f, 0.65f, 0.34f, 0.92f});
+        // 7g. Top Bar: Obsidian + Brushed-Gold Trim, Nation Crest, 6 MSDF Resource Badges, Pop, Tech & Age-Up
+        hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), TOP_BAR_H, Vec4{0.05f, 0.06f, 0.09f, 0.95f});
+        hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), 2.0f, Vec4{0.84f, 0.70f, 0.36f, 0.28f});
+        hud_gfx.rect(0.0f, TOP_BAR_H - 2.0f, static_cast<float>(win_w), 2.0f, Vec4{0.82f, 0.68f, 0.36f, 0.94f});
 
         static const Vec4  K_RES_COLORS[6] = {
-            Vec4{0.95f, 0.62f, 0.30f, 1.0f},
-            Vec4{0.58f, 0.82f, 0.40f, 1.0f},
-            Vec4{0.72f, 0.78f, 0.86f, 1.0f},
-            Vec4{0.45f, 0.65f, 0.95f, 1.0f},
-            Vec4{0.98f, 0.84f, 0.25f, 1.0f},
-            Vec4{0.68f, 0.56f, 0.98f, 1.0f},
+            Vec4{0.98f, 0.72f, 0.34f, 1.0f},
+            Vec4{0.62f, 0.86f, 0.44f, 1.0f},
+            Vec4{0.78f, 0.84f, 0.92f, 1.0f},
+            Vec4{0.48f, 0.74f, 0.98f, 1.0f},
+            Vec4{1.00f, 0.86f, 0.30f, 1.0f},
+            Vec4{0.74f, 0.62f, 1.00f, 1.0f},
         };
-        // Nation Badge
-        hud_gfx.rect(6.0f, 5.0f, 44.0f, 26.0f, Vec4{0.15f, 0.28f, 0.44f, 0.94f});
-        hud_gfx.rect_outline(6.0f, 5.0f, 44.0f, 26.0f, 1.5f, Vec4{0.45f, 0.78f, 1.0f, 0.92f});
-        draw_text_shadow(hud_gfx, 12.0f, 12.0f, 1.35f, Vec4{0.95f, 0.98f, 1.0f, 1.0f}, K_NATIONS[player_nation].tag);
+        // Nation Crest Badge
+        hud_gfx.rect(6.0f, 5.0f, 48.0f, 26.0f, Vec4{0.12f, 0.22f, 0.36f, 0.96f});
+        hud_gfx.rect_outline(6.0f, 5.0f, 48.0f, 26.0f, 1.5f, Vec4{0.84f, 0.70f, 0.36f, 0.94f});
+        draw_text_shadow(hud_gfx, 14.0f, 12.0f, 1.35f, Vec4{0.98f, 0.94f, 0.82f, 1.0f}, K_NATIONS[player_nation].tag);
 
-        float rx = 56.0f;
+        float rx = 62.0f;
         for (u32 r = 0u; r < 6u; ++r) {
             draw_resource_icon(hud_gfx, r, rx, 11.0f);
             char rbuf[48]{};
             std::snprintf(rbuf, sizeof(rbuf), "%lld(+%lld)",
                           static_cast<long long>(snap.player_resources[0][r]),
                           static_cast<long long>(snap.player_income_pm[0][r]));
-            draw_text_shadow(hud_gfx, rx + 16.0f, 11.0f, 1.35f, K_RES_COLORS[r], rbuf);
+            draw_text_shadow(hud_gfx, rx + 21.0f, 12.0f, 1.28f, K_RES_COLORS[r], rbuf);
             rx += 108.0f;
         }
         {
+            hud_gfx.icon(rx, 10.0f, 15.0f, 4u, Vec4{0.90f, 0.84f, 0.68f, 1.0f});
             char pop_buf[32]{};
-            std::snprintf(pop_buf, sizeof(pop_buf), "POP:%u/%u", snap.player_pop_used[0], snap.player_pop_cap[0]);
-            draw_text_shadow(hud_gfx, rx, 11.0f, 1.4f, Vec4{0.92f, 0.94f, 0.96f, 1.0f}, pop_buf);
+            std::snprintf(pop_buf, sizeof(pop_buf), "%u/%u", snap.player_pop_used[0], snap.player_pop_cap[0]);
+            draw_text_shadow(hud_gfx, rx + 18.0f, 12.0f, 1.32f, Vec4{0.95f, 0.94f, 0.90f, 1.0f}, pop_buf);
         }
 
-        // TECH [TAB] Button
+        // TECH [TAB] Button with MSDF Knowledge icon
         const bool tech_hover = pt_in_rect(mouse_x, mouse_y, tech_btn_x, tech_btn_y, tech_btn_w, tech_btn_h);
         const Vec4 tech_bg = tech_modal_open
-            ? Vec4{0.22f, 0.42f, 0.65f, 0.96f}
-            : (tech_hover ? Vec4{0.18f, 0.30f, 0.46f, 0.95f} : Vec4{0.13f, 0.19f, 0.28f, 0.92f});
+            ? Vec4{0.20f, 0.36f, 0.56f, 0.96f}
+            : (tech_hover ? Vec4{0.16f, 0.24f, 0.36f, 0.95f} : Vec4{0.10f, 0.13f, 0.18f, 0.94f});
         hud_gfx.rect(tech_btn_x, tech_btn_y, tech_btn_w, tech_btn_h, tech_bg);
         hud_gfx.rect_outline(tech_btn_x, tech_btn_y, tech_btn_w, tech_btn_h, 1.5f,
-                             tech_modal_open ? Vec4{0.55f, 0.88f, 1.0f, 1.0f} : Vec4{0.40f, 0.56f, 0.74f, 0.90f});
-        draw_text_shadow(hud_gfx, tech_btn_x + 10.0f, tech_btn_y + 8.0f, 1.35f, Vec4{0.94f, 0.97f, 1.0f, 1.0f}, "TECH [TAB]");
+                             tech_modal_open ? Vec4{0.96f, 0.82f, 0.42f, 1.0f} : Vec4{0.72f, 0.58f, 0.30f, 0.90f});
+        hud_gfx.icon(tech_btn_x + 6.0f, tech_btn_y + 5.0f, 15.0f, 18u, Vec4{0.76f, 0.64f, 1.0f, 1.0f});
+        draw_text_shadow(hud_gfx, tech_btn_x + 24.0f, tech_btn_y + 8.0f, 1.25f, Vec4{0.96f, 0.95f, 0.90f, 1.0f}, "TECH [TAB]");
 
         const bool age_ready = cmd_slots[7].enabled;
         const bool age_hover = pt_in_rect(mouse_x, mouse_y, age_btn_x, age_btn_y, age_btn_w, age_btn_h);
         const Vec4 age_bg = age_ready
-            ? (age_hover ? Vec4{0.20f, 0.55f, 0.28f, 0.95f} : Vec4{0.14f, 0.42f, 0.22f, 0.92f})
-            : Vec4{0.14f, 0.17f, 0.22f, 0.90f};
+            ? (age_hover ? Vec4{0.20f, 0.52f, 0.28f, 0.96f} : Vec4{0.13f, 0.38f, 0.20f, 0.94f})
+            : Vec4{0.10f, 0.12f, 0.16f, 0.92f};
         hud_gfx.rect(age_btn_x, age_btn_y, age_btn_w, age_btn_h, age_bg);
         hud_gfx.rect_outline(age_btn_x, age_btn_y, age_btn_w, age_btn_h, 1.5f,
-                             age_ready ? Vec4{0.40f, 0.95f, 0.50f, 0.95f} : Vec4{0.35f, 0.40f, 0.48f, 0.80f});
+                             age_ready ? Vec4{0.96f, 0.84f, 0.40f, 0.98f} : Vec4{0.42f, 0.38f, 0.28f, 0.82f});
+        hud_gfx.icon(age_btn_x + 6.0f, age_btn_y + 5.0f, 15.0f, 21u,
+                     age_ready ? Vec4{0.98f, 0.86f, 0.36f, 1.0f} : Vec4{0.58f, 0.60f, 0.66f, 1.0f});
         {
             char abuf[32]{};
             std::snprintf(abuf, sizeof(abuf), "AGE %u [G]", static_cast<unsigned>(snap.player_age[0]) + 1u);
-            hud_gfx.text(age_btn_x + 12.0f, age_btn_y + 8.0f, 1.5f,
-                         age_ready ? Vec4{0.95f, 1.0f, 0.95f, 1.0f} : Vec4{0.75f, 0.78f, 0.82f, 1.0f}, abuf);
+            draw_text_shadow(hud_gfx, age_btn_x + 24.0f, age_btn_y + 8.0f, 1.28f,
+                             age_ready ? Vec4{0.98f, 1.0f, 0.92f, 1.0f} : Vec4{0.72f, 0.74f, 0.78f, 1.0f}, abuf);
         }
 
         {
@@ -1884,21 +2357,32 @@ int main(int argc, char** argv) {
             hud_gfx.text(tx + 14.0f, ty + 8.0f, 1.5f, Vec4{toast.color.x, toast.color.y, toast.color.z, ta}, toast.text);
         }
 
-        // 7i. Bottom-Center Selection / Placement Bar
+        // 7i. Bottom-Center Rise of Nations Selection / Placement Card with MSDF Portrait Emblem
         {
-            const float sel_w = 400.0f;
-            const float sel_h = 54.0f;
+            const float sel_w = 436.0f;
+            const float sel_h = 62.0f;
             const float sel_x = (static_cast<float>(win_w) - sel_w) * 0.5f;
             const float sel_y = static_cast<float>(win_h) - sel_h - 8.0f;
             draw_aoe_panel(hud_gfx, sel_x, sel_y, sel_w, sel_h);
+
+            // Left portrait emblem medallion
+            const float emb_x = sel_x + 10.0f;
+            const float emb_y = sel_y + 10.0f;
+            const float emb_sz = 42.0f;
+            hud_gfx.rect(emb_x, emb_y, emb_sz, emb_sz, Vec4{0.09f, 0.11f, 0.15f, 0.96f});
+            hud_gfx.rect_outline(emb_x, emb_y, emb_sz, emb_sz, 1.5f, Vec4{0.74f, 0.60f, 0.30f, 0.90f});
+            const float tx0 = emb_x + emb_sz + 12.0f;
+
             char sbuf[96]{};
             if (hud.has_pending_build()) {
-                std::snprintf(sbuf, sizeof(sbuf), "PLACE %s: LMB=BUILD  RMB=CANCEL",
-                              building_short_name(hud.pending_build()));
-                hud_gfx.text(sel_x + 12.0f, sel_y + 12.0f, 1.5f, Vec4{0.40f, 1.0f, 0.50f, 1.0f}, sbuf);
+                hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, 25u, Vec4{0.44f, 0.98f, 0.54f, 1.0f});
+                std::snprintf(sbuf, sizeof(sbuf), "PLACE %s", building_short_name(hud.pending_build()));
+                draw_text_shadow(hud_gfx, tx0, sel_y + 12.0f, 1.40f, Vec4{0.46f, 0.98f, 0.56f, 1.0f}, sbuf);
+                draw_text_shadow(hud_gfx, tx0, sel_y + 34.0f, 1.15f, Vec4{0.82f, 0.86f, 0.90f, 1.0f}, "LMB: BUILD   RMB: CANCEL");
             } else if (hud.is_nuke_mode()) {
-                hud_gfx.text(sel_x + 12.0f, sel_y + 12.0f, 1.5f, Vec4{1.0f, 0.35f, 0.25f, 1.0f},
-                             "NUKE STRIKE: LMB=TARGET  RMB=CANCEL");
+                hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, 10u, Vec4{1.0f, 0.36f, 0.24f, 1.0f});
+                draw_text_shadow(hud_gfx, tx0, sel_y + 12.0f, 1.40f, Vec4{1.0f, 0.38f, 0.26f, 1.0f}, "NUCLEAR STRIKE MODE");
+                draw_text_shadow(hud_gfx, tx0, sel_y + 34.0f, 1.15f, Vec4{0.92f, 0.80f, 0.76f, 1.0f}, "LMB: DESIGNATE TARGET   RMB: CANCEL");
             } else {
                 const bridge::RenderBuildingInfo* sel_b = nullptr;
                 if (hud.selection().count == 1u) {
@@ -1914,31 +2398,45 @@ int main(int argc, char** argv) {
                     float rsx = 0.0f, rsy = 0.0f;
                     if (project_world_to_screen(last_vp, sel_b->rally_x, ry, sel_b->rally_z, win_w, win_h, rsx, rsy)) {
                         hud_gfx.rect_outline(rsx - 7.0f, rsy - 7.0f, 14.0f, 14.0f, 2.0f, Vec4{0.30f, 0.90f, 1.0f, 0.95f});
-                        hud_gfx.text(rsx - 16.0f, rsy - 20.0f, 1.1f, Vec4{0.30f, 0.90f, 1.0f, 1.0f}, "RALLY");
+                        draw_text_shadow(hud_gfx, rsx - 16.0f, rsy - 20.0f, 1.1f, Vec4{0.30f, 0.90f, 1.0f, 1.0f}, "RALLY");
                     }
-                    std::snprintf(sbuf, sizeof(sbuf), "%s - HP %u/%u - GAR %u/6",
-                                  building_short_name(static_cast<BuildingType>(sel_b->type_id)),
+                    const auto btype = static_cast<BuildingType>(sel_b->type_id);
+                    const u32 bicon = (btype == BuildingType::Farm) ? 14u
+                                    : (btype == BuildingType::LumberCamp) ? 15u
+                                    : (btype == BuildingType::Mine) ? 16u
+                                    : (btype == BuildingType::Market) ? 17u
+                                    : (btype == BuildingType::University) ? 18u
+                                    : (btype == BuildingType::Barracks) ? 4u
+                                    : (btype == BuildingType::MissileSilo) ? 10u : 29u;
+                    hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, bicon, Vec4{0.96f, 0.84f, 0.44f, 1.0f});
+                    std::snprintf(sbuf, sizeof(sbuf), "%s  HP %u/%u  GAR %u/6",
+                                  building_short_name(btype),
                                   static_cast<unsigned>(sel_b->hp), static_cast<unsigned>(sel_b->max_hp),
                                   static_cast<unsigned>(sel_b->garrison_count));
-                    hud_gfx.text(sel_x + 12.0f, sel_y + 8.0f, 1.4f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, sbuf);
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 9.0f, 1.30f, Vec4{0.96f, 0.95f, 0.90f, 1.0f}, sbuf);
+                    const float hp_frac = (sel_b->max_hp > 0u) ? std::clamp(static_cast<float>(sel_b->hp) / static_cast<float>(sel_b->max_hp), 0.0f, 1.0f) : 1.0f;
+                    const float bar_w = sel_w - (tx0 - sel_x) - 14.0f;
+                    hud_gfx.rect(tx0, sel_y + 26.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
+                    hud_gfx.rect(tx0 + 1.0f, sel_y + 27.0f, std::max(0.0f, (bar_w - 2.0f) * hp_frac), 3.0f, Vec4{0.28f, 0.90f, 0.42f, 0.96f});
                     if (sel_b->train_queue_count > 0u) {
                         const char* uname = (sel_b->train_arch == ARCHETYPE_CITIZEN) ? "CITIZEN"
                                           : (sel_b->train_arch == ARCHETYPE_SUPPLY_WAGON ? "SUPPLY WGN"
+                                          : (sel_b->train_arch == ARCHETYPE_GENERAL ? "GENERAL"
                                           : (sel_b->train_arch == 1u ? "CAVALRY"
-                                          : (sel_b->train_arch == 2u ? "SIEGE/MBT" : "INFANTRY")));
+                                          : (sel_b->train_arch == 2u ? "SIEGE/MBT" : "INFANTRY"))));
                         char qbuf[80]{};
-                        std::snprintf(qbuf, sizeof(qbuf), "TRAINING %s (%u%%) [Q:%u]",
+                        std::snprintf(qbuf, sizeof(qbuf), "TRAIN %s (%u%%) [Q:%u]",
                                       uname, static_cast<unsigned>(sel_b->train_progress * 100.0f),
                                       static_cast<unsigned>(sel_b->train_queue_count));
-                        hud_gfx.text(sel_x + 12.0f, sel_y + 26.0f, 1.2f, Vec4{0.45f, 0.95f, 0.55f, 1.0f}, qbuf);
-                        hud_gfx.rect(sel_x + 12.0f, sel_y + 42.0f, sel_w - 24.0f, 6.0f, Vec4{0.12f, 0.14f, 0.18f, 0.9f});
-                        hud_gfx.rect(sel_x + 13.0f, sel_y + 43.0f, (sel_w - 26.0f) * sel_b->train_progress, 4.0f, Vec4{0.35f, 0.95f, 0.50f, 0.95f});
+                        draw_text_shadow(hud_gfx, tx0, sel_y + 35.0f, 1.12f, Vec4{0.52f, 0.96f, 0.60f, 1.0f}, qbuf);
+                        hud_gfx.rect(tx0, sel_y + 50.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
+                        hud_gfx.rect(tx0 + 1.0f, sel_y + 51.0f, std::max(0.0f, (bar_w - 2.0f) * sel_b->train_progress), 3.0f, Vec4{0.96f, 0.82f, 0.30f, 0.96f});
                     } else {
-                        hud_gfx.text(sel_x + 12.0f, sel_y + 30.0f, 1.2f, Vec4{0.55f, 0.80f, 0.95f, 1.0f},
-                                     "RMB: RALLY - K: CIT - T: INF - J: SUPPLY");
+                        draw_text_shadow(hud_gfx, tx0, sel_y + 38.0f, 1.12f, Vec4{0.68f, 0.82f, 0.94f, 1.0f},
+                                         "RMB: RALLY  K: CIT  T: INF  Q: GEN  J: SUP");
                     }
                 } else if (hud.selection().count > 0u) {
-                    u32 n_cit = 0u, n_inf = 0u, n_cav = 0u, n_mbt = 0u, n_sup = 0u;
+                    u32 n_cit = 0u, n_inf = 0u, n_cav = 0u, n_mbt = 0u, n_sup = 0u, n_gen = 0u;
                     for (u32 i = 0u; i < snap.entity_count; ++i) {
                         if (!hud.selection().contains(snap.entity_handles[i])) continue;
                         const u32 a = snap.entities[i].model();
@@ -1947,18 +2445,22 @@ int main(int argc, char** argv) {
                         else if (a == 1u) n_cav++;
                         else if (a == 2u) n_mbt++;
                         else if (a == ARCHETYPE_SUPPLY_WAGON) n_sup++;
+                        else if (a == ARCHETYPE_GENERAL) n_gen++;
                     }
-                    std::snprintf(sbuf, sizeof(sbuf), "SQUAD (%u): CIT:%u INF:%u CAV:%u SUP:%u HVY:%u",
-                                  hud.selection().count, n_cit, n_inf, n_cav, n_sup, n_mbt);
-                    hud_gfx.text(sel_x + 12.0f, sel_y + 10.0f, 1.45f, Vec4{0.45f, 0.98f, 0.55f, 1.0f}, sbuf);
-                    hud_gfx.text(sel_x + 12.0f, sel_y + 30.0f, 1.2f, Vec4{0.68f, 0.76f, 0.86f, 1.0f},
-                                 "RMB: MOVE/ATK - Z: GARRISON - CTRL+1..9");
+                    const u32 sq_icon = (n_gen > 0u) ? 28u : (n_mbt > 0u ? 5u : (n_sup > 0u ? 12u : (n_cit > 0u && n_inf == 0u ? 11u : 4u)));
+                    hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, sq_icon, Vec4{0.48f, 0.96f, 0.56f, 1.0f});
+                    std::snprintf(sbuf, sizeof(sbuf), "SQUAD (%u)  INF:%u CAV:%u GEN:%u SUP:%u HVY:%u CIT:%u",
+                                  hud.selection().count, n_inf, n_cav, n_gen, n_sup, n_mbt, n_cit);
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 12.0f, 1.24f, Vec4{0.50f, 0.98f, 0.58f, 1.0f}, sbuf);
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 34.0f, 1.08f, Vec4{0.82f, 0.86f, 0.92f, 1.0f},
+                                     "SHIFT+E/G/H/F/R/Z: STANCE   E: MARCH   R: GUARD");
                 } else {
+                    hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, 29u, Vec4{0.94f, 0.80f, 0.40f, 1.0f});
                     const char* age_name = get_age_spec(snap.player_age[0]).name;
-                    std::snprintf(sbuf, sizeof(sbuf), "%s - CLICK UNITS OR CITY CENTER", age_name);
-                    hud_gfx.text(sel_x + 12.0f, sel_y + 10.0f, 1.45f, Vec4{0.92f, 0.94f, 0.98f, 1.0f}, sbuf);
-                    hud_gfx.text(sel_x + 12.0f, sel_y + 30.0f, 1.2f, Vec4{0.65f, 0.72f, 0.82f, 1.0f},
-                                 "DRAG: SELECT - MMB: PAN - K/T/Y: TRAIN");
+                    std::snprintf(sbuf, sizeof(sbuf), "%s  -  %s", K_NATIONS[player_nation].name, age_name);
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 12.0f, 1.35f, Vec4{0.96f, 0.94f, 0.88f, 1.0f}, sbuf);
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 34.0f, 1.12f, Vec4{0.70f, 0.78f, 0.86f, 1.0f},
+                                     "DRAG: SELECT   MMB: PAN   K/T/Q: TRAIN   [/]: MKT");
                 }
             }
         }
@@ -1978,19 +2480,37 @@ int main(int argc, char** argv) {
                 const bool hover = pt_in_rect(mouse_x, mouse_y, bx, by, cell_w, cell_h);
 
                 Vec4 bg = slot.active
-                    ? Vec4{0.22f, 0.52f, 0.28f, 0.95f}
+                    ? Vec4{0.16f, 0.40f, 0.22f, 0.96f}
                     : (slot.enabled
-                        ? (hover ? Vec4{0.22f, 0.30f, 0.42f, 0.95f} : Vec4{0.13f, 0.17f, 0.24f, 0.92f})
-                        : Vec4{0.10f, 0.11f, 0.14f, 0.82f});
+                        ? (hover ? Vec4{0.18f, 0.22f, 0.28f, 0.96f} : Vec4{0.09f, 0.11f, 0.15f, 0.94f})
+                        : Vec4{0.06f, 0.07f, 0.09f, 0.86f});
                 Vec4 border = slot.active
-                    ? Vec4{0.40f, 1.0f, 0.50f, 1.0f}
-                    : (slot.enabled ? Vec4{0.42f, 0.56f, 0.72f, 0.90f} : Vec4{0.22f, 0.25f, 0.30f, 0.75f});
-                Vec4 fg = slot.enabled ? Vec4{0.94f, 0.96f, 1.0f, 1.0f} : Vec4{0.48f, 0.52f, 0.58f, 1.0f};
+                    ? Vec4{0.44f, 0.98f, 0.54f, 1.0f}
+                    : (slot.enabled
+                        ? (hover ? Vec4{0.96f, 0.82f, 0.42f, 0.98f} : Vec4{0.62f, 0.50f, 0.26f, 0.88f})
+                        : Vec4{0.24f, 0.22f, 0.18f, 0.72f});
+                Vec4 fg = slot.enabled ? Vec4{0.95f, 0.94f, 0.88f, 1.0f} : Vec4{0.44f, 0.46f, 0.50f, 1.0f};
+                Vec4 icon_col = slot.active
+                    ? Vec4{0.58f, 1.00f, 0.64f, 1.0f}
+                    : (slot.enabled
+                        ? (hover ? Vec4{1.00f, 0.88f, 0.46f, 1.0f} : Vec4{0.90f, 0.80f, 0.52f, 0.96f})
+                        : Vec4{0.38f, 0.40f, 0.44f, 0.80f});
 
                 hud_gfx.rect(bx, by, cell_w, cell_h, bg);
+                hud_gfx.rect(bx + 1.0f, by + 1.0f, cell_w - 2.0f, 2.0f, Vec4{0.85f, 0.72f, 0.40f, slot.enabled ? 0.18f : 0.06f});
                 hud_gfx.rect_outline(bx, by, cell_w, cell_h, 1.5f, border);
-                draw_text_shadow(hud_gfx, bx + 5.0f, by + 6.0f, 1.25f, Vec4{0.98f, 0.82f, 0.30f, 1.0f}, slot.hotkey);
-                draw_text_shadow(hud_gfx, bx + 5.0f, by + 26.0f, 1.25f, fg, slot.label);
+                if (slot.action != bridge::CommandCardAction::None) {
+                    const float ic_sz = 20.0f;
+                    hud_gfx.icon(bx + (cell_w - ic_sz) * 0.5f, by + 5.0f, ic_sz, command_action_icon(slot.action), icon_col);
+                }
+                if (slot.hotkey[0] != '\0') {
+                    draw_text_shadow(hud_gfx, bx + 4.0f, by + 4.0f, 1.05f, Vec4{0.98f, 0.82f, 0.32f, 1.0f}, slot.hotkey);
+                }
+                if (slot.label[0] != '\0') {
+                    const float lw = HudRenderer::text_width(slot.label, 1.05f);
+                    const float lx = bx + std::max(3.0f, (cell_w - lw) * 0.5f);
+                    draw_text_shadow(hud_gfx, lx, by + cell_h - 14.0f, 1.05f, fg, slot.label);
+                }
                 if (hover && slot.action != bridge::CommandCardAction::None && !tech_modal_open) {
                     char tt_title[96]{}, tt_cost[128]{};
                     format_command_tooltip(slot.action, snap.player_age[0], tt_title, sizeof(tt_title), tt_cost, sizeof(tt_cost));
@@ -2080,7 +2600,7 @@ int main(int argc, char** argv) {
                 // 7k. Phase E: Victory / Defeat / Armageddon Modal Overlay
         if (snap.match_over != 0u) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.02f, 0.03f, 0.05f, 0.68f});
-            hud_gfx.rect(modal_x, modal_y, modal_w, modal_h, Vec4{0.08f, 0.10f, 0.15f, 0.96f});
+            hud_gfx.panel(modal_x, modal_y, modal_w, modal_h, Vec4{0.07f, 0.09f, 0.14f, 0.96f}, Vec4{0.82f, 0.68f, 0.34f, 0.92f}, 2.0f);
             const bool is_win = (snap.winner_player_id == 0u);
             const bool is_arm = (snap.winner_player_id == 0xFEu);
             const Vec4 title_col = is_win ? Vec4{0.35f, 1.0f, 0.45f, 1.0f}
@@ -2114,6 +2634,147 @@ int main(int argc, char** argv) {
             hud_gfx.rect(quit_btn_x, quit_btn_y, quit_btn_w, quit_btn_h, hq ? Vec4{0.52f, 0.18f, 0.18f, 0.98f} : Vec4{0.36f, 0.14f, 0.14f, 0.95f});
             hud_gfx.rect_outline(quit_btn_x, quit_btn_y, quit_btn_w, quit_btn_h, 2.0f, Vec4{1.0f, 0.35f, 0.30f, 0.95f});
             hud_gfx.text(quit_btn_x + 34.0f, quit_btn_y + 12.0f, 1.6f, Vec4{1.0f, 0.92f, 0.92f, 1.0f}, "[ESC] QUIT");
+        }
+
+        // 7l. RoN 2026 v5: Live Hold-RMB Formation Drag Preview Rings
+        if (rmb_drag_active && hud.selection().count > 1u) {
+            float cur_wx = rmb_drag_wx, cur_wz = rmb_drag_wz;
+            if (raycast_terrain(last_inv_vp, eye, sampler, mouse_x, mouse_y, win_w, win_h, cur_wx, cur_wz)) {
+                const float ddx = cur_wx - rmb_drag_wx;
+                const float ddz = cur_wz - rmb_drag_wz;
+                const float dlen = std::sqrt(ddx * ddx + ddz * ddz);
+                if (dlen >= 4.0f) {
+                    float dir_x = ddx / dlen, dir_z = ddz / dlen;
+                    if (current_formation == FormationType::Line) {
+                        const float px = -dir_z; const float pz = dir_x;
+                        dir_x = px; dir_z = pz;
+                    }
+                    const float sp = std::clamp(dlen / static_cast<float>(std::min<u32>(hud.selection().count, 10u)), 4.5f, 14.0f);
+                    const float cx = 0.5f * (rmb_drag_wx + cur_wx);
+                    const float cz = 0.5f * (rmb_drag_wz + cur_wz);
+                    const u32 preview_n = std::min<u32>(hud.selection().count, 32u);
+                    for (u32 si = 0u; si < preview_n; ++si) {
+                        float fx = cx, fz = cz;
+                        bridge::RtsHudController::compute_formation_slot(si, preview_n, cx, cz, dir_x, dir_z, sp, current_formation, fx, fz);
+                        float psx = 0.0f, psy = 0.0f;
+                        if (project_world_to_screen(last_vp, fx, sampler.height_m(fx, fz) + 0.6f, fz, win_w, win_h, psx, psy)) {
+                            hud_gfx.ring(psx, psy, 8.0f, 5.5f, 1.8f, 0.25f, Vec4{1.0f, 0.88f, 0.34f, 0.88f});
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7m. Global Production Queue Strip (top-left below top bar)
+        if (snap.match_over == 0u) {
+            float qy = TOP_BAR_H + 10.0f;
+            u32 qshown = 0u;
+            for (u32 bi = 0u; bi < snap.building_count && qshown < 4u; ++bi) {
+                const auto& b = snap.buildings[bi];
+                if (b.player_id != 0u || b.train_queue_count == 0u) continue;
+                const float qx = 12.0f, qw = 205.0f, qh = 26.0f;
+                hud_gfx.rect(qx, qy, qw, qh, Vec4{0.05f, 0.08f, 0.13f, 0.86f});
+                hud_gfx.rect(qx + 2.0f, qy + qh - 5.0f, (qw - 4.0f) * std::clamp(b.train_progress, 0.0f, 1.0f), 3.0f, Vec4{0.35f, 0.90f, 0.48f, 0.95f});
+                hud_gfx.rect_outline(qx, qy, qw, qh, 1.0f, Vec4{0.78f, 0.66f, 0.32f, 0.85f});
+                char qbuf[48]{};
+                std::snprintf(qbuf, sizeof(qbuf), "TRAIN #%u (%u) %u%%",
+                              static_cast<unsigned>(b.train_arch),
+                              static_cast<unsigned>(b.train_queue_count),
+                              static_cast<unsigned>(b.train_progress * 100.0f));
+                draw_text_shadow(hud_gfx, qx + 8.0f, qy + 5.0f, 1.05f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, qbuf);
+                qy += qh + 5.0f;
+                qshown++;
+            }
+
+            // Idle Citizen & Under-Attack Alert Pills (top-right below top bar)
+            float ay = TOP_BAR_H + 10.0f;
+            const float ax = static_cast<float>(win_w) - 218.0f;
+            if (snap.player_idle_citizens[0] > 0u) {
+                hud_gfx.rect(ax, ay, 206.0f, 24.0f, Vec4{0.18f, 0.14f, 0.05f, 0.90f});
+                hud_gfx.rect_outline(ax, ay, 206.0f, 24.0f, 1.2f, Vec4{0.98f, 0.82f, 0.28f, 0.92f});
+                char ibuf[48]{};
+                std::snprintf(ibuf, sizeof(ibuf), "IDLE CITIZENS: %u [.]", snap.player_idle_citizens[0]);
+                draw_text_shadow(hud_gfx, ax + 8.0f, ay + 5.0f, 1.05f, Vec4{1.0f, 0.90f, 0.42f, 1.0f}, ibuf);
+                ay += 28.0f;
+            }
+            if (snap.player_under_attack_tick[0] > 0u && snap.tick <= snap.player_under_attack_tick[0] + 160u) {
+                hud_gfx.rect(ax, ay, 206.0f, 24.0f, Vec4{0.42f, 0.08f, 0.08f, 0.92f});
+                hud_gfx.rect_outline(ax, ay, 206.0f, 24.0f, 1.5f, Vec4{1.0f, 0.35f, 0.25f, 0.98f});
+                draw_text_shadow(hud_gfx, ax + 8.0f, ay + 5.0f, 1.05f, Vec4{1.0f, 0.88f, 0.84f, 1.0f}, "UNDER ATTACK! [BKSP]");
+                ay += 28.0f;
+            }
+            // Wonder / 70% Territory Victory Countdown Banner
+            if (snap.wonder_victory_player < MAX_PLAYERS && snap.wonder_countdown_ticks > 0u) {
+                char wbuf[64]{};
+                std::snprintf(wbuf, sizeof(wbuf), "WONDER VICTORY P%u: %us",
+                              static_cast<unsigned>(snap.wonder_victory_player + 1u),
+                              static_cast<unsigned>(snap.wonder_countdown_ticks / 20u));
+                const float bw = 290.0f, bx = (static_cast<float>(win_w) - bw) * 0.5f;
+                draw_aoe_panel(hud_gfx, bx, TOP_BAR_H + 10.0f, bw, 28.0f, Vec4{1.0f, 0.86f, 0.30f, 0.96f}, Vec4{0.10f, 0.08f, 0.04f, 0.92f});
+                draw_text_shadow(hud_gfx, bx + 18.0f, TOP_BAR_H + 16.0f, 1.2f, Vec4{1.0f, 0.92f, 0.40f, 1.0f}, wbuf);
+            } else if (snap.territory_leader < MAX_PLAYERS && snap.territory_countdown_ticks > 0u) {
+                char tbuf[64]{};
+                std::snprintf(tbuf, sizeof(tbuf), "70%% TERRITORY P%u: %us",
+                              static_cast<unsigned>(snap.territory_leader + 1u),
+                              static_cast<unsigned>(snap.territory_countdown_ticks / 20u));
+                const float bw = 290.0f, bx = (static_cast<float>(win_w) - bw) * 0.5f;
+                draw_aoe_panel(hud_gfx, bx, TOP_BAR_H + 10.0f, bw, 28.0f, Vec4{0.42f, 0.88f, 1.0f, 0.96f}, Vec4{0.05f, 0.09f, 0.15f, 0.92f});
+                draw_text_shadow(hud_gfx, bx + 18.0f, TOP_BAR_H + 16.0f, 1.2f, Vec4{0.65f, 0.95f, 1.0f, 1.0f}, tbuf);
+            }
+        }
+
+        // 7n. F2 Scoreboard & Real-Time Diplomacy Modal
+        if (diplo_modal_open && snap.match_over == 0u) {
+            const float dw = 680.0f, dh = 320.0f;
+            const float dx = (static_cast<float>(win_w) - dw) * 0.5f;
+            const float dy = (static_cast<float>(win_h) - dh) * 0.5f;
+            draw_aoe_panel(hud_gfx, dx, dy, dw, dh, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
+            draw_text_shadow(hud_gfx, dx + 18.0f, dy + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+                             "DIPLOMACY & EMPIRE SCOREBOARD  [F2 CLOSE]");
+            static const char* K_NATION_NAMES[4] = { "ROMANS", "GERMANS", "AMERICANS", "JAPANESE" };
+            static const char* K_GOV_NAMES[7]    = { "NONE", "DESPOTISM", "REPUBLIC", "MONARCHY", "DEMOCRACY", "SOCIALISM", "CAPITALISM" };
+            static const char* K_DIP_NAMES[3]    = { "WAR", "PEACE", "ALLY" };
+            for (u32 p = 0u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
+                const float ry = dy + 58.0f + static_cast<float>(p) * 38.0f;
+                const u8 dip = static_cast<u8>((snap.diplomacy_row[0] >> (p * 2u)) & 3u);
+                const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
+                char row[128]{};
+                std::snprintf(row, sizeof(row), "P%u %-9s | AGE %u | SCORE %4u | TERR %4.1f%% | %-10s | %s",
+                              p + 1u,
+                              K_NATION_NAMES[snap.player_nation[p] % 4u],
+                              static_cast<unsigned>(snap.player_age[p] + 1u),
+                              snap.player_score[p],
+                              tpct,
+                              K_GOV_NAMES[snap.player_government[p] % 7u],
+                              (p == 0u) ? "YOU" : K_DIP_NAMES[dip % 3u]);
+                const Vec4 rcol = (p == 0u) ? Vec4{0.48f, 0.95f, 0.56f, 1.0f}
+                                : (dip == 0u ? Vec4{1.0f, 0.48f, 0.42f, 1.0f} : Vec4{0.55f, 0.88f, 1.0f, 1.0f});
+                draw_text_shadow(hud_gfx, dx + 18.0f, ry, 1.12f, rcol, row);
+            }
+            draw_text_shadow(hud_gfx, dx + 18.0f, dy + dh - 32.0f, 1.05f, Vec4{0.78f, 0.84f, 0.94f, 1.0f},
+                             "HOTKEYS: [F4] SENATE  [F11] WONDER  [F6] DOCK  [SHIFT+B] TOWN ALARM  [SHIFT+V] FORMATION  [F10] LOBBY");
+        }
+
+        // 7o. F10 Skirmish Setup Lobby Modal
+        if (lobby_modal_open && snap.match_over == 0u) {
+            const float lw = 520.0f, lh = 260.0f;
+            const float lx = (static_cast<float>(win_w) - lw) * 0.5f;
+            const float ly = (static_cast<float>(win_h) - lh) * 0.5f;
+            draw_aoe_panel(hud_gfx, lx, ly, lw, lh, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.06f, 0.08f, 0.14f, 0.96f});
+            draw_text_shadow(hud_gfx, lx + 18.0f, ly + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+                             "SKIRMISH SETUP LOBBY  [F10 CLOSE]");
+            static const char* K_NATION_NAMES[4] = { "ROMANS (+BORDER)", "GERMANS (+INDUSTRY)", "AMERICANS (+COMMERCE)", "JAPANESE (+MILITARY)" };
+            static const char* K_DIFF_NAMES[3]   = { "EASY", "NORMAL", "HARD" };
+            static const char* K_VMODE_NAMES[3]  = { "STANDARD (ALL)", "CONQUEST ONLY", "WONDER / 70% TERRITORY" };
+            char l1[96]{}, l2[96]{}, l3[96]{};
+            std::snprintf(l1, sizeof(l1), "NATION:       %s", K_NATION_NAMES[lobby_nation % 4u]);
+            std::snprintf(l2, sizeof(l2), "AI TIER:      %s", K_DIFF_NAMES[lobby_ai_diff % 3u]);
+            std::snprintf(l3, sizeof(l3), "VICTORY MODE: %s", K_VMODE_NAMES[lobby_victory_mode % 3u]);
+            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 66.0f,  1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l1);
+            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 106.0f, 1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l2);
+            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 146.0f, 1.25f, Vec4{0.92f, 0.96f, 1.0f, 1.0f}, l3);
+            draw_text_shadow(hud_gfx, lx + 24.0f, ly + 206.0f, 1.08f, Vec4{0.75f, 0.85f, 0.95f, 1.0f},
+                             "ACTIVE MATCH SETTINGS SYNCED TO SIM ENGINE");
         }
 
         hud_gfx.flush(shader_lib);

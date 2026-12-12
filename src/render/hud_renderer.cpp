@@ -7,8 +7,7 @@ namespace ron::render {
 
 namespace {
 
-// Compact 5x7 bitmap font for ASCII 32..95 (64 glyphs, 7 rows each, 5 LSBs per row, bit 4 = leftmost pixel).
-// Lowercase letters a..z map cleanly to uppercase A..Z for razor-sharp RTS HUD readability.
+// Compact 5x7 bitmap font fallback for ASCII 32..95 (64 glyphs, 7 rows each, 5 LSBs per row, bit 4 = leftmost pixel).
 constexpr u8 K_FONT_5X7[64][7] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // ' ' (32)
     {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, // '!' (33)
@@ -82,6 +81,31 @@ constexpr u32 CELL_W  = 8u;
 constexpr u32 CELL_H  = 8u;
 constexpr u32 COLS    = 16u;
 
+// TEX_MSDF (slot 21) layout: 1024x512 RGBA8
+//   - 95 ASCII glyphs (32..126): 48x48 cells, 12 cols, row-major from (0, 0)
+//   - 32 icons: 64x64 cells, 16 cols, row-major from (0, 384)
+constexpr float MSDF_ATLAS_W  = 1024.0f;
+constexpr float MSDF_ATLAS_H  = 512.0f;
+constexpr u32   MSDF_GLYPH_SZ = 48u;
+constexpr u32   MSDF_GLYPH_COLS = 12u;
+constexpr u32   MSDF_ICON_SZ  = 64u;
+constexpr u32   MSDF_ICON_COLS = 16u;
+constexpr u32   MSDF_ICON_Y0  = 384u;
+
+// Proportional advance fractions (in units of cell_px) derived from tools/texture_baker/font_data.py (ASCII 32..126)
+constexpr float K_MSDF_ADV_FRAC[95] = {
+    0.280f, 0.220f, 0.266f, 0.483f, 0.483f, 0.483f, 0.483f, 0.220f, 0.257f, 0.257f, 0.357f, 0.393f,
+    0.220f, 0.393f, 0.220f, 0.483f, 0.483f, 0.339f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
+    0.483f, 0.483f, 0.220f, 0.220f, 0.393f, 0.393f, 0.393f, 0.483f, 0.483f, 0.483f, 0.465f, 0.483f,
+    0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
+    0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f,
+    0.483f, 0.302f, 0.393f, 0.483f, 0.220f, 0.447f, 0.431f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f,
+    0.447f, 0.284f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f,
+    0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.447f, 0.284f, 0.220f, 0.284f, 0.483f,
+};
+
+constexpr float MSDF_CELL_SCALE = 13.0f;
+
 } // namespace
 
 bool HudRenderer::init(VramLedger& ledger) noexcept {
@@ -124,6 +148,7 @@ bool HudRenderer::init(VramLedger& ledger) noexcept {
 void HudRenderer::destroy() noexcept {
     quad_ssbo_.destroy();
     font_tex_.destroy();
+    msdf_tex_id_ = 0u;
     count_ = 0u;
 }
 
@@ -156,6 +181,16 @@ void HudRenderer::rect_outline(float x, float y, float w, float h, float thickne
     rect(x + w - thickness, y + thickness, thickness, h - 2.0f * thickness, color);
 }
 
+void HudRenderer::panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px) noexcept {
+    if (w <= 0.0f || h <= 0.0f) return;
+    // Soft outer drop-shadow for crisp Rise of Nations panel separation
+    rect(x + 2.0f, y + 3.0f, w, h, {0.02f, 0.03f, 0.05f, bg.w * 0.48f});
+    rect(x, y, w, h, bg);
+    // Subtle top bevel highlight
+    rect(x + border_px, y + border_px, w - 2.0f * border_px, 1.0f, {0.95f, 0.88f, 0.72f, 0.16f});
+    rect_outline(x, y, w, h, border_px, border);
+}
+
 void HudRenderer::ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept {
     if (rx <= 0.5f || ry <= 0.5f) return;
     const float r_min = (rx < ry) ? rx : ry;
@@ -167,13 +202,71 @@ void HudRenderer::ring(float cx, float cy, float rx, float ry, float thickness_p
     push_quad(q);
 }
 
+void HudRenderer::icon(float x, float y, float size, u32 icon_idx, Vec4 color) noexcept {
+    if (msdf_tex_id_ == 0u || size <= 0.0f) return;
+    const u32 idx = icon_idx & 31u;
+    const u32 ix = (idx % MSDF_ICON_COLS) * MSDF_ICON_SZ;
+    const u32 iy = MSDF_ICON_Y0 + (idx / MSDF_ICON_COLS) * MSDF_ICON_SZ;
+    HudQuad q{};
+    q.rect[0]  = x;
+    q.rect[1]  = y;
+    q.rect[2]  = size;
+    q.rect[3]  = size;
+    q.uv[0]    = static_cast<float>(ix) / MSDF_ATLAS_W;
+    q.uv[1]    = static_cast<float>(iy) / MSDF_ATLAS_H;
+    q.uv[2]    = static_cast<float>(ix + MSDF_ICON_SZ) / MSDF_ATLAS_W;
+    q.uv[3]    = static_cast<float>(iy + MSDF_ICON_SZ) / MSDF_ATLAS_H;
+    q.color[0] = color.x;
+    q.color[1] = color.y;
+    q.color[2] = color.z;
+    q.color[3] = color.w;
+    push_quad(q);
+}
+
 void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* str) noexcept {
     if (!str || scale <= 0.0f) return;
     float cx = x;
-    const float gw = 5.0f * scale;
-    const float gh = 7.0f * scale;
     const float adv = 6.0f * scale;
 
+    if (msdf_tex_id_ != 0u) {
+        // Proportional MSDF typography from TEX_MSDF (slot 21, 95 ASCII glyphs 32..126 in 48x48 cells)
+        const float cell_px = MSDF_CELL_SCALE * scale;
+        const float off_x   = -(8.0f / 48.0f) * cell_px;
+        const float off_y   = -(10.0f / 48.0f) * cell_px;
+        for (const char* p = str; *p != '\0'; ++p) {
+            int ch = static_cast<unsigned char>(*p);
+            if (ch < 32 || ch > 126) ch = '?';
+            const u32 g = static_cast<u32>(ch - 32);
+            const float g_adv = K_MSDF_ADV_FRAC[g] * cell_px;
+            if (ch == ' ') {
+                cx += g_adv;
+                continue;
+            }
+            const u32 gx = (g % MSDF_GLYPH_COLS) * MSDF_GLYPH_SZ;
+            const u32 gy = (g / MSDF_GLYPH_COLS) * MSDF_GLYPH_SZ;
+
+            HudQuad q{};
+            q.rect[0]  = cx + off_x;
+            q.rect[1]  = y + off_y;
+            q.rect[2]  = cell_px;
+            q.rect[3]  = cell_px;
+            q.uv[0]    = static_cast<float>(gx) / MSDF_ATLAS_W;
+            q.uv[1]    = static_cast<float>(gy) / MSDF_ATLAS_H;
+            q.uv[2]    = static_cast<float>(gx + MSDF_GLYPH_SZ) / MSDF_ATLAS_W;
+            q.uv[3]    = static_cast<float>(gy + MSDF_GLYPH_SZ) / MSDF_ATLAS_H;
+            q.color[0] = color.x;
+            q.color[1] = color.y;
+            q.color[2] = color.z;
+            q.color[3] = color.w;
+            push_quad(q);
+            cx += g_adv;
+        }
+        return;
+    }
+
+    // Fallback 5x7 bitmap font (negative v0/v1 signals mode 3 in hud_quad.vert)
+    const float gw = 5.0f * scale;
+    const float gh = 7.0f * scale;
     for (const char* p = str; *p != '\0'; ++p) {
         int ch = static_cast<unsigned char>(*p);
         if (ch >= 'a' && ch <= 'z') ch -= 32;
@@ -192,9 +285,9 @@ void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* st
         q.rect[2]  = gw;
         q.rect[3]  = gh;
         q.uv[0]    = static_cast<float>(gx) / static_cast<float>(ATLAS_W);
-        q.uv[1]    = static_cast<float>(gy) / static_cast<float>(ATLAS_H);
+        q.uv[1]    = -static_cast<float>(gy) / static_cast<float>(ATLAS_H);
         q.uv[2]    = static_cast<float>(gx + 5u) / static_cast<float>(ATLAS_W);
-        q.uv[3]    = static_cast<float>(gy + 7u) / static_cast<float>(ATLAS_H);
+        q.uv[3]    = -static_cast<float>(gy + 7u) / static_cast<float>(ATLAS_H);
         q.color[0] = color.x;
         q.color[1] = color.y;
         q.color[2] = color.z;
@@ -206,9 +299,14 @@ void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* st
 
 float HudRenderer::text_width(const char* str, float scale) noexcept {
     if (!str || scale <= 0.0f) return 0.0f;
-    const usize len = std::strlen(str);
-    if (len == 0u) return 0.0f;
-    return static_cast<float>(len) * 6.0f * scale - scale;
+    const float cell_px = MSDF_CELL_SCALE * scale;
+    float w = 0.0f;
+    for (const char* p = str; *p != '\0'; ++p) {
+        int ch = static_cast<unsigned char>(*p);
+        if (ch < 32 || ch > 126) ch = '?';
+        w += K_MSDF_ADV_FRAC[ch - 32] * cell_px;
+    }
+    return (w > scale) ? (w - scale * 0.5f) : w;
 }
 
 void HudRenderer::flush(const ShaderLibrary& shaders) noexcept {
@@ -227,6 +325,9 @@ void HudRenderer::flush(const ShaderLibrary& shaders) noexcept {
     const u32 prog = shaders.program(ProgramId::HudQuad);
     glUseProgram(prog);
     glUniform2f(0, 1.0f / static_cast<float>(win_w_), 1.0f / static_cast<float>(win_h_));
+    if (msdf_tex_id_ != 0u) {
+        glBindTextureUnit(TEX_MSDF, msdf_tex_id_);
+    }
     glBindTextureUnit(TEX_HUD_FONT, font_tex_.id());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_HUD_QUADS, quad_ssbo_.id());
 

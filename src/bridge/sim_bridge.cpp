@@ -71,21 +71,24 @@ void SimBridge::extract_and_publish(
         out.pos_curr[2] = fx32_to_f32(es.curr_pos[d].z);
         out.yaw_curr    = angle16_to_rad(es.curr_heading[d]);
 
+        const u32 eflags = es.flags[d];
         u32 render_flags = 0u;
         if (selection && selection->contains(h)) {
             render_flags |= render::FLAG_SELECTED;
             ++selected_count;
+        }
+        if ((eflags & EntityFlags::HitFlash) != 0u) {
+            render_flags |= render::FLAG_HIT_FLASH;
         }
 
         const u32 model_id = static_cast<u32>(es.archetype_id[d]) % render::MAX_MODELS;
         const u32 owner_id = static_cast<u32>(es.player_id[d]) & 0x0Fu;
         out.ids = render::entity_pack_ids(model_id, owner_id, render_flags);
 
-        // Map simulation flags to VAT clip index (0=Idle, 1=Move, 2=Attack, 3=Die)
-        const u32 eflags = es.flags[d];
+        // Map simulation flags to VAT clip index (0=Idle, 1=Move, 2=Attack/Gather, 3=Die)
         if ((eflags & EntityFlags::PendingDestroy) != 0u) {
             out.clip = 3u;
-        } else if ((eflags & EntityFlags::Attacking) != 0u) {
+        } else if ((eflags & (EntityFlags::Attacking | EntityFlags::Gathering)) != 0u) {
             out.clip = 2u;
         } else if ((eflags & EntityFlags::Moving) != 0u) {
             out.clip = 1u;
@@ -203,9 +206,36 @@ void SimBridge::extract_and_publish(
         dst.player_pop_used[pid]        = pe.population_used;
         dst.player_pop_cap[pid]         = pe.population_cap;
         dst.player_territory_cells[pid] = pe.territory_cells;
-        dst.player_age[pid]             = pe.current_age;
-        dst.player_tech_mask[pid]       = sim.techs[pid].unlocked_mask;
-        dst.player_alive[pid]           = pe.alive;
+        dst.player_age[pid]               = pe.current_age;
+        dst.player_tech_mask[pid]         = sim.techs[pid].unlocked_mask;
+        dst.player_alive[pid]             = pe.alive;
+        dst.player_government[pid]        = pe.government_type;
+        dst.player_nation[pid]            = pe.nation_id;
+        dst.player_town_alarm[pid]        = pe.town_alarm_active;
+        dst.player_wonders[pid]           = pe.wonder_count;
+        dst.player_rare_mask[pid]         = pe.rare_res_mask;
+        dst.player_future_mask[pid]       = pe.future_tech_mask;
+        dst.player_score[pid]             = pe.score_total;
+        dst.player_under_attack_tick[pid] = pe.under_attack_tick;
+        dst.player_under_attack_x[pid]    = pe.under_attack_x;
+        dst.player_under_attack_z[pid]    = pe.under_attack_z;
+        dst.diplomacy_row[pid]            = sim.strategic.diplomacy_row[pid];
+        dst.player_idle_citizens[pid]     = 0u;
+        for (u32 m = 0u; m < 4u; ++m) dst.player_market_price[pid][m] = pe.market_price[m];
+    }
+    dst.victory_reason            = sim.strategic.victory_reason;
+    dst.wonder_victory_player     = sim.strategic.wonder_victory_player;
+    dst.wonder_countdown_ticks    = sim.strategic.wonder_countdown_ticks;
+    dst.territory_leader          = sim.strategic.territory_leader;
+    dst.territory_countdown_ticks = sim.strategic.territory_countdown_ticks;
+    for (u32 d = 0u; d < es.active_count; ++d) {
+        if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if (es.archetype_id[d] == ARCHETYPE_CITIZEN &&
+            es.current_order[d] == static_cast<u8>(OrderType::Idle) &&
+            (es.flags[d] & (EntityFlags::Garrisoned | EntityFlags::Gathering)) == 0u &&
+            es.player_id[d] < MAX_PLAYERS) {
+            dst.player_idle_citizens[es.player_id[d]]++;
+        }
     }
 
     // Transfer pending events into the published snapshot and reset pending ring
@@ -292,6 +322,12 @@ u32 SimBridge::translate_events_to_vfx(
             case SimEventType::UnitDestroyed:
             case SimEventType::OrderAck:
             case SimEventType::CraterCreated:
+            case SimEventType::AgeAdvanced:
+            case SimEventType::AlertUnderAttack:
+            case SimEventType::TownAlarm:
+            case SimEventType::WonderBuilt:
+            case SimEventType::DiplomacyChanged:
+            case SimEventType::SpyAction:
                 break;
         }
     }

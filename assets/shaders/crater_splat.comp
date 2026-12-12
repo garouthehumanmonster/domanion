@@ -58,6 +58,21 @@ void main() {
     float sc = s.scorch * mix(0.85, 1.0, nz) * (1.0 - ss);
 
     vec4 old_rgba = imageLoad(u_crater_img, t);
+    if (s.pad == 1u) {
+        // Cobblestone / dirt city plaza & road decal into B channel (R/G untouched)
+        float cov = (1.0 - smoothstep(s.radius * 0.55, s.radius, r)) * clamp(s.scorch, 0.0, 1.0);
+        float new_b = max(old_rgba.b, cov);
+        imageStore(u_crater_img, t, vec4(old_rgba.r, old_rgba.g, new_b, old_rgba.a));
+        return;
+    }
+    if (s.pad == 2u) {
+        // Tilled farm furrow decal into A channel (R/G untouched)
+        float cov = (1.0 - smoothstep(s.radius * 0.60, s.radius, r)) * clamp(s.scorch, 0.0, 1.0);
+        float new_a = max(old_rgba.a, cov);
+        imageStore(u_crater_img, t, vec4(old_rgba.r, old_rgba.g, old_rgba.b, new_a));
+        return;
+    }
+
     float old_code = floor(old_rgba.r * 255.0 + 0.5);
     float old_off = (old_code - 128.0) * 0.0625;
     float new_off = clamp(old_off + off, -8.0, 7.9375);

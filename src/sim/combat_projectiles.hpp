@@ -107,9 +107,19 @@ static_assert(sizeof(ProjectileStore) % CACHE_LINE_BYTES == 0);
 // Steep downward velocity (vel.y < -|vel_xz|) counts as Top-attack.
 ArmorFacing classify_armor_facing(Vec3fx incoming_vel, Angle16 target_heading) noexcept;
 
+struct StrategicState;
+struct PlayerEconState;
+
 // Compute final damage after directional armor multiplier (Heavy land units only;
 // soft infantry/air/buildings take 100% baseline).
 i32 apply_directional_armor(i32 base_damage, MovementDomain target_domain, ArmorFacing facing) noexcept;
+
+// Rise of Nations Combined-Arms Counter Triangle multiplier (fixed-point integer percentage).
+i32 apply_counter_triangle(
+    i32 base_damage,
+    u16 attacker_archetype,
+    u16 target_archetype,
+    MovementDomain target_domain) noexcept;
 
 // Gate 22: Run Hard-Kill APS, C-RAM, and Laser SHORAD interception pass over active projectiles.
 void step_active_defense_intercepts(
@@ -123,13 +133,17 @@ void step_projectiles_tick(
     ProjectileStore& projectiles,
     EntityStore& entities,
     const SpatialGrid& grid,
-    CombatTickStats& stats) noexcept;
+    CombatTickStats& stats,
+    PlayerEconState* players_or_null = nullptr,
+    u32 current_tick = 0u) noexcept;
 
 // Auto-fire weapons for alive units that have an enemy in range (AttackTarget / AttackMove / Aggressive).
 void step_unit_weapons_tick(
     ProjectileStore& projectiles,
     EntityStore& entities,
     const SpatialGrid& grid,
-    CombatTickStats& stats) noexcept;
+    CombatTickStats& stats,
+    const StrategicState* strategic_or_null = nullptr,
+    const PlayerEconState* players_or_null = nullptr) noexcept;
 
 } // namespace ron

@@ -53,6 +53,11 @@ public:
     void set_territory_owner(const u8* owner_data) noexcept;
     void set_flags(bool territory, bool fog, bool craters) noexcept;
 
+    // Ground decals packed into TEX_CRATER B/A channels (0 extra TEX / 0 extra VRAM)
+    void stamp_city_plaza(float wx, float wz, float radius_m, float intensity = 0.92f) noexcept;
+    void stamp_road_segment(float x0, float z0, float x1, float z1, float width_m = 6.5f, float intensity = 0.85f) noexcept;
+    void stamp_farm_plot(float wx, float wz, float radius_m, float intensity = 0.88f) noexcept;
+
     void update(float dt, float time_s) noexcept;
     void bind_world_pass() noexcept;
 

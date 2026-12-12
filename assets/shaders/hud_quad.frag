@@ -1,16 +1,23 @@
 #version 460 core
 
+layout(binding = TEX_MSDF)     uniform sampler2D u_msdf_atlas;
 layout(binding = TEX_HUD_FONT) uniform sampler2D u_hud_font;
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec4 v_color;
 layout(location = 2) in vec2 v_local;
 layout(location = 3) flat in vec2 v_ring; // x = ring_thickness_frac, y = fill_alpha
+layout(location = 4) flat in float v_mode;
 
 out vec4 frag_color;
 
+float msdf_median(float r, float g, float b) {
+    return max(min(r, g), min(max(r, g), b));
+}
+
 void main() {
-    if (v_uv.x <= -1.5) {
+    if (v_mode > 0.5 && v_mode < 1.5) {
+        // SDF ellipse ring
         float r = length(v_local);
         float aa = max(fwidth(r), 0.015);
         float outer = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
@@ -20,9 +27,22 @@ void main() {
         float alpha = clamp(ring_mask + fill_mask, 0.0, 1.0) * v_color.a;
         if (alpha <= 0.004) discard;
         frag_color = vec4(v_color.rgb, alpha);
-    } else if (v_uv.x < 0.0) {
+    } else if (v_mode < 0.5) {
+        // Solid panel / bar quad
         frag_color = v_color;
+    } else if (v_mode < 2.5) {
+        // Razor-sharp Chlumsky MSDF typography & icons from TEX_MSDF (slot 21, 1024x512 RGBA8, RANGE_PX=4.0)
+        vec3 s = texture(u_msdf_atlas, v_uv).rgb;
+        float sd = msdf_median(s.r, s.g, s.b);
+        vec2 unit_range = vec2(4.0) / vec2(textureSize(u_msdf_atlas, 0));
+        vec2 screen_tex_size = vec2(1.0) / max(fwidth(v_uv), vec2(1e-6));
+        float screen_px_range = max(0.5 * dot(unit_range, screen_tex_size), 1.0);
+        float screen_px_dist = screen_px_range * (sd - 0.5);
+        float alpha = clamp(screen_px_dist + 0.5, 0.0, 1.0) * v_color.a;
+        if (alpha <= 0.004) discard;
+        frag_color = vec4(v_color.rgb, alpha);
     } else {
+        // Fallback 5x7 bitmap font (when UiAtlas is not bound)
         float mask = texture(u_hud_font, v_uv).r;
         frag_color = vec4(v_color.rgb, v_color.a * mask);
     }

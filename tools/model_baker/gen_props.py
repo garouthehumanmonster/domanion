@@ -33,21 +33,25 @@ def make_prop(id_str: str, target_dim: float) -> Model:
         p_foliage = rig.add_part("foliage", (0.0, 4.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        parts.append(P(cylinder, 0.55, 0.32, 4.6, part=p_main, at=(0.0, 2.3, 0.0), trim="wood_log", keep=True, name="trunk"))
-        parts.append(P(sphere, 2.7, part=p_foliage, at=(0.0, 6.0, 0.0), trim="foliage_leaf", keep=True, name="canopy"))
-        parts.append(P(sphere, 2.0, part=p_foliage, at=(1.4, 5.2, 0.9), trim="foliage_leaf", keep=False, name="canopy2"))
-        parts.append(P(sphere, 1.9, part=p_foliage, at=(-1.3, 5.3, -0.8), trim="foliage_leaf", keep=False, name="canopy3"))
-        parts.append(P(sphere, 1.7, part=p_foliage, at=(-0.6, 6.4, 1.2), trim="foliage_leaf", keep=False, name="canopy4"))
+        # Sturdy tapered trunk + 5-lobe lush broad-crowned oak canopy
+        parts.append(P(cylinder, 0.62, 0.34, 4.6, part=p_main, at=(0.0, 2.3, 0.0), trim="wood_log", keep=True, name="trunk"))
+        parts.append(P(sphere, 2.85, part=p_foliage, at=(0.0, 6.1, 0.0), trim="foliage_leaf", keep=True, name="canopy"))
+        parts.append(P(sphere, 2.15, part=p_foliage, at=(1.55, 5.2, 0.95), trim="foliage_leaf", keep=False, name="canopy2"))
+        parts.append(P(sphere, 2.05, part=p_foliage, at=(-1.45, 5.3, -0.85), trim="foliage_leaf", keep=False, name="canopy3"))
+        parts.append(P(sphere, 1.85, part=p_foliage, at=(-0.75, 6.5, 1.35), trim="foliage_leaf", keep=False, name="canopy4"))
+        parts.append(P(sphere, 1.80, part=p_foliage, at=(1.05, 6.3, -1.25), trim="foliage_leaf", keep=False, name="canopy5"))
 
     elif id_str == "prop_tree_pine":
-        p_foliage = rig.add_part("foliage", (0.0, 3.5, 0.0), parent=p_main)
+        p_foliage = rig.add_part("foliage", (0.0, 3.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        parts.append(P(cylinder, 0.45, 0.25, 6.0, part=p_main, at=(0.0, 3.0, 0.0), trim="wood_log", keep=True, name="trunk"))
-        # 3 Tiered foliage cones
-        parts.append(P(cylinder, 3.2, 0.0, 3.5, part=p_foliage, at=(0.0, 5.0, 0.0), trim="foliage_leaf", keep=True, name="cone1"))
-        parts.append(P(cylinder, 2.4, 0.0, 3.2, part=p_foliage, at=(0.0, 7.5, 0.0), trim="foliage_leaf", keep=True, name="cone2"))
-        parts.append(P(cylinder, 1.6, 0.0, 2.8, part=p_foliage, at=(0.0, 9.8, 0.0), trim="foliage_leaf", keep=True, name="cone3"))
+        # Tapered trunk + 5-tier evergreen pine spire
+        parts.append(P(cylinder, 0.48, 0.22, 6.4, part=p_main, at=(0.0, 3.2, 0.0), trim="wood_log", keep=True, name="trunk"))
+        parts.append(P(cylinder, 3.45, 0.0, 3.2, part=p_foliage, at=(0.0, 4.1, 0.0), trim="foliage_leaf", keep=True, name="cone1"))
+        parts.append(P(cylinder, 2.85, 0.0, 3.0, part=p_foliage, at=(0.0, 5.8, 0.0), trim="foliage_leaf", keep=True, name="cone2"))
+        parts.append(P(cylinder, 2.25, 0.0, 2.8, part=p_foliage, at=(0.0, 7.4, 0.0), trim="foliage_leaf", keep=True, name="cone3"))
+        parts.append(P(cylinder, 1.65, 0.0, 2.5, part=p_foliage, at=(0.0, 8.9, 0.0), trim="foliage_leaf", keep=False, name="cone4"))
+        parts.append(P(cylinder, 1.05, 0.0, 2.2, part=p_foliage, at=(0.0, 10.3, 0.0), trim="foliage_leaf", keep=False, name="cone5"))
 
     elif id_str == "prop_tree_palm":
         p_foliage = rig.add_part("foliage", (0.5, 8.5, 0.0), parent=p_main)

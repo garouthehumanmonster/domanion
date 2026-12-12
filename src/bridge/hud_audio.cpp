@@ -85,6 +85,40 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
                 v.samples_left = 14400u;
                 break;
             case SimEventType::CraterCreated:
+                v.freq_hz      = 80.0f;
+                v.decay        = 0.9995f;
+                v.samples_left = 12000u;
+                break;
+            case SimEventType::AgeAdvanced:
+                v.freq_hz      = 523.25f; // C5 Age-Up fanfare
+                v.decay        = 0.99985f;
+                v.samples_left = 36000u;
+                break;
+            case SimEventType::AlertUnderAttack:
+                v.freq_hz      = 311.13f; // Eb4 war horn
+                v.decay        = 0.99975f;
+                v.samples_left = 22000u;
+                break;
+            case SimEventType::TownAlarm:
+                v.freq_hz      = 880.0f; // A5 town bell
+                v.decay        = 0.9997f;
+                v.samples_left = 26000u;
+                break;
+            case SimEventType::WonderBuilt:
+                v.freq_hz      = 659.25f; // E5 chime
+                v.decay        = 0.9999f;
+                v.samples_left = 44000u;
+                break;
+            case SimEventType::DiplomacyChanged:
+                v.freq_hz      = 440.0f;
+                v.decay        = 0.9996f;
+                v.samples_left = 16000u;
+                break;
+            case SimEventType::SpyAction:
+                v.freq_hz      = 277.18f;
+                v.decay        = 0.9994f;
+                v.samples_left = 12000u;
+                break;
             case SimEventType::None:
                 v.freq_hz      = 80.0f;
                 v.decay        = 0.9995f;
@@ -380,6 +414,97 @@ u32 RtsHudController::issue_toggle_garrison(SimWorld& world, u8 local_player_id)
     return building_ungarrison_all(bs, es, target_b);
 }
 
+u32 RtsHudController::issue_set_stance(SimWorld& world, u8 local_player_id, StanceType stance) noexcept {
+    if (selection_.count == 0u) return 0u;
+    const u32 exec_tick = world.state().current_tick;
+    u32 submitted = 0u;
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        SimCommand cmd{};
+        cmd.execute_tick = exec_tick;
+        cmd.player_id    = local_player_id;
+        cmd.subject      = selection_.handles[i];
+        cmd.type         = CommandType::SetStance;
+        cmd.sub_param    = static_cast<u8>(stance);
+        if (SimBridge::submit_command(world, cmd).is_ok()) {
+            submitted++;
+        }
+    }
+    return submitted;
+}
+
+u32 RtsHudController::issue_guard_vip(SimWorld& world, u8 local_player_id) noexcept {
+    if (selection_.count == 0u) return 0u;
+    const EntityStore& es = world.entities();
+
+    // Locate highest-priority friendly VIP (General > Caravan > Supply Wagon > Citizen) not already in selection
+    EntityHandle vip = NULL_ENTITY;
+    int best_prio = -1;
+    for (u32 d = 0u; d < es.active_count; ++d) {
+        if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((es.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (es.player_id[d] != local_player_id) continue;
+        if (selection_.contains(es.handle[d])) continue;
+
+        const u16 arch = es.archetype_id[d];
+        int prio = -1;
+        if (arch == ARCHETYPE_GENERAL)           prio = 4;
+        else if (arch == ARCHETYPE_CARAVAN)      prio = 3;
+        else if (arch == ARCHETYPE_SUPPLY_WAGON) prio = 2;
+        else if (arch == ARCHETYPE_CITIZEN)      prio = 1;
+        if (prio > best_prio) {
+            best_prio = prio;
+            vip = es.handle[d];
+        }
+    }
+    if (vip.is_null()) return 0u;
+
+    const u32 exec_tick = world.state().current_tick;
+    u32 submitted = 0u;
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        if (selection_.handles[i] == vip) continue;
+        SimCommand cmd{};
+        cmd.execute_tick = exec_tick;
+        cmd.player_id    = local_player_id;
+        cmd.subject      = selection_.handles[i];
+        cmd.target       = vip;
+        cmd.type         = CommandType::GuardTarget;
+        if (SimBridge::submit_command(world, cmd).is_ok()) {
+            submitted++;
+        }
+    }
+    return submitted;
+}
+
+Result<void> RtsHudController::issue_forced_march(SimWorld& world, u8 local_player_id) noexcept {
+    EntityHandle gen = NULL_ENTITY;
+    const EntityStore& es = world.entities();
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        const u32 d = es.resolve_dense(selection_.handles[i]);
+        if (d != INVALID_DENSE_IDX && es.archetype_id[d] == ARCHETYPE_GENERAL && es.player_id[d] == local_player_id) {
+            gen = selection_.handles[i];
+            break;
+        }
+    }
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.subject      = gen;
+    cmd.type         = CommandType::ForcedMarch;
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_market_trade(
+    SimWorld& world, u8 local_player_id, ResourceType commodity, bool is_buy) noexcept
+{
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::MarketTrade;
+    cmd.param_id     = static_cast<u16>(commodity);
+    cmd.sub_param    = is_buy ? 1u : 0u;
+    return SimBridge::submit_command(world, cmd);
+}
+
 Result<void> RtsHudController::issue_build(
     SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept
 {
@@ -402,6 +527,7 @@ Result<void> RtsHudController::issue_train(
     u32 producer_uid = 0u;
     auto can_produce = [&](BuildingType bt) -> bool {
         if (unit_archetype_id == ARCHETYPE_CITIZEN) return bt == BuildingType::CityCenter;
+        if (unit_archetype_id == ARCHETYPE_GENERAL) return bt == BuildingType::Fort || bt == BuildingType::Barracks || bt == BuildingType::CityCenter;
         if (unit_archetype_id == ARCHETYPE_SUPPLY_WAGON) return bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::CityCenter;
         return bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory || bt == BuildingType::Airbase;
     };
@@ -536,6 +662,254 @@ void RtsHudController::format_hud_status(
         snap.player_pop_cap[pid],
         selection_.count,
         static_cast<unsigned>(snap.armageddon_clock));
+}
+
+
+void RtsHudController::compute_formation_slot(
+    u32 idx, u32 total,
+    float cx, float cz,
+    float dir_x, float dir_z,
+    float spacing_m,
+    FormationType fmt,
+    float& out_x, float& out_z) noexcept
+{
+    const float len = std::sqrt(dir_x * dir_x + dir_z * dir_z);
+    const float fx = (len > 1e-4f) ? (dir_x / len) : 0.0f;
+    const float fz = (len > 1e-4f) ? (dir_z / len) : -1.0f;
+    const float rx = -fz;
+    const float rz =  fx;
+    const float sp = (spacing_m > 2.0f) ? spacing_m : 5.5f;
+
+    float local_r = 0.0f; // right offset
+    float local_f = 0.0f; // forward offset
+
+    if (fmt == FormationType::Line) {
+        const u32 cols = (total > 10u) ? 10u : (total > 0u ? total : 1u);
+        const u32 row = idx / cols;
+        const u32 col = idx % cols;
+        local_r = (static_cast<float>(col) - 0.5f * static_cast<float>(cols - 1u)) * sp;
+        local_f = -static_cast<float>(row) * sp;
+    } else if (fmt == FormationType::Wedge) {
+        if (idx > 0u) {
+            const u32 rank = (idx + 1u) / 2u;
+            const float side = (idx % 2u == 1u) ? -1.0f : 1.0f;
+            local_r = side * static_cast<float>(rank) * sp * 0.85f;
+            local_f = -static_cast<float>(rank) * sp * 0.95f;
+        }
+    } else if (fmt == FormationType::Column) {
+        const u32 cols = 2u;
+        const u32 row = idx / cols;
+        const u32 col = idx % cols;
+        local_r = (static_cast<float>(col) - 0.5f) * sp;
+        local_f = -static_cast<float>(row) * sp;
+    } else { // Box
+        u32 side = 1u;
+        while (side * side < total) ++side;
+        const u32 row = idx / side;
+        const u32 col = idx % side;
+        local_r = (static_cast<float>(col) - 0.5f * static_cast<float>(side - 1u)) * sp;
+        local_f = -(static_cast<float>(row) - 0.5f * static_cast<float>(side - 1u)) * sp;
+    }
+
+    out_x = std::clamp(cx + rx * local_r + fx * local_f, 4.0f, 4092.0f);
+    out_z = std::clamp(cz + rz * local_r + fz * local_f, 4.0f, 4092.0f);
+}
+
+u32 RtsHudController::issue_formation_move(
+    SimWorld& world,
+    float start_x, float start_z,
+    float end_x, float end_z,
+    FormationType fmt,
+    u8 local_player_id,
+    bool attack_move) noexcept
+{
+    if (selection_.count == 0u) return 0u;
+    const float dx = end_x - start_x;
+    const float dz = end_z - start_z;
+    const float drag_len = std::sqrt(dx * dx + dz * dz);
+    // Facing perpendicular to drag line for Line formation, or along drag vector for Wedge/Column
+    float dir_x = (drag_len > 1.0f) ? (dx / drag_len) : 0.0f;
+    float dir_z = (drag_len > 1.0f) ? (dz / drag_len) : -1.0f;
+    if (fmt == FormationType::Line && drag_len > 2.0f) {
+        const float px = -dir_z;
+        const float pz =  dir_x;
+        dir_x = px;
+        dir_z = pz;
+    }
+    const float spacing = (drag_len > 6.0f && selection_.count > 1u)
+        ? std::clamp(drag_len / static_cast<float>(std::min<u32>(selection_.count, 10u)), 4.5f, 14.0f)
+        : 6.0f;
+    const float cx = 0.5f * (start_x + end_x);
+    const float cz = 0.5f * (start_z + end_z);
+
+    u32 issued = 0u;
+    const u32 exec_tick = world.state().current_tick;
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        float sx = cx, sz = cz;
+        compute_formation_slot(i, selection_.count, cx, cz, dir_x, dir_z, spacing, fmt, sx, sz);
+        SimCommand cmd{};
+        cmd.execute_tick = exec_tick;
+        cmd.player_id    = local_player_id;
+        cmd.type         = attack_move ? CommandType::AttackMove : CommandType::Move;
+        cmd.flags        = CommandFlags::FormationMove;
+        cmd.subject      = selection_.handles[i];
+        cmd.target_xz    = { fx32::from_raw(static_cast<i32>(sx * 65536.0f)), fx32::from_raw(static_cast<i32>(sz * 65536.0f)) };
+        if (SimBridge::submit_command(world, cmd).is_ok()) issued++;
+    }
+    return issued;
+}
+
+u16 RtsHudController::cycle_subgroup(const RenderSnapshot& snap) noexcept {
+    if (selection_.count == 0u) {
+        active_subgroup_arch_ = 0xFFFFu;
+        return 0xFFFFu;
+    }
+    u16 uniq[16]{};
+    u32 ucount = 0u;
+    const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
+    for (u32 i = 0u; i < n; ++i) {
+        if (!selection_.contains(snap.entity_handles[i])) continue;
+        const u16 mid = static_cast<u16>(snap.entities[i].ids & 0xFFFFu);
+        bool seen = false;
+        for (u32 k = 0u; k < ucount; ++k) if (uniq[k] == mid) { seen = true; break; }
+        if (!seen && ucount < 16u) uniq[ucount++] = mid;
+    }
+    if (ucount == 0u) {
+        active_subgroup_arch_ = 0xFFFFu;
+        return 0xFFFFu;
+    }
+    std::sort(uniq, uniq + ucount);
+    for (u32 k = 0u; k < ucount; ++k) {
+        if (uniq[k] == active_subgroup_arch_) {
+            active_subgroup_arch_ = uniq[(k + 1u) % ucount];
+            return active_subgroup_arch_;
+        }
+    }
+    active_subgroup_arch_ = uniq[0];
+    return active_subgroup_arch_;
+}
+
+u32 RtsHudController::select_same_type_in_radius(
+    const RenderSnapshot& snap,
+    float cx, float cz,
+    float radius_m,
+    u8 local_player_id,
+    u16 archetype_id) noexcept
+{
+    selection_.clear();
+    const float rsq = radius_m * radius_m;
+    const u32 n = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
+    for (u32 i = 0u; i < n; ++i) {
+        const u32 owner = (snap.entities[i].ids >> 16) & 0xFu;
+        const u16 mid = static_cast<u16>(snap.entities[i].ids & 0xFFFFu);
+        if (owner != local_player_id || mid != archetype_id) continue;
+        const float dx = snap.entities[i].pos_curr[0] - cx;
+        const float dz = snap.entities[i].pos_curr[2] - cz;
+        if (dx * dx + dz * dz <= rsq) {
+            selection_.add(snap.entity_handles[i]);
+        }
+    }
+    active_subgroup_arch_ = (selection_.count > 0u) ? archetype_id : 0xFFFFu;
+    return selection_.count;
+}
+
+bool RtsHudController::find_next_idle_citizen(
+    const SimWorld& world,
+    u8 local_player_id,
+    float& out_x, float& out_z) noexcept
+{
+    const EntityStore& es = world.state().entities;
+    const u32 n = es.active_count;
+    if (n == 0u) return false;
+    for (u32 step = 0u; step < n; ++step) {
+        const u32 d = (idle_citizen_cursor_ + step) % n;
+        if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((es.flags[d] & (EntityFlags::Garrisoned | EntityFlags::Gathering)) != 0u) continue;
+        if (es.player_id[d] != local_player_id || es.archetype_id[d] != ARCHETYPE_CITIZEN) continue;
+        if (es.current_order[d] != static_cast<u8>(OrderType::Idle)) continue;
+        idle_citizen_cursor_ = (d + 1u) % n;
+        selection_.clear();
+        selection_.add(es.handle[d]);
+        out_x = static_cast<float>(es.curr_pos[d].x.raw) / 65536.0f;
+        out_z = static_cast<float>(es.curr_pos[d].z.raw) / 65536.0f;
+        return true;
+    }
+    return false;
+}
+
+Result<void> RtsHudController::issue_town_alarm(SimWorld& world, u8 local_player_id, u8 mode) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::TownAlarm;
+    cmd.sub_param    = mode;
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_choose_government(SimWorld& world, u8 local_player_id, GovernmentType gov) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::ChooseGovernment;
+    cmd.param_id     = static_cast<u16>(gov);
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_diplomacy_set(SimWorld& world, u8 local_player_id, u8 target_pid, DiplomacyStatus status) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::DiplomacySet;
+    cmd.param_id     = target_pid;
+    cmd.sub_param    = static_cast<u8>(status);
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_send_tribute(SimWorld& world, u8 local_player_id, u8 target_pid, ResourceType res) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::SendTribute;
+    cmd.param_id     = target_pid;
+    cmd.sub_param    = static_cast<u8>(res);
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_general_ability(SimWorld& world, u8 local_player_id, u8 ability_id) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::GeneralAbility;
+    cmd.sub_param    = ability_id;
+    if (selection_.count > 0u) cmd.subject = selection_.handles[0];
+    return SimBridge::submit_command(world, cmd);
+}
+
+Result<void> RtsHudController::issue_spy_ability(SimWorld& world, u8 local_player_id, u8 ability_id, EntityHandle target) noexcept {
+    SimCommand cmd{};
+    cmd.execute_tick = world.state().current_tick;
+    cmd.player_id    = local_player_id;
+    cmd.type         = CommandType::SpyAbility;
+    cmd.sub_param    = ability_id;
+    if (selection_.count > 0u) cmd.subject = selection_.handles[0];
+    cmd.target       = target;
+    return SimBridge::submit_command(world, cmd);
+}
+
+u32 RtsHudController::issue_air_order(SimWorld& world, u8 local_player_id, u8 sub_order, float world_x, float world_z) noexcept {
+    u32 issued = 0u;
+    const u32 exec_tick = world.state().current_tick;
+    for (u32 i = 0u; i < selection_.count; ++i) {
+        SimCommand cmd{};
+        cmd.execute_tick = exec_tick;
+        cmd.player_id    = local_player_id;
+        cmd.type         = CommandType::AirOrder;
+        cmd.sub_param    = sub_order;
+        cmd.subject      = selection_.handles[i];
+        cmd.target_xz    = { fx32::from_raw(static_cast<i32>(world_x * 65536.0f)), fx32::from_raw(static_cast<i32>(world_z * 65536.0f)) };
+        if (SimBridge::submit_command(world, cmd).is_ok()) issued++;
+    }
+    return issued;
 }
 
 } // namespace ron::bridge

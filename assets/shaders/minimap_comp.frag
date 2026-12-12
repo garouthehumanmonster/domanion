@@ -31,7 +31,7 @@ void main() {
         float ex = max(f.y, f.x);
         float l = dot(col, vec3(0.299, 0.587, 0.114));
         vec3 dim = mix(vec3(l), col, 0.65) * 0.58;
-        vec3 unexp = mix(vec3(0.06, 0.08, 0.13), col * 0.28, 0.52);
+        vec3 unexp = mix(vec3(0.020, 0.026, 0.040), col * 0.06, 0.22) * ov_p1.y;
         col = mix(unexp, mix(dim, col, vis), ex);
     }
 

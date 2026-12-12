@@ -63,12 +63,27 @@ void main() {
     float cell = RON_WORLD_SIZE * inv_n;
     vec2 uv = v_world.xz / RON_WORLD_SIZE;
 
-    float h_left  = height_at_uv(uv + vec2(-inv_n, 0.0));
-    float h_right = height_at_uv(uv + vec2( inv_n, 0.0));
-    float h_down  = height_at_uv(uv + vec2(0.0, -inv_n));
-    float h_up    = height_at_uv(uv + vec2(0.0,  inv_n));
+    float h_l1 = height_at_uv(uv + vec2(-inv_n, 0.0));
+    float h_r1 = height_at_uv(uv + vec2( inv_n, 0.0));
+    float h_d1 = height_at_uv(uv + vec2(0.0, -inv_n));
+    float h_u1 = height_at_uv(uv + vec2(0.0,  inv_n));
+    float h_l2 = height_at_uv(uv + vec2(-2.0 * inv_n, 0.0));
+    float h_r2 = height_at_uv(uv + vec2( 2.0 * inv_n, 0.0));
+    float h_d2 = height_at_uv(uv + vec2(0.0, -2.0 * inv_n));
+    float h_u2 = height_at_uv(uv + vec2(0.0,  2.0 * inv_n));
+    float h_ul = height_at_uv(uv + vec2(-inv_n,  inv_n));
+    float h_ur = height_at_uv(uv + vec2( inv_n,  inv_n));
+    float h_dl = height_at_uv(uv + vec2(-inv_n, -inv_n));
+    float h_dr = height_at_uv(uv + vec2( inv_n, -inv_n));
 
-    vec3 g_norm = vec3(-(h_right - h_left), 2.0 * cell, -(h_up - h_down));
+    // Smooth Sobel 3x3 + 2-cell filtered gradient to eliminate 8m diagonal heightmap facets
+    float gx_3x3  = ((h_ur + 2.0 * h_r1 + h_dr) - (h_ul + 2.0 * h_l1 + h_dl)) / (8.0 * cell);
+    float gz_3x3  = ((h_ul + 2.0 * h_u1 + h_ur) - (h_dl + 2.0 * h_d1 + h_dr)) / (8.0 * cell);
+    float gx_wide = (h_r2 - h_l2) / (4.0 * cell);
+    float gz_wide = (h_u2 - h_d2) / (4.0 * cell);
+    float gx = mix(gx_3x3, gx_wide, 0.35);
+    float gz = mix(gz_3x3, gz_wide, 0.35);
+    vec3 g_norm = vec3(-gx, 1.0, -gz);
     float g_len = length(g_norm);
     vec3 Ng = (g_len > 1e-6) ? (g_norm / g_len) : vec3(0.0, 1.0, 0.0);
 
@@ -118,26 +133,35 @@ void main() {
         normal_rg = n00 * w00 + n10 * w10 + n01 * w01 + n11 * w11;
     }
 
-    // Stylized Age of Empires IV sunlit biome enrichment (lush temperate meadows, warm soil, coastal sand)
-    float macro_n = fbm2(v_world.xz * 0.0055);
-    float micro_n = vnoise(v_world.xz * 0.045);
-    float shore_w  = 1.0 - smoothstep(2.0, 9.0, v_world.y);
-    float meadow_w = smoothstep(5.0, 14.0, v_world.y) * (1.0 - smoothstep(185.0, 255.0, v_world.y));
-    float alpine_w = smoothstep(240.0, 330.0, v_world.y);
+    // Visual Overhaul v4: Deep Rise of Nations emerald/forest-green meadows, tight 0..2.5m shoreline sand & tuft detail
+    float macro_n = fbm2(v_world.xz * 0.0052);
+    float mid_n   = fbm2(v_world.xz * 0.022 + vec2(17.3, -9.1));
+    float micro_n = vnoise(v_world.xz * 0.068);
+    float tuft_n  = vnoise(v_world.xz * 0.48);
+    float blade_n = vnoise(v_world.xz * 1.35);
 
-    vec3 lush_grass  = mix(vec3(0.11, 0.22, 0.055), vec3(0.21, 0.31, 0.085), macro_n);
-    vec3 warm_clover = vec3(0.27, 0.34, 0.11);
-    vec3 soil_patch  = vec3(0.25, 0.20, 0.12);
-    vec3 meadow_col  = mix(lush_grass, warm_clover, smoothstep(0.46, 0.78, micro_n) * 0.50);
-    meadow_col       = mix(meadow_col, soil_patch, smoothstep(0.70, 0.90, macro_n) * 0.28);
-    float tex_luma   = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 1.25 + 0.42, 0.70, 1.22);
-    albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.88);
+    float shore_w  = 1.0 - smoothstep(0.0, 2.5, v_world.y);
+    float meadow_w = smoothstep(1.6, 4.0, v_world.y) * (1.0 - smoothstep(215.0, 275.0, v_world.y));
+    float alpine_w = smoothstep(245.0, 330.0, v_world.y);
 
-    float wet_sand_w = 1.0 - smoothstep(0.0, 2.4, v_world.y);
-    vec3 shore_sand = mix(vec3(0.46, 0.40, 0.26), vec3(0.24, 0.20, 0.13), wet_sand_w * 0.70) * tex_luma;
-    albedo = mix(albedo, shore_sand, shore_w * 0.78);
+    vec3 deep_forest = vec3(0.042, 0.135, 0.028);
+    vec3 emerald_mid = vec3(0.088, 0.228, 0.048);
+    vec3 sunlit_moss = vec3(0.155, 0.285, 0.064);
+    vec3 rich_loam   = vec3(0.135, 0.105, 0.058);
+
+    vec3 meadow_col  = mix(deep_forest, emerald_mid, smoothstep(0.22, 0.78, macro_n));
+    meadow_col       = mix(meadow_col, sunlit_moss, smoothstep(0.38, 0.76, mid_n * 0.65 + micro_n * 0.35) * 0.58);
+    meadow_col       = mix(meadow_col, rich_loam, smoothstep(0.72, 0.92, macro_n) * 0.24);
+    // Subtle grass-tuft micro-texture
+    meadow_col      *= mix(0.86, 1.14, tuft_n * 0.62 + blade_n * 0.38);
+    float tex_luma   = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.85 + 0.60, 0.76, 1.16);
+    albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.94);
+
+    float wet_sand_w = 1.0 - smoothstep(0.0, 1.35, v_world.y);
+    vec3 shore_sand = mix(vec3(0.38, 0.33, 0.21), vec3(0.19, 0.16, 0.10), wet_sand_w * 0.72) * tex_luma;
+    albedo = mix(albedo, shore_sand, shore_w * 0.85);
     // Subtle slope/crevice contact darkening so rolling hills have sculptural depth
-    float hill_ao = mix(0.84, 1.04, smoothstep(0.68, 0.98, clamp(Ng.y, 0.0, 1.0)));
+    float hill_ao = mix(0.82, 1.03, smoothstep(0.68, 0.98, clamp(Ng.y, 0.0, 1.0)));
     albedo *= hill_ao;
 
     vec3 alpine_col = mix(vec3(0.26, 0.27, 0.26), vec3(0.76, 0.79, 0.82), smoothstep(310.0, 385.0, v_world.y));
@@ -171,6 +195,7 @@ void main() {
 #endif
 
 #if RON_OVERLAYS
+    albedo = ovl_ground_decal(albedo, v_world.xz);
     albedo = ovl_crater_albedo(albedo, v_world.xz);
 #endif
 
@@ -212,10 +237,11 @@ void main() {
     vec3 radiance = albedo * (direct + ambient);
 #endif
 
-    // Fog
+    // Crisp sunlit atmospheric perspective haze
     float d = length(v_world - u_cam_pos.xyz);
-    float fog = 1.0 - exp(-d * 0.0003);
-    vec3 color = mix(radiance, vec3(0.58, 0.71, 0.86), fog * 0.85);
+    float fog = 1.0 - exp(-d * 0.00022);
+    vec3 haze_col = mix(vec3(0.48, 0.56, 0.62), vec3(0.36, 0.50, 0.70), clamp(v_world.y / 240.0, 0.0, 1.0));
+    vec3 color = mix(radiance, haze_col, fog * 0.65);
 
 #if RON_OVERLAYS
     color = ovl_territory(color, v_world.xz, length(u_cam_pos.xyz - v_world));

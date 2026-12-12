@@ -8,15 +8,15 @@ from gen_ground import (
 from model import Model
 
 INFANTRY_SPECS = [
-    HumanoidSpec("inf_spear", 2.6, "spear", "helmet_bronze", "shield_round", "cloth_tunic", limbs_trim="cloth_tunic"),
-    HumanoidSpec("inf_bow", 1.9, "bow", "hood", "quiver", "cloth_tunic", limbs_trim="cloth_tunic"),
-    HumanoidSpec("inf_sword", 1.9, "sword", "helmet_crest", "shield_kite", "steel_plain", limbs_trim="leather"),
-    HumanoidSpec("inf_musket", 1.9, "musket", "hat_tricorn", "none", "cloth_dark", limbs_trim="cloth_dark"),
-    HumanoidSpec("inf_rifle", 1.9, "rifle", "helmet_modern", "none", "camo_woodland", limbs_trim="camo_woodland"),
-    HumanoidSpec("inf_at", 1.9, "launcher", "helmet_modern", "pack", "camo_desert", limbs_trim="camo_desert"),
-    HumanoidSpec("inf_special", 1.9, "rifle_short", "helmet_nvg", "none", "camo_urban", limbs_trim="camo_urban"),
-    HumanoidSpec("inf_worker", 1.9, "tool_pick", "hat_straw", "none", "cloth_tunic", limbs_trim="cloth_tunic"),
-    HumanoidSpec("inf_drone_op", 1.9, "controller", "helmet_modern", "pack", "camo_urban", limbs_trim="camo_urban"),
+    HumanoidSpec("inf_spear", 2.6, "spear", "helmet_bronze", "shield_round", "cloth_dark", limbs_trim="leather", helmet_trim="gold", weapon_trim="steel_plain"),
+    HumanoidSpec("inf_bow", 1.9, "bow", "hood", "quiver", "armor_olive", limbs_trim="leather", helmet_trim="cloth_dark", weapon_trim="wood_log"),
+    HumanoidSpec("inf_sword", 1.9, "sword", "helmet_crest", "shield_kite", "steel_worn", limbs_trim="cloth_dark", helmet_trim="gold", weapon_trim="steel_plain"),
+    HumanoidSpec("inf_musket", 1.9, "musket", "hat_tricorn", "none", "cloth_dark", limbs_trim="leather", helmet_trim="cloth_dark", weapon_trim="wood_log"),
+    HumanoidSpec("inf_rifle", 1.9, "rifle", "helmet_modern", "none", "camo_woodland", limbs_trim="camo_woodland", helmet_trim="armor_olive"),
+    HumanoidSpec("inf_at", 1.9, "launcher", "helmet_modern", "pack", "camo_desert", limbs_trim="leather", helmet_trim="armor_olive"),
+    HumanoidSpec("inf_special", 1.9, "rifle_short", "helmet_nvg", "none", "camo_urban", limbs_trim="cloth_dark", helmet_trim="cloth_dark"),
+    HumanoidSpec("inf_worker", 1.9, "tool_pick", "hat_straw", "none", "leather", limbs_trim="cloth_dark", helmet_trim="gold", weapon_trim="wood_log"),
+    HumanoidSpec("inf_drone_op", 1.9, "controller", "helmet_modern", "pack", "camo_urban", limbs_trim="cloth_dark", helmet_trim="armor_grey"),
 ]
 
 def build_infantry_models() -> list[Model]:

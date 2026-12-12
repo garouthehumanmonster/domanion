@@ -136,6 +136,50 @@ public:
 
     u32 issue_stop_order(SimWorld& world, u8 local_player_id) noexcept;
     u32 issue_toggle_garrison(SimWorld& world, u8 local_player_id) noexcept;
+    u32 issue_set_stance(SimWorld& world, u8 local_player_id, StanceType stance) noexcept;
+    u32 issue_guard_vip(SimWorld& world, u8 local_player_id) noexcept;
+    Result<void> issue_forced_march(SimWorld& world, u8 local_player_id) noexcept;
+    Result<void> issue_market_trade(SimWorld& world, u8 local_player_id, ResourceType commodity, bool is_buy) noexcept;
+
+    // RoN 2026 v5 Controls: Formation Drag, Subgroup Tab Cycling, Double-Click Same-Type, Idle Citizen
+    static void compute_formation_slot(
+        u32 idx, u32 total,
+        float cx, float cz,
+        float dir_x, float dir_z,
+        float spacing_m,
+        FormationType fmt,
+        float& out_x, float& out_z) noexcept;
+
+    u32 issue_formation_move(
+        SimWorld& world,
+        float start_x, float start_z,
+        float end_x, float end_z,
+        FormationType fmt,
+        u8 local_player_id,
+        bool attack_move = false) noexcept;
+
+    u16 cycle_subgroup(const RenderSnapshot& snap) noexcept;
+    u16 active_subgroup_archetype() const noexcept { return active_subgroup_arch_; }
+
+    u32 select_same_type_in_radius(
+        const RenderSnapshot& snap,
+        float cx, float cz,
+        float radius_m,
+        u8 local_player_id,
+        u16 archetype_id) noexcept;
+
+    bool find_next_idle_citizen(
+        const SimWorld& world,
+        u8 local_player_id,
+        float& out_x, float& out_z) noexcept;
+
+    Result<void> issue_town_alarm(SimWorld& world, u8 local_player_id, u8 mode = 2u) noexcept;
+    Result<void> issue_choose_government(SimWorld& world, u8 local_player_id, GovernmentType gov) noexcept;
+    Result<void> issue_diplomacy_set(SimWorld& world, u8 local_player_id, u8 target_pid, DiplomacyStatus status) noexcept;
+    Result<void> issue_send_tribute(SimWorld& world, u8 local_player_id, u8 target_pid, ResourceType res) noexcept;
+    Result<void> issue_general_ability(SimWorld& world, u8 local_player_id, u8 ability_id) noexcept;
+    Result<void> issue_spy_ability(SimWorld& world, u8 local_player_id, u8 ability_id, EntityHandle target) noexcept;
+    u32          issue_air_order(SimWorld& world, u8 local_player_id, u8 sub_order, float world_x, float world_z) noexcept;
 
     // Hotkey command helpers
     Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept;
@@ -163,6 +207,8 @@ private:
     BuildingType pending_build_{BuildingType::Barracks};
     bool         build_mode_{false};
     bool         nuke_mode_{false};
+    u16          active_subgroup_arch_{0xFFFFu};
+    u32          idle_citizen_cursor_{0u};
 };
 
 } // namespace ron::bridge

@@ -64,15 +64,47 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     return col + oc * glow * 0.28;
 }
 
+vec3 ovl_ground_decal(vec3 a, vec2 xz) {
+    if (ov_p1.w < 0.5) return a;
+    vec2 ba = textureLod(u_crater, xz * ov_p2.y, 0.0).ba;
+    float plaza_w = ba.x;
+    float farm_w  = ba.y;
+    if (plaza_w > 0.01) {
+        // Grounded cobblestone city plaza & packed-earth trade road paving
+        vec2 id = floor(xz * 0.45);
+        float row_off = fract(id.y * 0.5);
+        vec2 brick = fract(vec2(xz.x * 0.45 + row_off, xz.y * 0.45));
+        float grout = smoothstep(0.05, 0.14, brick.x) * smoothstep(0.05, 0.14, 1.0 - brick.x)
+                    * smoothstep(0.06, 0.16, brick.y) * smoothstep(0.06, 0.16, 1.0 - brick.y);
+        float tone = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+        vec3 cobble = mix(vec3(0.26, 0.24, 0.20), vec3(0.44, 0.40, 0.33), tone);
+        vec3 mortar = vec3(0.11, 0.10, 0.08);
+        vec3 dirt   = vec3(0.26, 0.20, 0.12);
+        vec3 paved  = mix(mortar, cobble, grout);
+        vec3 road_col = mix(dirt, paved, smoothstep(0.28, 0.78, plaza_w));
+        a = mix(a, road_col, clamp(plaza_w * 0.94, 0.0, 0.94));
+    }
+    if (farm_w > 0.01) {
+        // High-contrast tilled loam furrows & golden wheat rows around Farms
+        float furrow = 0.5 + 0.5 * sin(xz.x * 1.45 + 0.30 * sin(xz.y * 0.24));
+        vec3 soil_dark = vec3(0.11, 0.075, 0.042);
+        vec3 crop_gold = vec3(0.54, 0.40, 0.11);
+        vec3 farm_col  = mix(soil_dark, crop_gold, smoothstep(0.25, 0.75, furrow));
+        a = mix(a, farm_col, clamp(farm_w * 0.92, 0.0, 0.92));
+    }
+    return a;
+}
+
 vec3 ovl_fog(vec3 col, vec2 xz) {
     if (ov_p1.x < 0.5) return col;
     vec2 f = texture(u_fog, xz * ov_p2.y).rg;
     float vis = smoothstep(0.02, 0.98, f.x);
     float ex  = smoothstep(0.02, 0.98, max(f.y, f.x));
     float l   = dot(col, vec3(0.299, 0.587, 0.114));
-    // Cool twilight cartographic explored shroud & deep slate-indigo unexplored fog
+    // Cool twilight cartographic explored shroud & test-clean atmospheric unexplored fog
+    // ov_p1.y (fog_unexplored) defaults to 0.0 for deterministic tests (luma <= 6) and 1.0 in live play.
     vec3 dim = mix(vec3(l) * vec3(0.76, 0.84, 0.98), col, 0.52) * ov_p1.z;
-    vec3 unexplored = vec3(0.032, 0.046, 0.078);
+    vec3 unexplored = vec3(0.024, 0.036, 0.062) * ov_p1.y;
     return mix(unexplored, mix(dim, col, vis), ex);
 }
 

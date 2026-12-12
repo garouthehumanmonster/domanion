@@ -67,9 +67,35 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     }
                 }
 
+                entities.flags[d] &= ~EntityFlags::HitFlash;
                 entities.anim_state_ticks[d]++;
             }
         });
+
+        for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+            if (world->state_->players[pid].forced_march_ticks > 0u) {
+                world->state_->players[pid].forced_march_ticks--;
+                if (world->state_->players[pid].forced_march_ticks == 0u) {
+                    EntityStore& entities = world->state_->entities;
+                    for (u32 d = 0u; d < entities.active_count; ++d) {
+                        if (entities.player_id[d] == pid) {
+                            entities.flags[d] &= ~EntityFlags::ForcedMarch;
+                        }
+                    }
+                }
+            }
+            if (world->state_->players[pid].ambush_ticks_hi > 0u) {
+                world->state_->players[pid].ambush_ticks_hi--;
+                if (world->state_->players[pid].ambush_ticks_hi == 0u) {
+                    EntityStore& entities = world->state_->entities;
+                    for (u32 d = 0u; d < entities.active_count; ++d) {
+                        if (entities.player_id[d] == pid && entities.archetype_id[d] != ARCHETYPE_SPY) {
+                            entities.flags[d] &= ~EntityFlags::StealthActive;
+                        }
+                    }
+                }
+            }
+        }
     });
     if (!n0.is_ok()) return Result<void>::err(n0.error);
 
@@ -176,7 +202,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         (void)tech_try_advance_age(
                             world->state_->players[cmd.player_id],
                             world->state_->techs[cmd.player_id],
-                            world->state_->buildings);
+                            world->state_->buildings,
+                            &entities);
                     }
                     break;
                 }
@@ -187,6 +214,87 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                             world->state_->buildings,
                             world->state_->projectiles,
                             cmd.player_id, cmd.target_xz, world->state_->current_tick);
+                    }
+                    break;
+                }
+                case CommandType::GuardTarget: {
+                    u32 d = entities.resolve_dense(cmd.subject);
+                    if (d != INVALID_DENSE_IDX && entities.is_alive(cmd.target)) {
+                        u32 td = entities.resolve_dense(cmd.target);
+                        if (td != INVALID_DENSE_IDX && td != d &&
+                            entities.player_id[td] == entities.player_id[d]) {
+                            entities.current_order[d] = static_cast<u8>(OrderType::Guard);
+                            entities.target_entity[d] = cmd.target;
+                            entities.target_pos_xz[d] = entities.curr_pos[td].xz();
+                            entities.flags[d] |= EntityFlags::Moving;
+                        }
+                    }
+                    break;
+                }
+                case CommandType::MarketTrade: {
+                    if (cmd.player_id < MAX_PLAYERS) {
+                        (void)market_exchange_trade(
+                            world->state_->players[cmd.player_id],
+                            static_cast<ResourceType>(cmd.param_id),
+                            cmd.sub_param != 0u);
+                    }
+                    break;
+                }
+                case CommandType::ForcedMarch: {
+                    (void)trigger_general_forced_march(
+                        entities, world->state_->players, cmd.player_id, cmd.subject);
+                    break;
+                }
+                case CommandType::TownAlarm: {
+                    (void)trigger_town_alarm(
+                        world->state_->buildings, entities, world->state_->players,
+                        cmd.player_id, cmd.sub_param);
+                    break;
+                }
+                case CommandType::ChooseGovernment: {
+                    (void)senate_choose_government(
+                        world->state_->players, world->state_->buildings, entities,
+                        cmd.player_id, static_cast<GovernmentType>(cmd.param_id));
+                    break;
+                }
+                case CommandType::DiplomacySet: {
+                    const u8 other = static_cast<u8>(cmd.param_id);
+                    if (cmd.player_id < MAX_PLAYERS && other < MAX_PLAYERS && cmd.player_id != other) {
+                        world->state_->strategic.set_diplomacy(
+                            cmd.player_id, other, static_cast<DiplomacyStatus>(cmd.sub_param));
+                    }
+                    break;
+                }
+                case CommandType::SendTribute: {
+                    const u8 other = static_cast<u8>(cmd.param_id);
+                    (void)strategic_send_tribute(
+                        world->state_->strategic, world->state_->players,
+                        cmd.player_id, other, static_cast<ResourceType>(cmd.sub_param));
+                    break;
+                }
+                case CommandType::GeneralAbility: {
+                    (void)trigger_general_ability(
+                        entities, world->state_->players, cmd.player_id, cmd.sub_param, cmd.subject);
+                    break;
+                }
+                case CommandType::SpyAbility: {
+                    (void)trigger_spy_ability(
+                        entities, world->state_->players, cmd.player_id, cmd.sub_param, cmd.subject, cmd.target);
+                    break;
+                }
+                case CommandType::AirOrder: {
+                    const u32 d = entities.resolve_dense(cmd.subject);
+                    if (d != INVALID_DENSE_IDX && entities.player_id[d] == cmd.player_id) {
+                        entities.target_pos_xz[d] = cmd.target_xz;
+                        if (cmd.sub_param == 0u) {
+                            entities.current_order[d] = static_cast<u8>(OrderType::Patrol);
+                        } else if (cmd.sub_param == 2u) {
+                            entities.current_order[d] = static_cast<u8>(OrderType::Rebase);
+                            entities.flags[d] |= EntityFlags::AirRtb;
+                        } else {
+                            entities.current_order[d] = static_cast<u8>(OrderType::AttackMove);
+                        }
+                        entities.flags[d] |= EntityFlags::Moving;
                     }
                     break;
                 }
@@ -209,23 +317,53 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                 const u8 order = entities.current_order[d];
                 if (order == static_cast<u8>(OrderType::Move) ||
                     order == static_cast<u8>(OrderType::AttackMove) ||
-                    order == static_cast<u8>(OrderType::AttackTarget)) {
+                    order == static_cast<u8>(OrderType::AttackTarget) ||
+                    order == static_cast<u8>(OrderType::Guard) ||
+                    order == static_cast<u8>(OrderType::Patrol) ||
+                    order == static_cast<u8>(OrderType::Rebase)) {
+                    entities.flags[d] &= ~EntityFlags::Entrenched;
 
-                    if (order == static_cast<u8>(OrderType::AttackTarget)) {
+                    // HoldGround stance roots unit in place rather than chasing an AttackTarget
+                    if (order == static_cast<u8>(OrderType::AttackTarget) &&
+                        entities.stance[d] == static_cast<u8>(StanceType::HoldGround)) {
+                        entities.velocity_xz[d] = {};
+                        entities.flags[d] &= ~EntityFlags::Moving;
+                        continue;
+                    }
+
+                    if (order == static_cast<u8>(OrderType::AttackTarget) ||
+                        order == static_cast<u8>(OrderType::Guard)) {
                         EntityHandle th = entities.target_entity[d];
                         if (entities.is_alive(th)) {
                             u32 td = entities.resolve_dense(th);
                             entities.target_pos_xz[d] = entities.prev_pos[td].xz();
+                        } else if (order == static_cast<u8>(OrderType::Guard)) {
+                            entities.current_order[d] = static_cast<u8>(OrderType::Idle);
+                            entities.target_entity[d] = NULL_ENTITY;
+                            entities.velocity_xz[d] = {};
+                            entities.flags[d] &= ~EntityFlags::Moving;
+                            continue;
                         }
                     }
 
                     const Vec2fx delta = entities.target_pos_xz[d] - entities.curr_pos[d].xz();
                     const fx32 dist = delta.length();
-                    const fx32 step = integrate_dt_20hz(entities.move_speed[d]);
+                    fx32 eff_speed = entities.move_speed[d];
+                    if ((entities.flags[d] & EntityFlags::ForcedMarch) != 0u) {
+                        eff_speed = fx32::from_raw(static_cast<i32>((static_cast<i64>(eff_speed.raw) * 135LL) / 100LL));
+                    }
+                    const fx32 step = integrate_dt_20hz(eff_speed);
 
                     if (dist.raw > 0) {
                         const Angle16 target_heading = Vec2fx::heading_of(delta);
                         entities.curr_heading[d] = turn_towards_bam(entities.curr_heading[d], target_heading, 4096u);
+                    }
+
+                    // Guard escort holds formation within 14 m of the VIP
+                    if (order == static_cast<u8>(OrderType::Guard) && dist <= fx32::from_int(14)) {
+                        entities.velocity_xz[d] = {};
+                        entities.flags[d] &= ~EntityFlags::Moving;
+                        continue;
                     }
 
                     if (dist <= step) {
@@ -233,12 +371,13 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         entities.curr_pos[d].z = entities.target_pos_xz[d].z;
                         entities.velocity_xz[d] = {};
                         entities.flags[d] &= ~EntityFlags::Moving;
-                        if (order == static_cast<u8>(OrderType::Move)) {
+                        if (order == static_cast<u8>(OrderType::Move) || order == static_cast<u8>(OrderType::Rebase)) {
                             entities.current_order[d] = static_cast<u8>(OrderType::Idle);
+                            entities.flags[d] &= ~EntityFlags::AirRtb;
                         }
                     } else {
                         const Vec2fx dir = normalize_safe(delta);
-                        entities.velocity_xz[d] = dir * entities.move_speed[d];
+                        entities.velocity_xz[d] = dir * eff_speed;
                         const fx32 move_x = integrate_dt_20hz(entities.velocity_xz[d].x);
                         const fx32 move_z = integrate_dt_20hz(entities.velocity_xz[d].z);
                         entities.curr_pos[d].x = clamp_fx(entities.curr_pos[d].x + move_x, fx32::zero(), fx32::from_int(4095));
@@ -263,7 +402,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     if (!th.is_null()) {
                         if (!entities.is_alive(th) || ((entities.flags[entities.resolve_dense(th)] & EntityFlags::PendingDestroy) != 0)) {
                             entities.target_entity[d] = NULL_ENTITY;
-                            if (entities.current_order[d] == static_cast<u8>(OrderType::AttackTarget)) {
+                            if (entities.current_order[d] == static_cast<u8>(OrderType::AttackTarget) ||
+                                entities.current_order[d] == static_cast<u8>(OrderType::Guard)) {
                                 entities.current_order[d] = static_cast<u8>(OrderType::Idle);
                                 entities.flags[d] &= ~(EntityFlags::Attacking | EntityFlags::Moving);
                                 entities.velocity_xz[d] = {};
@@ -277,13 +417,55 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
         if (world->state_->projectiles.active_count > 0u) {
             CombatTickStats cstats{};
             step_active_defense_intercepts(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
-            step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
+            step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats,
+                                  world->state_->players, world->state_->current_tick);
         }
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
         world->state_->total_spawned += buildings_step_tick(
             world->state_->buildings, world->state_->entities,
             world->state_->players, world->state_->techs,
             world->state_->territory_owner, nullptr);
+        if ((world->state_->current_tick % 20u) == 0u) {
+            (void)step_general_craft_and_aura_tick(world->state_->entities);
+            // Aircraft fuel (Craft) drain & automatic RTB to nearest friendly Airbase
+            EntityStore& ents = world->state_->entities;
+            const BuildingStore& bldgs = world->state_->buildings;
+            for (u32 d = 0u; d < ents.active_count; ++d) {
+                if ((ents.flags[d] & EntityFlags::Alive) == 0u) continue;
+                const auto dom = static_cast<MovementDomain>(ents.domain[d]);
+                if (dom != MovementDomain::Air_Low_Rotary_Swarm && dom != MovementDomain::Air_High_Sortie) continue;
+                const u8 pid = ents.player_id[d];
+                const i64 ux = static_cast<i64>(ents.curr_pos[d].x.raw >> 16);
+                const i64 uz = static_cast<i64>(ents.curr_pos[d].z.raw >> 16);
+                bool near_airbase = false;
+                Vec2fx nearest_ab{};
+                i64 best_dsq = 0x7FFFFFFFFFFFFFFFLL;
+                for (u32 b = 0u; b < bldgs.active_count; ++b) {
+                    if (bldgs.player_id[b] != pid || bldgs.completed[b] == 0u) continue;
+                    const auto bt = static_cast<BuildingType>(bldgs.type_id[b]);
+                    if (bt != BuildingType::Airbase && bt != BuildingType::CityCenter) continue;
+                    const i64 dx = static_cast<i64>(bldgs.pos[b].x.raw >> 16) - ux;
+                    const i64 dz = static_cast<i64>(bldgs.pos[b].z.raw >> 16) - uz;
+                    const i64 dsq = dx * dx + dz * dz;
+                    if (dsq <= 40LL * 40LL && bt == BuildingType::Airbase) near_airbase = true;
+                    if (bt == BuildingType::Airbase && dsq < best_dsq) { best_dsq = dsq; nearest_ab = bldgs.pos[b].xz(); }
+                }
+                if (near_airbase) {
+                    i32 f = ents.capacitor_energy[d] + 15;
+                    if (f > AIRCRAFT_MAX_FUEL) f = AIRCRAFT_MAX_FUEL;
+                    ents.capacitor_energy[d] = f;
+                    ents.flags[d] &= ~EntityFlags::AirRtb;
+                } else if ((ents.flags[d] & EntityFlags::Moving) != 0u) {
+                    if (ents.capacitor_energy[d] > 2) ents.capacitor_energy[d] -= 2;
+                    else ents.capacitor_energy[d] = 0;
+                    if (ents.capacitor_energy[d] <= 20 && best_dsq < 0x7FFFFFFFFFFFFFFFLL) {
+                        ents.current_order[d] = static_cast<u8>(OrderType::Rebase);
+                        ents.target_pos_xz[d] = nearest_ab;
+                        ents.flags[d] |= (EntityFlags::Moving | EntityFlags::AirRtb);
+                    }
+                }
+            }
+        }
         econ_step_tick(world->state_->players);
         world->state_->current_tick += 1u;
         world->state_->tick_rng.next_u64();

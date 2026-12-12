@@ -72,12 +72,12 @@ def make_mounted(id_str: str, target_dim: float, kind: str) -> Model:
         )
     parts.append(Part(part=p_legs_b, make=make_legs_b, keep=True, trim=horse_trim, name="legs_b"))
 
-    rider_trim = "armor_olive" if kind == "lance" else "steel_plain"
+    rider_trim = "cloth_dark" if kind == "lance" else "steel_worn"
     def make_rider(lod: int) -> Piece:
-        torso = taper_box(0.28 * s, 0.40 * s, 0.26 * s, 0.44 * s, 0.55 * s)
-        placed_t = place(torso, (0.0, 1.825 * s, 0.0))
-        hd = sphere(0.10 * s, lod=lod)
-        placed_h = place(hd, (0.0, 2.22 * s, 0.0))
+        torso = taper_box(0.36 * s, 0.52 * s, 0.34 * s, 0.56 * s, 0.62 * s)
+        placed_t = place(torso, (0.0, 1.84 * s, 0.0))
+        hd = sphere(0.135 * s, lod=lod)
+        placed_h = place(hd, (0.0, 2.28 * s, 0.0))
         return Piece(
             np.vstack([placed_t.pos, placed_h.pos]), np.vstack([placed_t.nrm, placed_h.nrm]),
             np.vstack([placed_t.uv, placed_h.uv]), np.vstack([placed_t.tris, placed_h.tris + len(placed_t.pos)])

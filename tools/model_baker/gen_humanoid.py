@@ -87,27 +87,27 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
     # Part 0: Torso (taper_box at y=1.16)
     # Surface area ~1.2m^2 for team color share
     parts.append(P(
-        taper_box, 0.30 * s, 0.46 * s, 0.28 * s, 0.50 * s, 0.62 * s,
+        taper_box, 0.36 * s, 0.54 * s, 0.34 * s, 0.58 * s, 0.64 * s,
         part=p_torso, at=(0.0, 1.16 * s, 0.0), trim=spec.torso_trim, team=True, keep=True, name="torso"
     ))
 
     # Part 1 & 2: Legs (boxes 0.16 x 0.85 x 0.18 at y=0.425)
     parts.append(P(
-        box, 0.16 * s, 0.85 * s, 0.18 * s,
+        box, 0.20 * s, 0.85 * s, 0.22 * s,
         part=p_leg_l, at=(0.0, 0.425 * s, 0.11 * s), trim=spec.limbs_trim, keep=True, name="leg_l"
     ))
     parts.append(P(
-        box, 0.16 * s, 0.85 * s, 0.18 * s,
+        box, 0.20 * s, 0.85 * s, 0.22 * s,
         part=p_leg_r, at=(0.0, 0.425 * s, -0.11 * s), trim=spec.limbs_trim, keep=True, name="leg_r"
     ))
 
     # Part 3 & 4: Arms (boxes 0.12 x 0.62 x 0.12 at y=1.14)
     parts.append(P(
-        box, 0.12 * s, 0.62 * s, 0.12 * s,
+        box, 0.16 * s, 0.64 * s, 0.16 * s,
         part=p_arm_l, at=(0.0, 1.14 * s, 0.29 * s), trim=spec.limbs_trim, keep=True, name="arm_l"
     ))
     parts.append(P(
-        box, 0.12 * s, 0.62 * s, 0.12 * s,
+        box, 0.16 * s, 0.64 * s, 0.16 * s,
         part=p_arm_r, at=(0.0, 1.14 * s, -0.29 * s), trim=spec.limbs_trim, keep=True, name="arm_r"
     ))
 
@@ -115,7 +115,7 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
     def make_head(lod: int) -> Piece:
         pieces = []
         # Base head sphere
-        head_sphere = sphere(0.11 * s, lod=lod, flat=False)
+        head_sphere = sphere(0.135 * s, lod=lod, flat=False)
         pieces.append(head_sphere)
 
         # Headgear piece

@@ -20,8 +20,12 @@ void econ_init_player(PlayerEconState& p, bool active) noexcept {
     p.population_cap  = 200u;
     p.territory_cells = 0u;
     p.cities_owned    = 0u;
-    p.current_age     = 0u;
-    p.attrition_level = 2u; // 2 HP/sec baseline border attrition
+    p.current_age        = 0u;
+    p.attrition_level    = 2u; // 2 HP/sec baseline border attrition
+    p.forced_march_ticks = 0u;
+    for (u32 i = 0u; i < 4u; ++i) {
+        p.market_price[i] = 100;
+    }
 }
 
 bool econ_can_afford(const PlayerEconState& p, const ResourceBundle& cost) noexcept {
@@ -234,14 +238,7 @@ u32 apply_hostile_territory_attrition(
 
 
 void ResourceNodeStore::init() noexcept {
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wclass-memaccess"
-#endif
-    std::memset(this, 0, sizeof(ResourceNodeStore));
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+    std::memset(static_cast<void*>(this), 0, sizeof(ResourceNodeStore));
 }
 
 void resource_nodes_populate(
@@ -290,17 +287,35 @@ void resource_nodes_populate(
         const u16 amt = (nk == ResourceNodeKind::AncientRuins) ? 1u : 4500u;
         push_node({ fx32::from_int(rx), fx32::from_int(rz) }, nk, amt);
     }
+    // Place 4 contested Rare Resources (Silk, Spice, Uranium, Gems) near map center
+    const ResourceNodeKind rare_kinds[4] = {
+        ResourceNodeKind::RareSilk,
+        ResourceNodeKind::RareSpice,
+        ResourceNodeKind::RareUranium,
+        ResourceNodeKind::RareGems,
+    };
+    const i32 rare_offsets[4][2] = { {1750, 1750}, {2350, 1750}, {1750, 2350}, {2350, 2350} };
+    for (u32 r = 0u; r < 4u; ++r) {
+        const i32 jx = static_cast<i32>(next_u32() % 180u) - 90;
+        const i32 jz = static_cast<i32>(next_u32() % 180u) - 90;
+        push_node({ fx32::from_int(rare_offsets[r][0] + jx), fx32::from_int(rare_offsets[r][1] + jz) }, rare_kinds[r], 9999u);
+    }
 }
 
 u32 step_resource_nodes_tick(
     ResourceNodeStore& nodes,
-    const EntityStore& entities,
+    EntityStore& entities,
     PlayerEconState (&players)[MAX_PLAYERS]) noexcept
 {
     u32 ruins_claimed = 0u;
     const u32 n_ent = entities.active_count;
     constexpr i64 HARVEST_RSQ = 24LL * 24LL; // 24 m gather radius
     constexpr i64 RUINS_RSQ   = 20LL * 20LL; // 20 m ruins claim radius
+
+    // Clear per-second Gathering flag before refreshing active harvesters
+    for (u32 d = 0u; d < n_ent; ++d) {
+        entities.flags[d] &= ~EntityFlags::Gathering;
+    }
 
     for (u32 i = 0u; i < nodes.active_count; ++i) {
         if (nodes.amount_remaining[i] == 0u) continue;
@@ -310,6 +325,7 @@ u32 step_resource_nodes_tick(
         const i64 nx = static_cast<i64>(nodes.pos_xz[i].x.raw >> 16);
         const i64 nz = static_cast<i64>(nodes.pos_xz[i].z.raw >> 16);
 
+        const bool is_rare = (static_cast<u8>(nk) >= static_cast<u8>(ResourceNodeKind::RareSilk));
         for (u32 d = 0u; d < n_ent; ++d) {
             if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
             if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
@@ -331,14 +347,33 @@ u32 step_resource_nodes_tick(
                     ruins_claimed++;
                     break;
                 }
+            } else if (is_rare) {
+                if ((entities.archetype_id[d] == ARCHETYPE_CITIZEN || entities.archetype_id[d] == ARCHETYPE_CARAVAN) && dsq <= HARVEST_RSQ) {
+                    const u8 rbit = static_cast<u8>(1u << (static_cast<u8>(nk) - static_cast<u8>(ResourceNodeKind::RareSilk)));
+                    players[pid].rare_res_mask |= rbit;
+                    nodes.claimed[i] = static_cast<u8>(pid + 1u);
+                    entities.flags[d] |= EntityFlags::Gathering;
+                    // Immediate rare resource yield per second
+                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)] += 2LL * ECON_MILLI_UNIT;
+                    if (nk == ResourceNodeKind::RareUranium) {
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 2LL * ECON_MILLI_UNIT;
+                    } else if (nk == ResourceNodeKind::RareSpice) {
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Food)] += 2LL * ECON_MILLI_UNIT;
+                    }
+                    break;
+                }
             } else if (entities.archetype_id[d] == ARCHETYPE_CITIZEN && dsq <= HARVEST_RSQ) {
                 const u32 ridx = (nk == ResourceNodeKind::TimberForest)
                     ? static_cast<u32>(ResourceType::Timber)
                     : (nk == ResourceNodeKind::MetalMountain
                         ? static_cast<u32>(ResourceType::Metal)
                         : static_cast<u32>(ResourceType::Oil));
-                players[pid].stockpile.milli[ridx] += 3LL * ECON_MILLI_UNIT;
-                if (nodes.amount_remaining[i] > 3u) nodes.amount_remaining[i] -= 3u;
+                // Germans get +15% industry gather bonus (4 instead of 3 on Timber/Metal)
+                const i64 gain = (players[pid].nation_id == static_cast<u8>(NationId::Germans) &&
+                                  (nk == ResourceNodeKind::TimberForest || nk == ResourceNodeKind::MetalMountain)) ? 4LL : 3LL;
+                players[pid].stockpile.milli[ridx] += gain * ECON_MILLI_UNIT;
+                entities.flags[d] |= EntityFlags::Gathering;
+                if (nodes.amount_remaining[i] > static_cast<u16>(gain)) nodes.amount_remaining[i] -= static_cast<u16>(gain);
                 else nodes.amount_remaining[i] = 0u;
                 if (nodes.amount_remaining[i] == 0u) break;
             }
@@ -390,6 +425,374 @@ u32 step_citizen_auto_gather_tick(
         }
     }
     return dispatched;
+}
+
+
+bool is_unit_in_general_aura(const EntityStore& entities, u32 dense_idx) noexcept {
+    if (dense_idx >= entities.active_count) return false;
+    const u8 pid = entities.player_id[dense_idx];
+    if (pid >= MAX_PLAYERS) return false;
+
+    const i64 ux = static_cast<i64>(entities.curr_pos[dense_idx].x.raw >> 16);
+    const i64 uz = static_cast<i64>(entities.curr_pos[dense_idx].z.raw >> 16);
+    constexpr i64 AURA_RSQ = static_cast<i64>(GENERAL_AURA_M) * static_cast<i64>(GENERAL_AURA_M);
+
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] != ARCHETYPE_GENERAL) continue;
+        if (entities.player_id[d] != pid) continue;
+
+        const i64 gx = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+        const i64 gz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+        const i64 dx = gx - ux;
+        const i64 dz = gz - uz;
+        if (dx * dx + dz * dz <= AURA_RSQ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+u32 step_general_craft_and_aura_tick(EntityStore& entities) noexcept {
+    u32 buffed_count = 0u;
+    constexpr i64 AURA_RSQ = static_cast<i64>(GENERAL_AURA_M) * static_cast<i64>(GENERAL_AURA_M);
+
+    // 1. Regenerate Craft energy (+5/s up to GENERAL_MAX_CRAFT) on Generals, Patriots, and Spies
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        const u16 a = entities.archetype_id[d];
+        if (a != ARCHETYPE_GENERAL && a != ARCHETYPE_SPY && a != ARCHETYPE_PATRIOT) continue;
+        i32 craft = entities.capacitor_energy[d];
+        craft += 5;
+        if (craft > GENERAL_MAX_CRAFT) craft = GENERAL_MAX_CRAFT;
+        entities.capacitor_energy[d] = craft;
+    }
+
+    // 2. Grant +2 HP/s command vigor to friendly mobile units within 38 m of a living General
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] >= 100u) continue;
+        if (entities.hp[d] <= 0 || entities.hp[d] >= entities.max_hp[d]) continue;
+
+        const u8 pid = entities.player_id[d];
+        const i64 ux = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+        const i64 uz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+
+        bool in_aura = false;
+        for (u32 g = 0u; g < entities.active_count; ++g) {
+            if ((entities.flags[g] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[g] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.archetype_id[g] != ARCHETYPE_GENERAL) continue;
+            if (entities.player_id[g] != pid) continue;
+            const i64 gx = static_cast<i64>(entities.curr_pos[g].x.raw >> 16);
+            const i64 gz = static_cast<i64>(entities.curr_pos[g].z.raw >> 16);
+            const i64 dx = gx - ux;
+            const i64 dz = gz - uz;
+            if (dx * dx + dz * dz <= AURA_RSQ) {
+                in_aura = true;
+                break;
+            }
+        }
+        if (in_aura) {
+            i32 next_hp = entities.hp[d] + 2;
+            if (next_hp > entities.max_hp[d]) next_hp = entities.max_hp[d];
+            entities.hp[d] = next_hp;
+            buffed_count++;
+        }
+    }
+    return buffed_count;
+}
+
+bool trigger_general_forced_march(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    EntityHandle general_or_null) noexcept
+{
+    if (player_id >= MAX_PLAYERS || players[player_id].alive == 0u) return false;
+
+    u32 gen_dense = INVALID_DENSE_IDX;
+    if (!general_or_null.is_null()) {
+        const u32 d = entities.resolve_dense(general_or_null);
+        if (d != INVALID_DENSE_IDX &&
+            (entities.flags[d] & EntityFlags::Alive) != 0u &&
+            (entities.flags[d] & EntityFlags::PendingDestroy) == 0u &&
+            entities.player_id[d] == player_id &&
+            entities.archetype_id[d] == ARCHETYPE_GENERAL &&
+            entities.capacitor_energy[d] >= GENERAL_FORCED_MARCH_COST) {
+            gen_dense = d;
+        }
+    }
+    if (gen_dense == INVALID_DENSE_IDX) {
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.player_id[d] != player_id) continue;
+            if (entities.archetype_id[d] != ARCHETYPE_GENERAL) continue;
+            if (entities.capacitor_energy[d] >= GENERAL_FORCED_MARCH_COST) {
+                gen_dense = d;
+                break;
+            }
+        }
+    }
+    if (gen_dense == INVALID_DENSE_IDX) return false;
+
+    entities.capacitor_energy[gen_dense] -= GENERAL_FORCED_MARCH_COST;
+    players[player_id].forced_march_ticks = GENERAL_FORCED_MARCH_TICKS;
+
+    const i64 gx = static_cast<i64>(entities.curr_pos[gen_dense].x.raw >> 16);
+    const i64 gz = static_cast<i64>(entities.curr_pos[gen_dense].z.raw >> 16);
+    constexpr i64 MARCH_RSQ = 64LL * 64LL; // 64 m activation radius around General
+
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.player_id[d] != player_id) continue;
+        if (entities.archetype_id[d] >= 100u) continue;
+
+        const i64 ux = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+        const i64 uz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+        const i64 dx = ux - gx;
+        const i64 dz = uz - gz;
+        if (dx * dx + dz * dz <= MARCH_RSQ) {
+            entities.flags[d] |= EntityFlags::ForcedMarch;
+        }
+    }
+    return true;
+}
+
+bool market_exchange_trade(
+    PlayerEconState& player,
+    ResourceType commodity,
+    bool is_buy) noexcept
+{
+    if (player.alive == 0u) return false;
+    const u32 cidx = static_cast<u32>(commodity);
+    if (cidx >= 4u) return false; // Only Food(0), Timber(1), Metal(2), Oil(3) are traded for Wealth
+
+    i32& price = player.market_price[cidx];
+    if (price < MARKET_MIN_PRICE) price = MARKET_MIN_PRICE;
+    if (price > MARKET_MAX_PRICE) price = MARKET_MAX_PRICE;
+
+    const i64 lot_milli = static_cast<i64>(MARKET_LOT_UNITS) * ECON_MILLI_UNIT;
+    const u32 widx = static_cast<u32>(ResourceType::Wealth);
+
+    const bool is_cap = (player.government_type == static_cast<u8>(GovernmentType::Capitalism));
+    if (is_buy) {
+        const i32 eff_price = is_cap ? ((price * 90) / 100) : price;
+        const i64 wealth_cost_milli = static_cast<i64>(eff_price) * ECON_MILLI_UNIT;
+        if (player.stockpile.milli[widx] < wealth_cost_milli) return false;
+        player.stockpile.milli[widx] -= wealth_cost_milli;
+        player.stockpile.milli[cidx] += lot_milli;
+        price += 10;
+        if (price > MARKET_MAX_PRICE) price = MARKET_MAX_PRICE;
+        return true;
+    } else {
+        if (player.stockpile.milli[cidx] < lot_milli) return false;
+        const i32 sell_yield = is_cap ? ((price * 95) / 100) : ((price * 80) / 100);
+        player.stockpile.milli[cidx] -= lot_milli;
+        player.stockpile.milli[widx] += static_cast<i64>(sell_yield) * ECON_MILLI_UNIT;
+        price -= 10;
+        if (price < MARKET_MIN_PRICE) price = MARKET_MIN_PRICE;
+        return true;
+    }
+}
+
+
+bool is_unit_in_patriot_aura(const EntityStore& entities, u32 dense_idx) noexcept {
+    if (dense_idx >= entities.active_count) return false;
+    const u8 pid = entities.player_id[dense_idx];
+    if (pid >= MAX_PLAYERS) return false;
+    const i64 ux = static_cast<i64>(entities.curr_pos[dense_idx].x.raw >> 16);
+    const i64 uz = static_cast<i64>(entities.curr_pos[dense_idx].z.raw >> 16);
+    constexpr i64 AURA_RSQ = static_cast<i64>(PATRIOT_AURA_M) * static_cast<i64>(PATRIOT_AURA_M);
+
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] != ARCHETYPE_PATRIOT) continue;
+        if (entities.player_id[d] != pid) continue;
+        const i64 gx = static_cast<i64>(entities.curr_pos[d].x.raw >> 16);
+        const i64 gz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16);
+        const i64 dx = gx - ux;
+        const i64 dz = gz - uz;
+        if (dx * dx + dz * dz <= AURA_RSQ) return true;
+    }
+    return false;
+}
+
+bool trigger_general_ability(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    u8 ability_id,
+    EntityHandle general_or_null) noexcept
+{
+    if (ability_id == 0u) {
+        return trigger_general_forced_march(entities, players, player_id, general_or_null);
+    }
+    if (player_id >= MAX_PLAYERS || players[player_id].alive == 0u) return false;
+
+    const i32 craft_cost = (ability_id == 1u) ? GENERAL_ENTRENCH_COST
+                         : (ability_id == 2u) ? GENERAL_AMBUSH_COST
+                         : GENERAL_DECOY_COST;
+
+    u32 gen_dense = INVALID_DENSE_IDX;
+    if (!general_or_null.is_null()) {
+        const u32 d = entities.resolve_dense(general_or_null);
+        if (d != INVALID_DENSE_IDX &&
+            (entities.flags[d] & EntityFlags::Alive) != 0u &&
+            (entities.flags[d] & EntityFlags::PendingDestroy) == 0u &&
+            entities.player_id[d] == player_id &&
+            entities.archetype_id[d] == ARCHETYPE_GENERAL &&
+            entities.capacitor_energy[d] >= craft_cost) {
+            gen_dense = d;
+        }
+    }
+    if (gen_dense == INVALID_DENSE_IDX) {
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.player_id[d] != player_id) continue;
+            if (entities.archetype_id[d] != ARCHETYPE_GENERAL) continue;
+            if (entities.capacitor_energy[d] >= craft_cost) {
+                gen_dense = d;
+                break;
+            }
+        }
+    }
+    if (gen_dense == INVALID_DENSE_IDX) return false;
+
+    entities.capacitor_energy[gen_dense] -= craft_cost;
+    const i64 gx = static_cast<i64>(entities.curr_pos[gen_dense].x.raw >> 16);
+    const i64 gz = static_cast<i64>(entities.curr_pos[gen_dense].z.raw >> 16);
+    constexpr i64 ABIL_RSQ = 48LL * 48LL;
+
+    if (ability_id == 1u) {
+        // Entrench: fortify friendly ground units within 48 m (-30% incoming damage)
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if (entities.player_id[d] != player_id || entities.archetype_id[d] >= 100u) continue;
+            const i64 dx = static_cast<i64>(entities.curr_pos[d].x.raw >> 16) - gx;
+            const i64 dz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16) - gz;
+            if (dx * dx + dz * dz <= ABIL_RSQ) {
+                entities.flags[d] |= EntityFlags::Entrenched;
+            }
+        }
+        return true;
+    } else if (ability_id == 2u) {
+        // Ambush: cloak friendly units within 48 m and set ambush timer
+        players[player_id].ambush_ticks_hi = 120u; // 6 s
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if (entities.player_id[d] != player_id || entities.archetype_id[d] >= 100u) continue;
+            const i64 dx = static_cast<i64>(entities.curr_pos[d].x.raw >> 16) - gx;
+            const i64 dz = static_cast<i64>(entities.curr_pos[d].z.raw >> 16) - gz;
+            if (dx * dx + dz * dz <= ABIL_RSQ) {
+                entities.flags[d] |= EntityFlags::StealthActive;
+            }
+        }
+        return true;
+    } else if (ability_id == 3u) {
+        // Decoy: spawn 2 low-HP decoy infantry beside General
+        const Vec3fx base_p = entities.curr_pos[gen_dense];
+        for (i32 k = 0; k < 2; ++k) {
+            SpawnParams sp{};
+            sp.archetype_id = ARCHETYPE_INFANTRY;
+            sp.player_id    = player_id;
+            sp.domain       = MovementDomain::Land_Infantry;
+            sp.pos          = { base_p.x + fx32::from_int(k == 0 ? 5 : -5), base_p.y, base_p.z + fx32::from_int(4) };
+            sp.move_speed   = fx32::from_int(8);
+            sp.radius       = fx32::one();
+            sp.max_hp       = 35;
+            (void)entities.spawn(sp);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool trigger_spy_ability(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    u8 ability_id,
+    EntityHandle spy_handle,
+    EntityHandle target_handle) noexcept
+{
+    if (player_id >= MAX_PLAYERS || players[player_id].alive == 0u) return false;
+
+    u32 spy_d = INVALID_DENSE_IDX;
+    if (!spy_handle.is_null()) {
+        const u32 d = entities.resolve_dense(spy_handle);
+        if (d != INVALID_DENSE_IDX &&
+            (entities.flags[d] & EntityFlags::Alive) != 0u &&
+            entities.player_id[d] == player_id &&
+            entities.archetype_id[d] == ARCHETYPE_SPY) {
+            spy_d = d;
+        }
+    }
+    if (spy_d == INVALID_DENSE_IDX) {
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if (entities.player_id[d] != player_id || entities.archetype_id[d] != ARCHETYPE_SPY) continue;
+            spy_d = d;
+            break;
+        }
+    }
+    if (spy_d == INVALID_DENSE_IDX) return false;
+
+    if (ability_id == 0u) {
+        // Toggle Cloak
+        entities.flags[spy_d] ^= EntityFlags::StealthActive;
+        return true;
+    }
+
+    const u32 td = target_handle.is_null() ? INVALID_DENSE_IDX : entities.resolve_dense(target_handle);
+    if (td == INVALID_DENSE_IDX || (entities.flags[td] & EntityFlags::Alive) == 0u) return false;
+    if (entities.player_id[td] == player_id) return false;
+
+    const i64 dx = static_cast<i64>(entities.curr_pos[td].x.raw >> 16) - static_cast<i64>(entities.curr_pos[spy_d].x.raw >> 16);
+    const i64 dz = static_cast<i64>(entities.curr_pos[td].z.raw >> 16) - static_cast<i64>(entities.curr_pos[spy_d].z.raw >> 16);
+    if (dx * dx + dz * dz > 56LL * 56LL) return false;
+
+    if (ability_id == 1u) {
+        // Bribe: convert enemy mobile non-hero unit (costs 60 Craft + 120 Wealth)
+        if (entities.archetype_id[td] >= 100u ||
+            entities.archetype_id[td] == ARCHETYPE_GENERAL ||
+            entities.archetype_id[td] == ARCHETYPE_PATRIOT) return false;
+        if (entities.capacitor_energy[spy_d] < SPY_BRIBE_COST) return false;
+        const ResourceBundle bribe_cost = ResourceBundle::from_units(0, 0, 0, 0, 120, 0);
+        if (!econ_try_spend(players[player_id], bribe_cost)) return false;
+        entities.capacitor_energy[spy_d] -= SPY_BRIBE_COST;
+        entities.player_id[td] = player_id;
+        entities.flags[td] |= EntityFlags::Bribed;
+        entities.flags[spy_d] &= ~EntityFlags::StealthActive; // Breaks cloak on action
+        return true;
+    } else if (ability_id == 2u) {
+        // Informer: gather intel (+30 Knowledge, reveals target)
+        if (entities.capacitor_energy[spy_d] < 25) return false;
+        entities.capacitor_energy[spy_d] -= 25;
+        players[player_id].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 30LL * ECON_MILLI_UNIT;
+        entities.flags[td] &= ~EntityFlags::StealthActive;
+        return true;
+    } else if (ability_id == 3u) {
+        // Sabotage: deal 220 damage to enemy building or heavy unit
+        if (entities.capacitor_energy[spy_d] < SPY_SABOTAGE_COST) return false;
+        entities.capacitor_energy[spy_d] -= SPY_SABOTAGE_COST;
+        if (entities.hp[td] > 220) entities.hp[td] -= 220;
+        else {
+            entities.hp[td] = 0;
+            entities.flags[td] |= EntityFlags::PendingDestroy;
+        }
+        entities.weapon_cooldown_ticks[td] = 80u;
+        entities.flags[spy_d] &= ~EntityFlags::StealthActive;
+        return true;
+    }
+    return false;
 }
 
 } // namespace ron

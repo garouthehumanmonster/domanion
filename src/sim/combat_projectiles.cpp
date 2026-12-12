@@ -1,4 +1,6 @@
 #include "combat_projectiles.hpp"
+#include "economy_territory.hpp"
+#include "strategic_ai.hpp"
 #include <cstring>
 
 namespace ron {
@@ -116,6 +118,44 @@ i32 apply_directional_armor(i32 base_damage, MovementDomain target_domain, Armor
     return base_damage;
 }
 
+
+i32 apply_counter_triangle(
+    i32 base_damage,
+    u16 attacker_archetype,
+    u16 target_archetype,
+    MovementDomain target_domain) noexcept
+{
+    if (base_damage <= 0) return 0;
+    const bool tgt_air = (target_domain == MovementDomain::Air_Low_Rotary_Swarm ||
+                          target_domain == MovementDomain::Air_High_Sortie);
+    const bool tgt_bldg = (target_domain == MovementDomain::Static_Building || target_archetype >= 100u);
+    const bool tgt_inf = (target_archetype == ARCHETYPE_INFANTRY || target_archetype == ARCHETYPE_CITIZEN ||
+                          target_archetype == ARCHETYPE_SPY || target_archetype == ARCHETYPE_UNIQUE);
+    const bool tgt_cav = (target_archetype == ARCHETYPE_CAVALRY || target_archetype == ARCHETYPE_SCOUT);
+    const bool tgt_armor = (target_archetype == ARCHETYPE_MBT);
+
+    i32 pct = 100;
+    if (attacker_archetype == ARCHETYPE_INFANTRY) {
+        if (tgt_cav) pct = 135;        // Anti-cavalry pike/AT doctrine
+        else if (tgt_armor) pct = 80;
+    } else if (attacker_archetype == ARCHETYPE_CAVALRY) {
+        if (tgt_inf) pct = 130;        // Cavalry flanks light infantry
+    } else if (attacker_archetype == ARCHETYPE_MBT) {
+        if (tgt_inf || tgt_bldg) pct = 140;
+    } else if (attacker_archetype == ARCHETYPE_SHORAD) {
+        if (tgt_air) pct = 180;        // Dedicated SAM/SHORAD anti-air
+    } else if (attacker_archetype == ARCHETYPE_UCAV || attacker_archetype == ARCHETYPE_FIGHTER || attacker_archetype == ARCHETYPE_BOMBER) {
+        if (tgt_armor || tgt_bldg) pct = 135;
+    } else if (attacker_archetype == ARCHETYPE_WARSHIP) {
+        if (tgt_bldg || target_archetype == ARCHETYPE_WARSHIP) pct = 135;
+    } else if (attacker_archetype == ARCHETYPE_SUBMARINE) {
+        if (target_archetype == ARCHETYPE_WARSHIP) pct = 165;
+    } else if (attacker_archetype == ARCHETYPE_UNIQUE) {
+        if (tgt_inf || tgt_cav) pct = 125;
+    }
+    return (base_damage * pct) / 100;
+}
+
 void step_active_defense_intercepts(
     ProjectileStore& projectiles,
     EntityStore& entities,
@@ -202,8 +242,35 @@ void step_active_defense_intercepts(
 
 namespace {
 
-void apply_damage_to_entity(EntityStore& entities, u32 d, i32 dmg, CombatTickStats& stats) noexcept {
+void apply_damage_to_entity(
+    EntityStore& entities,
+    u32 d,
+    i32 dmg,
+    CombatTickStats& stats,
+    PlayerEconState* players_or_null,
+    u32 current_tick) noexcept
+{
     if (dmg <= 0 || (entities.flags[d] & EntityFlags::PendingDestroy) != 0u) return;
+    // General 38 m golden aura grants -20% incoming damage armor bonus
+    if (is_unit_in_general_aura(entities, d)) {
+        dmg = (dmg * 80) / 100;
+        if (dmg < 1) dmg = 1;
+    }
+    // General Entrench grants -30% incoming damage while stationary
+    if ((entities.flags[d] & EntityFlags::Entrenched) != 0u &&
+        (entities.flags[d] & EntityFlags::Moving) == 0u) {
+        dmg = (dmg * 70) / 100;
+        if (dmg < 1) dmg = 1;
+    }
+    entities.flags[d] |= EntityFlags::HitFlash;
+    if (players_or_null != nullptr) {
+        const u8 victim_pid = entities.player_id[d];
+        if (victim_pid < MAX_PLAYERS) {
+            players_or_null[victim_pid].under_attack_tick = current_tick;
+            players_or_null[victim_pid].under_attack_x = static_cast<i16>(entities.curr_pos[d].x.raw >> 16);
+            players_or_null[victim_pid].under_attack_z = static_cast<i16>(entities.curr_pos[d].z.raw >> 16);
+        }
+    }
     if (entities.hp[d] > dmg) {
         entities.hp[d] -= dmg;
     } else {
@@ -220,7 +287,9 @@ void step_projectiles_tick(
     ProjectileStore& projectiles,
     EntityStore& entities,
     const SpatialGrid& grid,
-    CombatTickStats& stats) noexcept
+    CombatTickStats& stats,
+    PlayerEconState* players_or_null,
+    u32 current_tick) noexcept
 {
     u32 hits[64]{};
     u32 i = 0u;
@@ -278,13 +347,13 @@ void step_projectiles_tick(
                     const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[td]);
                     const i32 final_dmg = apply_directional_armor(
                         projectiles.damage[i], static_cast<MovementDomain>(entities.domain[td]), facing);
-                    apply_damage_to_entity(entities, td, final_dmg, stats);
+                    apply_damage_to_entity(entities, td, final_dmg, stats, players_or_null, current_tick);
                 }
             } else if (direct_hit_d != INVALID_DENSE_IDX) {
                 const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[direct_hit_d]);
                 const i32 final_dmg = apply_directional_armor(
                     projectiles.damage[i], static_cast<MovementDomain>(entities.domain[direct_hit_d]), facing);
-                apply_damage_to_entity(entities, direct_hit_d, final_dmg, stats);
+                apply_damage_to_entity(entities, direct_hit_d, final_dmg, stats, players_or_null, current_tick);
             }
             projectiles.remove_at_dense(i);
             continue;
@@ -303,7 +372,9 @@ void step_unit_weapons_tick(
     ProjectileStore& projectiles,
     EntityStore& entities,
     const SpatialGrid& grid,
-    CombatTickStats& stats) noexcept
+    CombatTickStats& stats,
+    const StrategicState* strategic_or_null,
+    const PlayerEconState* players_or_null) noexcept
 {
     u32 candidates[32]{};
     const u32 n = entities.active_count;
@@ -313,22 +384,61 @@ void step_unit_weapons_tick(
         if (static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Static_Building) continue;
         if (entities.weapon_cooldown_ticks[d] > 0u) continue;
 
+        const auto stance = static_cast<StanceType>(entities.stance[d]);
+        // HoldFire suppresses all weapon discharge (ambush / stealth discipline)
+        if (stance == StanceType::HoldFire) continue;
+
         const u8 pid = entities.player_id[d];
         const u16 arch = entities.archetype_id[d];
-        // Supply UGV (archetype 6) is unarmed
-        if (arch == 6u) continue;
+        // Supply Wagon (6), Trade Caravan (9), and Spy (12) are unarmed / non-direct-fire units
+        if (arch == ARCHETYPE_SUPPLY_WAGON || arch == ARCHETYPE_CARAVAN || arch == ARCHETYPE_SPY) continue;
 
-        const fx32 range_m = (arch == 2u) ? fx32::from_int(75) : fx32::from_int(50);
-        const i32  dmg     = (arch == 2u) ? 45 : (arch == 1u ? 25 : 15);
-        const u16  cd      = (arch == 2u) ? 30u : 20u;
-        const auto pkind   = (arch == 2u) ? ProjectileKind::TankShell : ProjectileKind::Bullet;
-        const bool can_int = (arch == 2u);
+        fx32 range_m = fx32::from_int(50);
+        i32  dmg     = 15;
+        u16  cd      = 20u;
+        auto pkind   = ProjectileKind::Bullet;
+        bool can_int = false;
+        fx32 splash  = fx32::zero();
 
-        // Prefer explicit target_entity if alive and in range
+        switch (arch) {
+            case ARCHETYPE_CAVALRY:   range_m = fx32::from_int(45); dmg = 25; cd = 20u; break;
+            case ARCHETYPE_MBT:       range_m = fx32::from_int(75); dmg = 45; cd = 30u; pkind = ProjectileKind::TankShell; can_int = true; break;
+            case ARCHETYPE_SHORAD:    range_m = fx32::from_int(85); dmg = 30; cd = 18u; pkind = ProjectileKind::Atgm; can_int = true; break;
+            case ARCHETYPE_UCAV:      range_m = fx32::from_int(80); dmg = 35; cd = 28u; pkind = ProjectileKind::Atgm; can_int = true; break;
+            case ARCHETYPE_FIGHTER:   range_m = fx32::from_int(90); dmg = 40; cd = 22u; pkind = ProjectileKind::Atgm; can_int = true; break;
+            case ARCHETYPE_BOMBER:    range_m = fx32::from_int(85); dmg = 75; cd = 42u; pkind = ProjectileKind::Artillery; splash = fx32::from_int(10); can_int = true; break;
+            case ARCHETYPE_GENERAL:   range_m = fx32::from_int(42); dmg = 12; cd = 20u; break;
+            case ARCHETYPE_PATRIOT:   range_m = fx32::from_int(46); dmg = 16; cd = 20u; break;
+            case ARCHETYPE_SCOUT:     range_m = fx32::from_int(40); dmg = 8;  cd = 22u; break;
+            case ARCHETYPE_WARSHIP:   range_m = fx32::from_int(95); dmg = 55; cd = 32u; pkind = ProjectileKind::Artillery; splash = fx32::from_int(8); can_int = true; break;
+            case ARCHETYPE_SUBMARINE: range_m = fx32::from_int(72); dmg = 50; cd = 34u; pkind = ProjectileKind::Atgm; break;
+            case ARCHETYPE_UNIQUE:    range_m = fx32::from_int(56); dmg = 32; cd = 18u; break;
+            default: break;
+        }
+
+        // Apply +20% General 38 m golden command aura damage bonus
+        if (is_unit_in_general_aura(entities, d)) {
+            dmg = (dmg * 120) / 100;
+        }
+        // Apply +15% Patriot 44 m aura damage bonus
+        if (is_unit_in_patriot_aura(entities, d)) {
+            dmg = (dmg * 115) / 100;
+        }
+        // Japanese Nation perk: +12% military damage
+        if (players_or_null != nullptr && pid < MAX_PLAYERS &&
+            players_or_null[pid].nation_id == static_cast<u8>(NationId::Japanese)) {
+            dmg = (dmg * 112) / 100;
+        }
+
+        // Prefer explicit enemy target_entity if alive and in range (skip if Guarding a friendly VIP)
         u32 target_d = INVALID_DENSE_IDX;
-        if (!entities.target_entity[d].is_null()) {
+        const auto order = static_cast<OrderType>(entities.current_order[d]);
+        if (order != OrderType::Guard && !entities.target_entity[d].is_null()) {
             const u32 td = entities.resolve_dense(entities.target_entity[d]);
-            if (td != INVALID_DENSE_IDX && entities.player_id[td] != pid) {
+            if (td != INVALID_DENSE_IDX &&
+                (entities.flags[td] & EntityFlags::PendingDestroy) == 0u &&
+                entities.player_id[td] != pid)
+            {
                 const Vec2fx delta = entities.curr_pos[td].xz() - entities.curr_pos[d].xz();
                 if (delta.length() <= range_m) {
                     target_d = td;
@@ -336,16 +446,51 @@ void step_unit_weapons_tick(
             }
         }
 
-        // Otherwise auto-acquire nearest enemy in range if Aggressive
-        if (target_d == INVALID_DENSE_IDX && entities.stance[d] == static_cast<u8>(StanceType::Aggressive)) {
+        // Auto-acquire enemy in range according to Rise of Nations 6-Stance Doctrine
+        if (target_d == INVALID_DENSE_IDX) {
             const u32 found = grid.query_radius(entities, entities.curr_pos[d].xz(), range_m, candidates, 32u);
+            i32 best_prio = -1;
             i64 best_dist_sq = 0x7FFFFFFFFFFFFFFFLL;
             for (u32 k = 0u; k < found; ++k) {
                 const u32 td = candidates[k];
                 if (td == d || entities.player_id[td] == pid) continue;
+                if ((entities.flags[td] & EntityFlags::Alive) == 0u) continue;
                 if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u) continue;
+                if (strategic_or_null != nullptr && !strategic_or_null->are_hostile(pid, entities.player_id[td])) continue;
+                // Stealth check: cloaked targets require a friendly Scout, Spy, SHORAD, or RadarActive within 52 m
+                if ((entities.flags[td] & EntityFlags::StealthActive) != 0u) {
+                    bool detected = false;
+                    const i64 tx = static_cast<i64>(entities.curr_pos[td].x.raw >> 16);
+                    const i64 tz = static_cast<i64>(entities.curr_pos[td].z.raw >> 16);
+                    for (u32 det = 0u; det < n; ++det) {
+                        if (entities.player_id[det] != pid) continue;
+                        if ((entities.flags[det] & EntityFlags::Alive) == 0u) continue;
+                        const u16 da = entities.archetype_id[det];
+                        if (da != ARCHETYPE_SCOUT && da != ARCHETYPE_SPY && da != ARCHETYPE_SHORAD &&
+                            (entities.flags[det] & EntityFlags::RadarActive) == 0u) continue;
+                        const i64 ddx = static_cast<i64>(entities.curr_pos[det].x.raw >> 16) - tx;
+                        const i64 ddz = static_cast<i64>(entities.curr_pos[det].z.raw >> 16) - tz;
+                        if (ddx * ddx + ddz * ddz <= 52LL * 52LL) { detected = true; break; }
+                    }
+                    if (!detected) continue;
+                }
+
+                const u16 tarch = entities.archetype_id[td];
+                const bool is_bldg = (static_cast<MovementDomain>(entities.domain[td]) == MovementDomain::Static_Building) || (tarch >= 100u);
+                const bool is_econ = (tarch == ARCHETYPE_CITIZEN || tarch == ARCHETYPE_CARAVAN || tarch == ARCHETYPE_SUPPLY_WAGON);
+
+                i32 prio = 0;
+                if (stance == StanceType::Raid) {
+                    prio = is_econ ? 2 : (is_bldg ? 0 : 1);
+                } else if (stance == StanceType::Raze) {
+                    prio = is_bldg ? 2 : 1;
+                } else {
+                    prio = is_bldg ? 0 : 1;
+                }
+
                 const i64 dsq = (entities.curr_pos[td].xz() - entities.curr_pos[d].xz()).length_sq().raw;
-                if (dsq < best_dist_sq) {
+                if (prio > best_prio || (prio == best_prio && dsq < best_dist_sq)) {
+                    best_prio = prio;
                     best_dist_sq = dsq;
                     target_d = td;
                 }
@@ -360,9 +505,11 @@ void step_unit_weapons_tick(
         const Vec3fx start_pos{ entities.curr_pos[d].x, entities.curr_pos[d].y + fx32::from_int(2), entities.curr_pos[d].z };
         const Vec3fx vel{ dir.x * speed, fx32::from_int(2), dir.z * speed };
 
+        const i32 final_shot_dmg = apply_counter_triangle(
+            dmg, arch, entities.archetype_id[target_d], static_cast<MovementDomain>(entities.domain[target_d]));
         auto res = projectiles.spawn(
             entities.handle[d], entities.handle[target_d], pid, pkind,
-            start_pos, vel, fx32::from_int(4), dmg, fx32::zero(), 60u, can_int);
+            start_pos, vel, fx32::from_int(4), final_shot_dmg, splash, 60u, can_int);
         if (res.is_ok()) {
             entities.weapon_cooldown_ticks[d] = cd;
             entities.turret_yaw[d] = Vec2fx::heading_of(to_target);

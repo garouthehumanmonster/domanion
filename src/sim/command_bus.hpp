@@ -25,6 +25,16 @@ enum class CommandType : u8 {
     ResearchTech      = 10,
     AdvanceAge        = 11,
     StrategicPower    = 12,
+    GuardTarget       = 13, // Subject guards Target VIP (Caravan / General / Citizen / Supply Wagon)
+    MarketTrade       = 14, // param_id = ResourceType (0..3), sub_param = 1 (Buy) / 0 (Sell)
+    ForcedMarch       = 15, // General Forced March ability (subject = General or NULL_ENTITY)
+    TownAlarm         = 16, // Toggle Town Alarm Bell (sub_param = 1 activate, 0 all-clear, 2 toggle)
+    ChooseGovernment  = 17, // Senate Government choice (param_id = GovernmentType 1..6)
+    DiplomacySet      = 18, // param_id = target_player (0..7), sub_param = DiplomacyStatus (0..2)
+    SendTribute       = 19, // param_id = target_player (0..7), sub_param = ResourceType (0..5), sends 100 units
+    GeneralAbility    = 20, // sub_param: 0=ForcedMarch, 1=Entrench, 2=Ambush, 3=Decoy
+    SpyAbility        = 21, // sub_param: 0=ToggleCloak, 1=Bribe(target), 2=Informer(target), 3=Sabotage(target)
+    AirOrder          = 22, // sub_param: 0=Patrol, 1=Strike, 2=Rebase(target_xz)
 };
 
 namespace CommandFlags {

@@ -1,5 +1,6 @@
 #include "render/world_overlays.hpp"
 #include "render/gl_bindings.hpp"
+#include <cmath>
 #include <vector>
 
 namespace ron::render {
@@ -89,13 +90,53 @@ void WorldOverlays::set_flags(bool territory, bool fog, bool craters) noexcept {
     m_ubo_data.crater_on = craters ? 1.0f : 0.0f;
 }
 
+void WorldOverlays::stamp_city_plaza(float wx, float wz, float radius_m, float intensity) noexcept {
+    if (radius_m <= 0.5f || intensity <= 0.0f) return;
+    CraterSplat s{};
+    s.x = wx;
+    s.z = wz;
+    s.radius = radius_m;
+    s.depth = intensity;
+    s.scorch = intensity;
+    s.seed = 0x504C415Au; // 'PLAZ'
+    s.pad = 1u;           // mode 1 = cobblestone/dirt plaza & road (TEX_CRATER.b)
+    m_craters.enqueue(s);
+}
+
+void WorldOverlays::stamp_road_segment(float x0, float z0, float x1, float z1, float width_m, float intensity) noexcept {
+    const float dx = x1 - x0;
+    const float dz = z1 - z0;
+    const float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 1.0f || width_m <= 0.5f || intensity <= 0.0f) return;
+    const float step_m = (width_m * 0.65f > 3.0f) ? (width_m * 0.65f) : 3.0f;
+    int steps = static_cast<int>(dist / step_m) + 1;
+    if (steps > 48) steps = 48;
+    for (int i = 0; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        stamp_city_plaza(x0 + dx * t, z0 + dz * t, width_m, intensity);
+    }
+}
+
+void WorldOverlays::stamp_farm_plot(float wx, float wz, float radius_m, float intensity) noexcept {
+    if (radius_m <= 0.5f || intensity <= 0.0f) return;
+    CraterSplat s{};
+    s.x = wx;
+    s.z = wz;
+    s.radius = radius_m;
+    s.depth = intensity;
+    s.scorch = intensity;
+    s.seed = 0x4641524Du; // 'FARM'
+    s.pad = 2u;           // mode 2 = tilled golden-earth farm furrows (TEX_CRATER.a)
+    m_craters.enqueue(s);
+}
+
 void WorldOverlays::update(float dt, float time_s) noexcept {
     if (m_territory_dirty) {
         m_territory.rebuild();
         m_territory_dirty = false;
     }
 
-    m_craters.flush(64);
+    m_craters.flush(128);
 
     if (m_fog_map.consume_dirty()) {
         m_fog_gpu.upload(m_fog_map);

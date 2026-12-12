@@ -40,6 +40,13 @@ set(RON_CORE_SOURCES
 
 add_library(ron_core STATIC ${RON_CORE_SOURCES})
 
+# Keep xxHash64 & LZ4 wrapper fast in Debug builds so mid-match snapshot save stays well under 10 ms
+set_source_files_properties(
+    src/core/hash.cpp
+    src/core/compression.cpp
+    PROPERTIES COMPILE_OPTIONS "-O3"
+)
+
 target_include_directories(ron_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/external/lz4

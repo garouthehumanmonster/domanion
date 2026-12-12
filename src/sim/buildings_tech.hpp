@@ -11,7 +11,7 @@ namespace ron {
 inline constexpr u32 MAX_BUILDINGS      = 2048u;
 inline constexpr u32 BUILDING_QUEUE_CAP = 8u;
 inline constexpr u8  NUM_AGES           = 8u;
-inline constexpr u8  NUM_TECHS          = 16u;
+inline constexpr u8  NUM_TECHS          = 20u; // 16 standard + 4 Future Techs
 
 enum class BuildingType : u16 {
     CityCenter   = 0,
@@ -26,10 +26,13 @@ enum class BuildingType : u16 {
     Airbase      = 9,
     Fort         = 10,
     MissileSilo  = 11,
-    Count        = 12,
+    Senate       = 12,
+    Wonder       = 13,
+    Dock         = 14,
+    Count        = 15,
 };
 
-// Tech bit indices (0..15) across 4 tracks x 4 tiers
+// Tech bit indices (0..15 standard across 4 tracks x 4 tiers, 16..19 Future Techs in Age VIII)
 namespace TechBit {
     inline constexpr u8 Civic1    = 0u;
     inline constexpr u8 Civic2    = 1u;
@@ -47,6 +50,11 @@ namespace TechBit {
     inline constexpr u8 Science2  = 13u;
     inline constexpr u8 Science3  = 14u;
     inline constexpr u8 Science4  = 15u;
+    // Age VIII Future Techs (Rise of Nations)
+    inline constexpr u8 FutureAI               = 16u; // Instant unit training boost & +20% unit HP
+    inline constexpr u8 FutureGlobalProsperity = 17u; // Unlimited commerce cap & +40% all income
+    inline constexpr u8 FutureMissileShield    = 18u; // Nuclear missile defense shield
+    inline constexpr u8 FutureWorldGovernment  = 19u; // Instant city capture & +40 m border expansion
 } // namespace TechBit
 
 struct AgeSpec {
@@ -87,7 +95,7 @@ struct UnitTrainSpec {
 struct TechSpec {
     u8             tech_id{0u};
     u8             min_age{0u};
-    u8             track{0u}; // 0=Civic, 1=Military, 2=Commerce, 3=Science
+    u8             track{0u}; // 0=Civic, 1=Military, 2=Commerce, 3=Science, 4=Future
     u64            prereq_mask{0ull};
     ResourceBundle cost{};
 };
@@ -157,8 +165,19 @@ const BuildingSpec&  get_building_spec(BuildingType type) noexcept;
 const UnitTrainSpec& get_unit_train_spec(u16 archetype_id) noexcept;
 const TechSpec&      get_tech_spec(u8 tech_id) noexcept;
 
+// Escalating duplicate cost (Rise of Nations: +10% per existing building of same type)
+ResourceBundle compute_escalated_building_cost(
+    const BuildingStore& buildings,
+    u8 player_id,
+    BuildingType type) noexcept;
+
+// City Growth Tier (0 = Small, 1 = Large, 2 = Major) based on nearby player buildings & Age
+u8 compute_city_tier(
+    const BuildingStore& buildings,
+    u32 city_idx,
+    u8 player_age) noexcept;
+
 // Place a building (validates Age, resources, territory, spawns Static_Building mirror entity).
-// Returns building UID on success.
 Result<u32> building_place(
     BuildingStore& buildings,
     EntityStore& entities,
@@ -185,15 +204,30 @@ Result<void> tech_try_research(
     TechState& tech,
     u8 tech_id) noexcept;
 
-// Advance player_id to current_age + 1 (Age I -> Age VIII).
+// Advance player_id to current_age + 1 (Age I -> Age VIII) with automatic global unit/building upgrade.
 Result<void> tech_try_advance_age(
     PlayerEconState& player,
     TechState& tech,
-    BuildingStore& buildings) noexcept;
+    BuildingStore& buildings,
+    EntityStore* entities_or_null = nullptr) noexcept;
 
-// Step all buildings for one 20 Hz tick: construction progress, unit training spawns,
-// economy income/pop recalculation, and territory rebuild when dirty.
-// Returns count of units spawned this tick.
+// Choose Senate Government (1..6) and spawn/refresh Patriot unit at player's Senate/CityCenter.
+Result<void> senate_choose_government(
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const BuildingStore& buildings,
+    EntityStore& entities,
+    u8 player_id,
+    GovernmentType gov) noexcept;
+
+// Town Alarm Bell: toggle nearby Citizens garrisoning into/out of friendly CityCenters.
+u32 trigger_town_alarm(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    u8 mode = 2u) noexcept; // 0=off, 1=on, 2=toggle
+
+// Step all buildings for one 20 Hz tick.
 u32 buildings_step_tick(
     BuildingStore& buildings,
     EntityStore& entities,
@@ -215,7 +249,6 @@ u32 building_ungarrison_all(
     BuildingStore& buildings,
     EntityStore& entities,
     u32 building_idx) noexcept;
-
 
 // Step 1 Gameplay Vertical Slice: City Capture, Garrison Fire, Citizen Build Boost, Unit Separation
 struct CityCaptureResult {

@@ -93,8 +93,26 @@ struct RON_CACHE_ALIGN PlayerEconState {
     u8  current_age{0u};     // 0 = Age I .. 7 = Age VIII
     u8  alive{0u};           // 1 = active player, 0 = defeated/unused
     u8  attrition_level{1u}; // Attrition damage per second in this player's borders
-    u8  pad_flags{0u};
-    u32 pad_tail[11]{};
+    u8  nation_id{0u};       // NationId (0=Romans, 1=Germans, 2=Americans, 3=Japanese)
+
+    u32 forced_march_ticks{0u};               // Active General Forced March timer (20 Hz ticks)
+    i32 market_price[4]{100, 100, 100, 100};  // Live Market Wealth price per 100 units (Food/Timber/Metal/Oil)
+
+    u8  government_type{0u};    // GovernmentType (0..6)
+    u8  ai_difficulty{1u};      // AiDifficulty (0=Easy, 1=Normal, 2=Hard)
+    u8  town_alarm_active{0u};  // 1 when Town Alarm Bell is ringing
+    u8  wonder_count{0u};       // Completed National Wonders owned
+
+    u8  rare_res_mask{0u};      // Bitmask of controlled Rare Resources (bits 0..3)
+    u8  future_tech_mask{0u};   // Bitmask of researched Future Techs (bits 0..3)
+    u8  patriot_alive{0u};      // 1 if a living Patriot unit is owned
+    u8  ambush_ticks_hi{0u};    // Reserved / General ambush state byte
+
+    u32 capital_countdown_ticks{0u}; // Countdown if player's capital was captured
+    u32 score_total{0u};             // Live Rise-of-Nations empire score
+    u32 under_attack_tick{0u};       // Last sim tick this player took damage
+    i16 under_attack_x{0};           // World X (meters) of last attack alert
+    i16 under_attack_z{0};           // World Z (meters) of last attack alert
 };
 
 static_assert(sizeof(PlayerEconState) == 256);
@@ -122,8 +140,6 @@ bool econ_try_spend(PlayerEconState& p, const ResourceBundle& cost) noexcept;
 void econ_step_tick(PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
 
 // Fixed-point 512x512 territory Voronoi rasterizer.
-// Optional surface_grid (512x512, 0=water, non-zero=land) masks water cells to 0 (neutral).
-// Updates players[0..7].territory_cells deterministically.
 void territory_rasterize_fixed(
     const TerritoryAnchor* anchors,
     u32 anchor_count,
@@ -135,18 +151,47 @@ void territory_rasterize_fixed(
 u8 territory_owner_at_world(const u8 (&owner_grid)[TERRITORY_CELLS], Vec2fx pos_xz) noexcept;
 
 // Apply hostile-territory attrition once per second (call when current_tick % 20 == 0).
-// Returns total HP drained across all affected units.
 u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
     const PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
 
+inline constexpr u32 MAX_RESOURCE_NODES       = 128u;
+inline constexpr u16 ARCHETYPE_INFANTRY       = 0u;
+inline constexpr u16 ARCHETYPE_CAVALRY        = 1u;
+inline constexpr u16 ARCHETYPE_MBT            = 2u;
+inline constexpr u16 ARCHETYPE_SHORAD         = 3u;
+inline constexpr u16 ARCHETYPE_UCAV           = 4u;
+inline constexpr u16 ARCHETYPE_FPV            = 5u;
+inline constexpr u16 ARCHETYPE_SUPPLY_WAGON   = 6u;
+inline constexpr u16 ARCHETYPE_FIGHTER        = 7u;
+inline constexpr u16 ARCHETYPE_CITIZEN        = 8u;
+inline constexpr u16 ARCHETYPE_CARAVAN        = 9u;
+inline constexpr u16 ARCHETYPE_GENERAL        = 10u;
+inline constexpr u16 ARCHETYPE_PATRIOT        = 11u;
+inline constexpr u16 ARCHETYPE_SPY            = 12u;
+inline constexpr u16 ARCHETYPE_SCOUT          = 13u;
+inline constexpr u16 ARCHETYPE_WARSHIP        = 14u;
+inline constexpr u16 ARCHETYPE_SUBMARINE      = 15u;
+inline constexpr u16 ARCHETYPE_BOMBER         = 16u;
+inline constexpr u16 ARCHETYPE_UNIQUE         = 17u;
+inline constexpr u16 ARCHETYPE_COUNT          = 18u;
 
-inline constexpr u32 MAX_RESOURCE_NODES = 128u;
-inline constexpr u16 ARCHETYPE_SUPPLY_WAGON = 6u;
-inline constexpr u16 ARCHETYPE_CITIZEN      = 8u;
-inline constexpr u16 ARCHETYPE_CARAVAN      = 9u;
-inline constexpr i32 SUPPLY_WAGON_AURA_M    = 48;
+inline constexpr i32 SUPPLY_WAGON_AURA_M      = 48;
+inline constexpr i32 GENERAL_AURA_M           = 38;
+inline constexpr i32 PATRIOT_AURA_M           = 44;
+inline constexpr i32 GENERAL_MAX_CRAFT        = 100;
+inline constexpr i32 GENERAL_FORCED_MARCH_COST = 40;
+inline constexpr i32 GENERAL_ENTRENCH_COST    = 35;
+inline constexpr i32 GENERAL_AMBUSH_COST      = 45;
+inline constexpr i32 GENERAL_DECOY_COST       = 50;
+inline constexpr i32 SPY_BRIBE_COST           = 60;
+inline constexpr i32 SPY_SABOTAGE_COST        = 45;
+inline constexpr i32 AIRCRAFT_MAX_FUEL        = 100;
+inline constexpr u32 GENERAL_FORCED_MARCH_TICKS = 160u; // 8 seconds at 20 Hz
+inline constexpr i32 MARKET_LOT_UNITS         = 100;
+inline constexpr i32 MARKET_MIN_PRICE         = 25;
+inline constexpr i32 MARKET_MAX_PRICE         = 350;
 
 // Returns true if entity at dense_idx is shielded by a living friendly Supply Wagon within 48 m.
 bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexcept;
@@ -154,11 +199,54 @@ bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexc
 // Field resupply once per second: living Supply Wagons heal damaged friendly mobile units within 48 m (+4 HP/s).
 u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept;
 
+// Returns true if entity at dense_idx is inside a living friendly General's 38 m golden command aura.
+bool is_unit_in_general_aura(const EntityStore& entities, u32 dense_idx) noexcept;
+
+// Returns true if entity at dense_idx is inside a living friendly Patriot's 44 m aura.
+bool is_unit_in_patriot_aura(const EntityStore& entities, u32 dense_idx) noexcept;
+
+// Regenerate General/Spy Craft (+5/s up to GENERAL_MAX_CRAFT) and grant +2 HP/s aura vigor to nearby friendlies (1 Hz).
+u32 step_general_craft_and_aura_tick(EntityStore& entities) noexcept;
+
+// Spend GENERAL_FORCED_MARCH_COST Craft from a living General owned by player_id to activate Forced March (+35% speed).
+bool trigger_general_forced_march(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    EntityHandle general_or_null = NULL_ENTITY) noexcept;
+
+// General abilities: 0=ForcedMarch, 1=Entrench (fortify nearby infantry), 2=Ambush (cloak nearby), 3=Decoy (spawn 2 decoys)
+bool trigger_general_ability(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    u8 ability_id,
+    EntityHandle general_or_null = NULL_ENTITY) noexcept;
+
+// Spy abilities: 0=ToggleCloak, 1=Bribe enemy unit, 2=Informer (reveal enemy), 3=Sabotage enemy building/unit
+bool trigger_spy_ability(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u8 player_id,
+    u8 ability_id,
+    EntityHandle spy_handle,
+    EntityHandle target_handle) noexcept;
+
+// Live Market Commodity Exchange: buy or sell MARKET_LOT_UNITS (100) of Food/Timber/Metal/Oil for Wealth.
+bool market_exchange_trade(
+    PlayerEconState& player,
+    ResourceType commodity,
+    bool is_buy) noexcept;
+
 enum class ResourceNodeKind : u8 {
     TimberForest  = 0,
     MetalMountain = 1,
     OilField      = 2,
     AncientRuins  = 3,
+    RareSilk      = 4, // +25 Wealth/min & +10% commerce cap
+    RareSpice     = 5, // +25 Food/min & +15 Wealth/min
+    RareUranium   = 6, // +25 Knowledge/min & +15 Metal/min
+    RareGems      = 7, // +35 Wealth/min & +10 Knowledge/min
 };
 
 // -------------------------------------------------------------------------
@@ -179,23 +267,21 @@ static_assert(std::is_trivially_copyable_v<ResourceNodeStore>);
 static_assert(std::has_unique_object_representations_v<ResourceNodeStore>);
 static_assert(sizeof(ResourceNodeStore) % CACHE_LINE_BYTES == 0);
 
-// Deterministically populate Timber, Metal, Oil, and Ancient Ruins nodes around capitals & neutral map.
+// Deterministically populate Timber, Metal, Oil, Rare Resources, and Ancient Ruins nodes.
 void resource_nodes_populate(
     ResourceNodeStore& nodes,
     u64 seed,
     const Vec2fx* capitals,
     u32 num_players) noexcept;
 
-// Step resource node harvesting (Citizens within 22m gather resources) and Ruins claiming (any unit within 18m).
+// Step resource node harvesting (Citizens within 22m gather resources), Rare Resource claiming, and Ruins claiming.
 // Call once per second (current_tick % 20 == 0). Returns count of Ancient Ruins claimed this call.
 u32 step_resource_nodes_tick(
     ResourceNodeStore& nodes,
-    const EntityStore& entities,
+    EntityStore& entities,
     PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
 
-
-// Step 4: Idle Citizens automatically seek the nearest active Timber/Metal/Oil node within 180 m.
-// Returns number of idle Citizens dispatched.
+// Idle Citizens automatically seek the nearest active Timber/Metal/Oil node within 180 m.
 u32 step_citizen_auto_gather_tick(
     EntityStore& entities,
     const ResourceNodeStore& nodes) noexcept;
@@ -209,8 +295,7 @@ struct CaravanTickResult {
     u32 wealth_earned{0u};
 };
 
-// Living Trade Caravans (call at 1 Hz): completed Markets spawn & shuttle caravans between
-// friendly cities (or Market <-> City), earning Wealth & Food on each completed leg.
+// Living Trade Caravans (call at 1 Hz)
 CaravanTickResult step_trade_caravans_tick(
     EntityStore& entities,
     const BuildingStore& buildings,

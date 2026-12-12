@@ -1,5 +1,6 @@
 #include "bridge/sim_bridge.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace ron::bridge {
@@ -13,16 +14,29 @@ float angle16_to_rad(Angle16 a) noexcept {
 }
 
 Result<void> SimBridge::init(MemoryArena& bridge_arena) noexcept {
-    buffers_[0] = bridge_arena.alloc<RenderSnapshot>(1u);
-    buffers_[1] = bridge_arena.alloc<RenderSnapshot>(1u);
-    if (!buffers_[0] || !buffers_[1]) {
-        buffers_[0] = nullptr;
-        buffers_[1] = nullptr;
+    buffers_[0]  = bridge_arena.alloc<RenderSnapshot>(1u);
+    buffers_[1]  = bridge_arena.alloc<RenderSnapshot>(1u);
+    anim_tracks_ = bridge_arena.alloc<EntityAnimTrack>(MAX_ENTITIES);
+    prev_slots_  = bridge_arena.alloc<u32>(MAX_ENTITIES);
+    corpses_     = bridge_arena.alloc<DyingCorpse>(BRIDGE_MAX_DYING_CORPSES);
+    if (!buffers_[0] || !buffers_[1] || !anim_tracks_ || !prev_slots_ || !corpses_) {
+        buffers_[0]  = nullptr;
+        buffers_[1]  = nullptr;
+        anim_tracks_ = nullptr;
+        prev_slots_  = nullptr;
+        corpses_     = nullptr;
         return Result<void>::err(ErrorCode::OutOfMemory);
     }
 
     std::memset(static_cast<void*>(buffers_[0]), 0, sizeof(RenderSnapshot));
     std::memset(static_cast<void*>(buffers_[1]), 0, sizeof(RenderSnapshot));
+    std::memset(static_cast<void*>(anim_tracks_), 0, sizeof(EntityAnimTrack) * MAX_ENTITIES);
+    std::memset(static_cast<void*>(prev_slots_), 0, sizeof(u32) * MAX_ENTITIES);
+    std::memset(static_cast<void*>(corpses_), 0, sizeof(DyingCorpse) * BRIDGE_MAX_DYING_CORPSES);
+    prev_slot_count_     = 0u;
+    extract_epoch_       = 0u;
+    corpse_cursor_       = 0u;
+    active_corpse_count_ = 0u;
     pending_events_.clear();
     front_idx_.store(0u, std::memory_order_release);
     publish_count_.store(0u, std::memory_order_release);
@@ -31,6 +45,17 @@ Result<void> SimBridge::init(MemoryArena& bridge_arena) noexcept {
 
 bool SimBridge::emit_event(const SimEvent& ev) noexcept {
     return pending_events_.push(ev);
+}
+
+u32 SimBridge::copy_dying_corpses(DyingCorpse* out, u32 max_out) const noexcept {
+    if (!out || max_out == 0u || !corpses_) return 0u;
+    u32 n = 0u;
+    for (u32 i = 0u; i < BRIDGE_MAX_DYING_CORPSES && n < max_out; ++i) {
+        if (corpses_[i].active != 0u) {
+            out[n++] = corpses_[i];
+        }
+    }
+    return n;
 }
 
 void SimBridge::extract_and_publish(
@@ -47,13 +72,18 @@ void SimBridge::extract_and_publish(
     const EntityStore& es = sim.entities;
     const u32 count = (es.active_count <= MAX_ENTITIES) ? es.active_count : MAX_ENTITIES;
 
+    ++extract_epoch_;
+    const u64 epoch = extract_epoch_;
+
     dst.tick            = sim.current_tick;
     dst.entity_count    = count;
     dst.total_spawned   = sim.total_spawned;
     dst.total_destroyed = sim.total_destroyed;
     dst.state_hash      = state_hash;
 
-    u32 selected_count = 0u;
+    u32 selected_count    = 0u;
+    u32 spawned_ev_count  = 0u;
+    u32 destroyed_ev_cnt  = 0u;
 
     for (u32 d = 0u; d < count; ++d) {
         render::EntityInstance& out = dst.entities[d];
@@ -86,17 +116,16 @@ void SimBridge::extract_and_publish(
         out.ids = render::entity_pack_ids(model_id, owner_id, render_flags);
 
         // Map simulation flags to VAT clip index (0=Idle, 1=Move, 2=Attack/Gather, 3=Die)
+        u32 clip = 0u;
         if ((eflags & EntityFlags::PendingDestroy) != 0u) {
-            out.clip = 3u;
+            clip = 3u;
         } else if ((eflags & (EntityFlags::Attacking | EntityFlags::Gathering)) != 0u) {
-            out.clip = 2u;
+            clip = 2u;
         } else if ((eflags & EntityFlags::Moving) != 0u) {
-            out.clip = 1u;
-        } else {
-            out.clip = 0u;
+            clip = 1u;
         }
+        out.clip = clip;
 
-        out.anim_t = static_cast<float>(es.anim_state_ticks[d]) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
         const float r_m = fx32_to_f32(es.radius[d]);
         out.scale = (r_m > 0.1f) ? r_m : 1.0f;
 
@@ -107,9 +136,119 @@ void SimBridge::extract_and_publish(
             out.hp = 0.0f;
         }
 
+        // Sprint 4: Bridge-side per-entity VAT clip transition tracking with generational identity.
+        // Resets anim_t cleanly to 0.0f on every Idle -> Move -> Attack -> Die transition.
+        const u32 slot = h.slot();
+        const u16 gen  = h.generation();
+        if (anim_tracks_ && slot < MAX_ENTITIES) {
+            EntityAnimTrack& tr = anim_tracks_[slot];
+            if (tr.active == 0u || tr.generation != gen) {
+                tr.active          = 1u;
+                tr.generation      = gen;
+                tr.prev_clip       = static_cast<u8>(clip);
+                tr.clip_start_tick = sim.current_tick;
+                // Emit throttled UnitSpawned cue for newly trained/spawned units after initial frame
+                if (epoch > 1u && spawned_ev_count < 4u && es.archetype_id[d] < 100u) {
+                    SimEvent sev{};
+                    sev.tick      = sim.current_tick;
+                    sev.pos[0]    = out.pos_curr[0];
+                    sev.pos[1]    = out.pos_curr[1];
+                    sev.pos[2]    = out.pos_curr[2];
+                    sev.type      = SimEventType::UnitSpawned;
+                    sev.player_id = es.player_id[d];
+                    sev.magnitude = 1.0f;
+                    (void)pending_events_.push(sev);
+                    ++spawned_ev_count;
+                }
+            } else if (tr.prev_clip != static_cast<u8>(clip)) {
+                tr.prev_clip       = static_cast<u8>(clip);
+                tr.clip_start_tick = sim.current_tick;
+            }
+            const u64 elapsed = (sim.current_tick >= tr.clip_start_tick)
+                              ? (sim.current_tick - tr.clip_start_tick) : 0u;
+            out.anim_t = static_cast<float>(elapsed) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
+
+            tr.last_seen_epoch = epoch;
+            tr.last_pos[0]     = out.pos_curr[0];
+            tr.last_pos[1]     = out.pos_curr[1];
+            tr.last_pos[2]     = out.pos_curr[2];
+            tr.last_yaw        = out.yaw_curr;
+            tr.last_scale      = out.scale;
+            tr.last_ids        = render::entity_pack_ids(model_id, owner_id, 0u);
+            tr.archetype_id    = es.archetype_id[d];
+            tr.player_id       = es.player_id[d];
+        } else {
+            out.anim_t = static_cast<float>(es.anim_state_ticks[d]) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
+        }
+
         out.tint = 0u;
         out.r0   = 0u;
         out.r1   = 0u;
+    }
+
+    // Detect entities that vanished since the previous extract (swept after PendingDestroy)
+    // and spawn a dying corpse playing the full 12-frame Die fall animation + UnitDestroyed SFX.
+    if (anim_tracks_ && prev_slots_ && corpses_) {
+        for (u32 i = 0u; i < prev_slot_count_; ++i) {
+            const u32 slot = prev_slots_[i];
+            if (slot >= MAX_ENTITIES) continue;
+            EntityAnimTrack& tr = anim_tracks_[slot];
+            if (tr.active != 0u && tr.last_seen_epoch != epoch) {
+                tr.active = 0u;
+                if (tr.archetype_id < 100u) {
+                    DyingCorpse& c = corpses_[corpse_cursor_ % BRIDGE_MAX_DYING_CORPSES];
+                    corpse_cursor_ = (corpse_cursor_ + 1u) % BRIDGE_MAX_DYING_CORPSES;
+                    c.active       = 1u;
+                    c.death_tick   = sim.current_tick;
+                    c.archetype_id = tr.archetype_id;
+                    c.player_id    = tr.player_id;
+                    c.instance     = render::EntityInstance{};
+                    c.instance.pos_prev[0] = c.instance.pos_curr[0] = tr.last_pos[0];
+                    c.instance.pos_prev[1] = c.instance.pos_curr[1] = tr.last_pos[1];
+                    c.instance.pos_prev[2] = c.instance.pos_curr[2] = tr.last_pos[2];
+                    c.instance.yaw_prev    = c.instance.yaw_curr    = tr.last_yaw;
+                    c.instance.scale       = tr.last_scale;
+                    c.instance.ids         = tr.last_ids;
+                    c.instance.clip        = 3u; // Die (12 frames, non-looping)
+                    c.instance.anim_t      = 0.0f;
+                    c.instance.hp          = 0.0f;
+                }
+                if (destroyed_ev_cnt < 6u) {
+                    SimEvent dev{};
+                    dev.tick      = sim.current_tick;
+                    dev.pos[0]    = tr.last_pos[0];
+                    dev.pos[1]    = tr.last_pos[1];
+                    dev.pos[2]    = tr.last_pos[2];
+                    dev.type      = SimEventType::UnitDestroyed;
+                    dev.player_id = tr.player_id;
+                    dev.magnitude = (tr.archetype_id >= 100u) ? 2.5f : 1.0f;
+                    (void)pending_events_.push(dev);
+                    ++destroyed_ev_cnt;
+                }
+            }
+        }
+
+        // Update prev_slots_ to current frame's active slots
+        prev_slot_count_ = count;
+        for (u32 d = 0u; d < count; ++d) {
+            prev_slots_[d] = es.handle[d].slot();
+        }
+
+        // Advance active dying corpses and expire after BRIDGE_CORPSE_DURATION_TICKS
+        u32 alive_corpses = 0u;
+        for (u32 i = 0u; i < BRIDGE_MAX_DYING_CORPSES; ++i) {
+            DyingCorpse& c = corpses_[i];
+            if (c.active == 0u) continue;
+            const u64 age = (sim.current_tick >= c.death_tick) ? (sim.current_tick - c.death_tick) : 0u;
+            if (age >= BRIDGE_CORPSE_DURATION_TICKS) {
+                c.active = 0u;
+                continue;
+            }
+            c.instance.clip   = 3u;
+            c.instance.anim_t = static_cast<float>(age) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
+            ++alive_corpses;
+        }
+        active_corpse_count_ = alive_corpses;
     }
 
     dst.selected_count = selected_count;
@@ -275,23 +414,70 @@ u32 SimBridge::translate_events_to_vfx(
 
         switch (ev.type) {
             case SimEventType::Explosion: {
-                // Bright additive fireburst core
-                out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1] + 0.5f, ev.pos[2],
-                    0.0f, 3.0f, 0.0f,
-                    0.65f,
-                    4.0f * mag, 1.4f * mag, 0.25f * mag, 1.0f,
-                    1.2f * mag, 4.0f * mag,
-                    -2.0f, 1u, 1u, 0u);
-                // Trailing dark smoke plume if room
-                if (written < max_out) {
+                if (mag >= 5.0f) {
+                    // Age VIII Nuclear Mushroom Cloud: incandescent core + towering mushroom cap + shockwave ring + fallout plume
                     out_spawns[written++] = render::make_particle_spawn(
-                        ev.pos[0], ev.pos[1] + 1.0f, ev.pos[2],
-                        0.0f, 2.2f, 0.0f,
-                        1.8f,
-                        0.22f, 0.20f, 0.18f, 0.85f,
-                        1.5f * mag, 5.5f * mag,
-                        0.4f, 0u, 0u, 0u);
+                        ev.pos[0], ev.pos[1] + 4.0f, ev.pos[2],
+                        0.0f, 12.0f, 0.0f,
+                        4.8f,
+                        5.5f, 2.2f, 0.45f, 1.0f,
+                        8.0f, 38.0f,
+                        0.4f, render::VFX_EFF_NUKE_MUSHROOM, 1u, 0u);
+                    if (written < max_out) {
+                        out_spawns[written++] = render::make_particle_spawn(
+                            ev.pos[0], ev.pos[1] + 1.5f, ev.pos[2],
+                            0.0f, 0.5f, 0.0f,
+                            1.6f,
+                            4.8f, 3.2f, 1.4f, 0.95f,
+                            6.0f, 52.0f,
+                            0.0f, render::VFX_EFF_SHOCKWAVE_RING, 1u, 0u);
+                    }
+                    if (written < max_out) {
+                        out_spawns[written++] = render::make_particle_spawn(
+                            ev.pos[0], ev.pos[1] + 2.0f, ev.pos[2],
+                            0.0f, 8.5f, 0.0f,
+                            2.4f,
+                            6.0f, 2.6f, 0.5f, 1.0f,
+                            5.0f, 24.0f,
+                            -1.0f, render::VFX_EFF_FIRE_EXPLOSION, 1u, 0u);
+                    }
+                    if (written < max_out) {
+                        out_spawns[written++] = render::make_particle_spawn(
+                            ev.pos[0], ev.pos[1] + 10.0f, ev.pos[2],
+                            0.0f, 7.0f, 0.0f,
+                            6.2f,
+                            0.24f, 0.22f, 0.20f, 0.92f,
+                            10.0f, 44.0f,
+                            0.3f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
+                    }
+                } else {
+                    // Bright additive fireburst core
+                    out_spawns[written++] = render::make_particle_spawn(
+                        ev.pos[0], ev.pos[1] + 0.5f, ev.pos[2],
+                        0.0f, 3.0f, 0.0f,
+                        0.65f,
+                        4.0f * mag, 1.4f * mag, 0.25f * mag, 1.0f,
+                        1.2f * mag, 4.0f * mag,
+                        -2.0f, render::VFX_EFF_FIRE_EXPLOSION, 1u, 0u);
+                    // Trailing dark smoke plume if room
+                    if (written < max_out) {
+                        out_spawns[written++] = render::make_particle_spawn(
+                            ev.pos[0], ev.pos[1] + 1.0f, ev.pos[2],
+                            0.0f, 2.2f, 0.0f,
+                            1.8f,
+                            0.22f, 0.20f, 0.18f, 0.85f,
+                            1.5f * mag, 5.5f * mag,
+                            0.4f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
+                    }
+                    if (mag >= 2.5f && written < max_out) {
+                        out_spawns[written++] = render::make_particle_spawn(
+                            ev.pos[0], ev.pos[1] + 0.4f, ev.pos[2],
+                            0.0f, 0.2f, 0.0f,
+                            0.55f,
+                            3.0f, 2.1f, 0.8f, 0.85f,
+                            1.0f * mag, 6.0f * mag,
+                            0.0f, render::VFX_EFF_SHOCKWAVE_RING, 1u, 0u);
+                    }
                 }
                 break;
             }
@@ -303,7 +489,7 @@ u32 SimBridge::translate_events_to_vfx(
                     0.18f,
                     3.2f, 2.1f, 0.6f, 1.0f,
                     0.5f * mag, 1.2f * mag,
-                    0.0f, 2u, 1u, 1u);
+                    0.0f, render::VFX_EFF_MUZZLE_FLASH, 1u, 1u);
                 break;
             }
             case SimEventType::HitImpact: {
@@ -314,14 +500,33 @@ u32 SimBridge::translate_events_to_vfx(
                     0.35f,
                     3.5f, 2.5f, 0.9f, 1.0f,
                     0.4f * mag, 0.9f * mag,
-                    -9.8f, 3u, 1u, 0u);
+                    -9.8f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
+                break;
+            }
+            case SimEventType::CraterCreated: {
+                // Ejected earth dust cloud + debris chunks
+                out_spawns[written++] = render::make_particle_spawn(
+                    ev.pos[0], ev.pos[1] + 0.6f, ev.pos[2],
+                    0.0f, 4.0f, 0.0f,
+                    1.4f,
+                    0.42f, 0.36f, 0.28f, 0.82f,
+                    1.8f * mag, 6.2f * mag,
+                    -1.2f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
+                if (written < max_out) {
+                    out_spawns[written++] = render::make_particle_spawn(
+                        ev.pos[0], ev.pos[1] + 1.0f, ev.pos[2],
+                        0.0f, 7.5f, 0.0f,
+                        0.95f,
+                        0.32f, 0.28f, 0.24f, 0.90f,
+                        0.9f * mag, 2.4f * mag,
+                        -12.0f, render::VFX_EFF_DEBRIS_CHUNKS, 0u, 0u);
+                }
                 break;
             }
             case SimEventType::None:
             case SimEventType::UnitSpawned:
             case SimEventType::UnitDestroyed:
             case SimEventType::OrderAck:
-            case SimEventType::CraterCreated:
             case SimEventType::AgeAdvanced:
             case SimEventType::AlertUnderAttack:
             case SimEventType::TownAlarm:
@@ -335,7 +540,6 @@ u32 SimBridge::translate_events_to_vfx(
     return written;
 }
 
-
 u32 SimBridge::emit_projectile_tracers(
     const RenderSnapshot& snap,
     render::ParticleSpawn* out_spawns,
@@ -348,25 +552,123 @@ u32 SimBridge::emit_projectile_tracers(
     for (u32 i = 0u; i < n && written < max_out; ++i) {
         const RenderProjectile& rp = snap.projectiles[i];
         const auto kind = static_cast<ProjectileKind>(rp.kind);
-        float r = 3.5f, g = 2.4f, b = 0.7f, sz = 0.6f, life = 0.14f;
-        if (kind == ProjectileKind::NuclearIcbm) {
-            r = 6.0f; g = 3.0f; b = 0.8f; sz = 3.5f; life = 0.45f;
-        } else if (kind == ProjectileKind::Artillery || kind == ProjectileKind::CruiseMissile) {
-            r = 4.2f; g = 1.8f; b = 0.4f; sz = 1.4f; life = 0.25f;
-        } else if (kind == ProjectileKind::Atgm || kind == ProjectileKind::TankShell) {
-            r = 4.0f; g = 2.6f; b = 0.6f; sz = 0.9f; life = 0.16f;
-        } else if (kind == ProjectileKind::LaserBeam) {
-            r = 0.6f; g = 3.5f; b = 5.0f; sz = 0.7f; life = 0.12f;
+        if (kind == ProjectileKind::NuclearIcbm || kind == ProjectileKind::CruiseMissile ||
+            kind == ProjectileKind::Atgm) {
+            // Rocket/missile bright exhaust + white contrail
+            out_spawns[written++] = render::make_particle_spawn(
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
+                0.0f, 0.3f, 0.0f,
+                0.45f,
+                4.5f, 2.2f, 0.45f, 0.95f,
+                0.55f, 1.45f,
+                0.0f, render::VFX_EFF_FIRE_LOOP, 1u, 0u);
+            if (written < max_out) {
+                out_spawns[written++] = render::make_particle_spawn(
+                    rp.pos_prev[0], rp.pos_prev[1], rp.pos_prev[2],
+                    0.0f, 0.5f, 0.0f,
+                    0.95f,
+                    0.80f, 0.80f, 0.82f, 0.48f,
+                    0.75f, 2.4f,
+                    0.15f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
+            }
+        } else {
+            // Arrow / artillery shell tracer streak
+            out_spawns[written++] = render::make_particle_spawn(
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
+                0.0f, 0.1f, 0.0f,
+                0.18f,
+                3.6f, 2.7f, 1.1f, 0.90f,
+                0.32f, 0.65f,
+                0.0f, render::VFX_EFF_SPARK_BURST, 1u, 1u);
         }
-
-        out_spawns[written++] = render::make_particle_spawn(
-            rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
-            0.0f, 0.3f, 0.0f,
-            life,
-            r, g, b, 1.0f,
-            sz, sz * 0.4f,
-            0.0f, 2u, 1u, 1u);
     }
+    return written;
+}
+
+u32 SimBridge::emit_world_life_vfx(
+    const RenderSnapshot& snap,
+    float time_s,
+    render::ParticleSpawn* out_spawns,
+    u32 max_out) noexcept
+{
+    if (!out_spawns || max_out == 0u) return 0u;
+    u32 written = 0u;
+
+    // 1. Buildings: construction dust & sparks (incomplete), dark smoke & ember fire (HP < 50%)
+    const u32 bc = (snap.building_count <= BRIDGE_MAX_BUILDINGS) ? snap.building_count : BRIDGE_MAX_BUILDINGS;
+    for (u32 bi = 0u; bi < bc && written < max_out; ++bi) {
+        const RenderBuildingInfo& b = snap.buildings[bi];
+        const float phase = time_s * 3.0f + static_cast<float>(bi) * 1.37f;
+        if (b.completed == 0u) {
+            // Construction dust puff
+            out_spawns[written++] = render::make_particle_spawn(
+                b.x + std::sin(phase) * 3.2f,
+                1.2f,
+                b.z + std::cos(phase * 0.85f) * 3.2f,
+                0.0f, 1.7f, 0.0f,
+                0.90f,
+                0.72f, 0.65f, 0.52f, 0.48f,
+                1.0f, 2.9f,
+                0.1f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
+            if (written < max_out && ((bi + static_cast<u32>(snap.tick)) & 1u) == 0u) {
+                // Construction hammer/welding sparks
+                out_spawns[written++] = render::make_particle_spawn(
+                    b.x + std::cos(phase * 1.4f) * 2.4f,
+                    2.0f,
+                    b.z + std::sin(phase * 1.2f) * 2.4f,
+                    0.0f, 3.2f, 0.0f,
+                    0.32f,
+                    3.8f, 2.4f, 0.7f, 0.95f,
+                    0.35f, 0.85f,
+                    -7.5f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
+            }
+        } else if (b.max_hp > 0u) {
+            const float hpr = static_cast<float>(b.hp) / static_cast<float>(b.max_hp);
+            if (hpr < 0.50f) {
+                // Rising dark smoke plume
+                out_spawns[written++] = render::make_particle_spawn(
+                    b.x + std::sin(phase * 0.7f) * 1.5f,
+                    4.5f,
+                    b.z + std::cos(phase * 0.6f) * 1.5f,
+                    0.35f, 2.8f, 0.20f,
+                    1.55f,
+                    0.16f, 0.16f, 0.18f, 0.72f,
+                    1.3f, 4.2f,
+                    0.25f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
+                // Ember fire on heavily damaged structures (HP < 35%) or flickering flame below 50%
+                if (written < max_out && (hpr < 0.35f || ((bi + static_cast<u32>(snap.tick)) & 1u) == 0u)) {
+                    out_spawns[written++] = render::make_particle_spawn(
+                        b.x + std::sin(time_s * 6.5f + static_cast<float>(bi)) * 2.1f,
+                        3.0f,
+                        b.z + std::cos(time_s * 5.8f + static_cast<float>(bi)) * 2.1f,
+                        0.0f, 3.3f, 0.0f,
+                        0.60f,
+                        3.8f, 1.25f, 0.18f, 0.95f,
+                        0.9f, 2.4f,
+                        -0.4f, render::VFX_EFF_FIRE_LOOP, 1u, 0u);
+                }
+            }
+        }
+    }
+
+    // 2. Naval vessels: white foam water wakes behind moving warships & submarines
+    const u32 ec = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
+    for (u32 i = 0u; i < ec && written < max_out; ++i) {
+        const render::EntityInstance& inst = snap.entities[i];
+        const u32 arch = inst.model();
+        if ((arch == ARCHETYPE_WARSHIP || arch == ARCHETYPE_SUBMARINE) && inst.clip == 1u) {
+            const float back_x = inst.pos_curr[0] - std::sin(inst.yaw_curr) * 3.0f;
+            const float back_z = inst.pos_curr[2] - std::cos(inst.yaw_curr) * 3.0f;
+            out_spawns[written++] = render::make_particle_spawn(
+                back_x, 0.25f, back_z,
+                0.0f, 0.2f, 0.0f,
+                1.25f,
+                0.82f, 0.92f, 0.98f, 0.55f,
+                1.4f, 4.6f,
+                0.0f, render::VFX_EFF_DUST_CLOUD, 0u, static_cast<u8>(render::VFX_FLAG_OCEAN_FADE));
+        }
+    }
+
     return written;
 }
 

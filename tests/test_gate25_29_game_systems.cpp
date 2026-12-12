@@ -1686,3 +1686,77 @@ RON_TEST(Sprint2_InteractiveModalsDiplomacySenateAndLobby) {
     js.shutdown();
     mem.shutdown_all();
 }
+
+RON_TEST(Game_SfxMixer64All12EventsAndPanning) {
+    using namespace ron;
+    // Every single non-None SimEventType (all 13 active types, including the 6 newly wired ones)
+    // must trigger a voice and produce non-zero, finite, clamped stereo PCM output.
+    const bridge::SimEventType all_types[] = {
+        bridge::SimEventType::UnitSpawned,
+        bridge::SimEventType::UnitDestroyed,
+        bridge::SimEventType::WeaponFired,
+        bridge::SimEventType::Explosion,
+        bridge::SimEventType::HitImpact,
+        bridge::SimEventType::OrderAck,
+        bridge::SimEventType::CraterCreated,
+        bridge::SimEventType::AgeAdvanced,
+        bridge::SimEventType::AlertUnderAttack,
+        bridge::SimEventType::TownAlarm,
+        bridge::SimEventType::WonderBuilt,
+        bridge::SimEventType::DiplomacyChanged,
+        bridge::SimEventType::SpyAction,
+    };
+
+    for (const bridge::SimEventType t : all_types) {
+        bridge::SfxMixer64 mixer;
+        bridge::SimEventRing ring{};
+        bridge::SimEvent ev{};
+        ev.tick      = 42u;
+        ev.pos[0]    = 1000.0f;
+        ev.pos[1]    = 5.0f;
+        ev.pos[2]    = 1000.0f;
+        ev.type      = t;
+        ev.player_id = 0u;
+        ev.magnitude = 1.5f;
+        RON_EXPECT_TRUE(ring.push(ev));
+
+        RON_EXPECT_EQ(mixer.consume_events(ring, 1000.0f, 1000.0f), 1u);
+        RON_EXPECT_EQ(mixer.active_voice_count(), 1u);
+
+        float stereo[512 * 2]{};
+        mixer.mix_stereo_f32(stereo, 512u, 48000u);
+
+        float peak = 0.0f;
+        bool valid = true;
+        for (u32 i = 0u; i < 512u * 2u; ++i) {
+            if (!std::isfinite(stereo[i]) || stereo[i] < -1.0f || stereo[i] > 1.0f) valid = false;
+            peak = std::max(peak, std::fabs(stereo[i]));
+        }
+        RON_EXPECT_TRUE(valid);
+        RON_EXPECT_TRUE(peak > 0.01f);
+    }
+
+    // Spatial stereo panning check: left-side explosion louder in L, right-side louder in R
+    auto measure_lr = [](float dx) {
+        bridge::SfxMixer64 m;
+        bridge::SimEventRing r{};
+        bridge::SimEvent e{};
+        e.tick = 10u; e.pos[0] = 1000.0f + dx; e.pos[2] = 1000.0f;
+        e.type = bridge::SimEventType::UnitDestroyed; e.magnitude = 1.2f;
+        r.push(e);
+        m.consume_events(r, 1000.0f, 1000.0f);
+        float buf[512 * 2]{};
+        m.mix_stereo_f32(buf, 512u, 48000u);
+        float sum_l = 0.0f, sum_r = 0.0f;
+        for (u32 i = 0u; i < 512u; ++i) {
+            sum_l += std::fabs(buf[i * 2u + 0u]);
+            sum_r += std::fabs(buf[i * 2u + 1u]);
+        }
+        return std::pair<float, float>{sum_l, sum_r};
+    };
+
+    const auto [ll, lr] = measure_lr(-240.0f);
+    const auto [rl, rr] = measure_lr(+240.0f);
+    RON_EXPECT_TRUE(ll > lr * 2.0f);
+    RON_EXPECT_TRUE(rr > rl * 2.0f);
+}

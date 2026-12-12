@@ -27,6 +27,7 @@
 #include "render/hud_renderer.hpp"
 #include "render/ui_source.hpp"
 #include "render/ui_atlas.hpp"
+#include "render/marks_renderer.hpp"
 
 #include "assets/theatre_data.hpp"
 #include "assets/texture_data.hpp"
@@ -879,6 +880,13 @@ static void execute_command_action(bridge::CommandCardAction act, CommandExecCon
         case Act::TownAlarm:
             if (ex.hud.issue_town_alarm(ex.world, ex.local_pid, 2u).is_ok()) {
                 const bool ringing = (ex.sim_bridge.front().player_town_alarm[ex.local_pid] == 0u);
+                bridge::SimEvent aev{};
+                aev.tick = ex.world.state().current_tick;
+                aev.pos[0] = ex.cam.x; aev.pos[1] = 10.0f; aev.pos[2] = ex.cam.z;
+                aev.type = bridge::SimEventType::TownAlarm;
+                aev.player_id = ex.local_pid;
+                aev.magnitude = ringing ? 1.5f : 0.8f;
+                ex.sim_bridge.emit_event(aev);
                 ex.toast.show(ringing ? "TOWN ALARM BELL! CITIZENS GARRISONING" : "ALL CLEAR! CITIZENS RETURNING TO WORK",
                               ringing ? Vec4{1.0f, 0.40f, 0.25f, 1.0f} : Vec4{0.42f, 0.95f, 0.50f, 1.0f}, 2.2f);
             }
@@ -988,16 +996,31 @@ static void execute_command_action(bridge::CommandCardAction act, CommandExecCon
                 ex.toast.show("GENERAL DECOY DEPLOYED!", Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.0f);
             break;
         case Act::SpyBribe:
-            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 1u, EntityHandle::null()).is_ok())
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 1u, EntityHandle::null()).is_ok()) {
+                bridge::SimEvent sev{}; sev.tick = ex.world.state().current_tick;
+                sev.pos[0] = ex.cam.x; sev.pos[1] = 10.0f; sev.pos[2] = ex.cam.z;
+                sev.type = bridge::SimEventType::SpyAction; sev.player_id = ex.local_pid; sev.magnitude = 1.0f;
+                ex.sim_bridge.emit_event(sev);
                 ex.toast.show("SPY BRIBE INITIATED!", Vec4{0.98f, 0.82f, 0.30f, 1.0f}, 2.0f);
+            }
             break;
         case Act::SpyInformer:
-            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 2u, EntityHandle::null()).is_ok())
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 2u, EntityHandle::null()).is_ok()) {
+                bridge::SimEvent sev{}; sev.tick = ex.world.state().current_tick;
+                sev.pos[0] = ex.cam.x; sev.pos[1] = 10.0f; sev.pos[2] = ex.cam.z;
+                sev.type = bridge::SimEventType::SpyAction; sev.player_id = ex.local_pid; sev.magnitude = 1.0f;
+                ex.sim_bridge.emit_event(sev);
                 ex.toast.show("SPY INFORMER PLANTED!", Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.0f);
+            }
             break;
         case Act::SpySabotage:
-            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 3u, EntityHandle::null()).is_ok())
+            if (ex.hud.issue_spy_ability(ex.world, ex.local_pid, 3u, EntityHandle::null()).is_ok()) {
+                bridge::SimEvent sev{}; sev.tick = ex.world.state().current_tick;
+                sev.pos[0] = ex.cam.x; sev.pos[1] = 10.0f; sev.pos[2] = ex.cam.z;
+                sev.type = bridge::SimEventType::SpyAction; sev.player_id = ex.local_pid; sev.magnitude = 1.2f;
+                ex.sim_bridge.emit_event(sev);
                 ex.toast.show("SPY SABOTAGE EXECUTED!", Vec4{1.0f, 0.42f, 0.28f, 1.0f}, 2.0f);
+            }
             break;
         case Act::SpyToggleCloak:
             if (ex.hud.issue_general_ability(ex.world, ex.local_pid, 1u).is_ok())
@@ -1201,8 +1224,14 @@ int main(int argc, char** argv) {
     glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssbo_align);
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &ubo_align);
 
+    assets::TextureData vfx_tex26;
+    const assets::TextureData* vfx_tex26_ptr = nullptr;
+    if (vfx_tex26.load_file(tex_path.c_str(), engine_mem.permanent) == assets::TextureError::Ok && vfx_tex26.is_valid()) {
+        vfx_tex26_ptr = &vfx_tex26;
+    }
+
     ParticleSystem particles;
-    if (!particles.init(ledger, static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align))) return 5;
+    if (!particles.init(ledger, static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align), vfx_tex26_ptr)) return 5;
 
     PostFxSystem postfx;
     if (!postfx.init(ledger, width, height)) return 5;
@@ -1211,10 +1240,13 @@ int main(int argc, char** argv) {
 
     UiSource ui_source;
     UiAtlas ui_atlas;
+    MarksRenderer marks_renderer;
+    bool marks_ready = false;
     HudRenderer hud_gfx;
     if (!hud_gfx.init(ledger)) return 5;
     if (ui_source.init(tex_path.c_str()) && ui_atlas.init(ledger, ui_source)) {
         hud_gfx.set_msdf_atlas(ui_atlas.texture_id());
+        marks_ready = marks_renderer.init(ledger, shader_lib, ui_source, entity_assets.source());
     }
 
     PersistentRing frame_ring;
@@ -2007,6 +2039,13 @@ int main(int argc, char** argv) {
                         if (shift_held) {
                             if (hud.issue_town_alarm(world, 0u, 2u).is_ok()) {
                                 const bool ringing = (sim_bridge.front().player_town_alarm[0] == 0u);
+                                bridge::SimEvent aev{};
+                                aev.tick = world.state().current_tick;
+                                aev.pos[0] = cam.x; aev.pos[1] = 10.0f; aev.pos[2] = cam.z;
+                                aev.type = bridge::SimEventType::TownAlarm;
+                                aev.player_id = 0u;
+                                aev.magnitude = ringing ? 1.5f : 0.8f;
+                                sim_bridge.emit_event(aev);
                                 toast.show(ringing ? "TOWN ALARM BELL! CITIZENS GARRISONING" : "ALL CLEAR! CITIZENS RETURNING TO WORK",
                                            ringing ? Vec4{1.0f, 0.40f, 0.25f, 1.0f} : Vec4{0.42f, 0.95f, 0.50f, 1.0f}, 2.4f);
                             }
@@ -2272,6 +2311,9 @@ int main(int argc, char** argv) {
                     const float depth  = std::clamp(radius * 0.12f, 0.4f, 4.5f);
                     (void)overlays.craters().enqueue(CraterSplat{
                         ex, ez, radius, depth, 0.85f, 1.35f, crater_seq++, 0u });
+                    bridge::SimEvent cev = sev;
+                    cev.type = bridge::SimEventType::CraterCreated;
+                    sim_bridge.emit_event(cev);
                 } else {
                     sev.type = bridge::SimEventType::HitImpact;
                 }
@@ -2384,6 +2426,27 @@ int main(int argc, char** argv) {
                 blips.push_back(Blip{ inst.pos_curr[0], inst.pos_curr[2], rgba, rad });
             }
         }
+        // Sprint 4: Submit dying unit corpses playing full 12-frame Die fall animation
+        if (sim_bridge.dying_corpse_count() > 0u) {
+            bridge::DyingCorpse corpse_buf[64]{};
+            const u32 cn = sim_bridge.copy_dying_corpses(corpse_buf, 64u);
+            for (u32 ci = 0u; ci < cn; ++ci) {
+                EntityInstance inst = corpse_buf[ci].instance;
+                u32 vis_model = 4u;
+                float vis_scale = 1.0f;
+                const u8 owner_age = (corpse_buf[ci].player_id < MAX_PLAYERS)
+                                   ? snap.player_age[corpse_buf[ci].player_id] : 0u;
+                map_archetype_to_visual(corpse_buf[ci].archetype_id, owner_age, vis_model, vis_scale);
+                inst.ids   = entity_pack_ids(vis_model, corpse_buf[ci].player_id & 0x0Fu, 0u);
+                inst.scale = vis_scale;
+                const float gy = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]);
+                const float sink = std::max(0.0f, inst.anim_t - 0.75f) * 1.4f;
+                inst.pos_prev[1] = gy - sink;
+                inst.pos_curr[1] = gy - sink;
+                entity_renderer.feed().add(inst);
+            }
+        }
+
         // Sprint 3: Rich 3D Resource Clusters & Cartographic Minimap Markers
         auto near_city_plaza = [&](float px, float pz) -> bool {
             for (u32 b = 0u; b < snap.building_count; ++b) {
@@ -2566,6 +2629,10 @@ int main(int argc, char** argv) {
 
         entity_renderer.upload();
         entity_renderer.cull(*uniforms, alpha, time_sec, false);
+        if (marks_ready) {
+            marks_renderer.update_ubo(*uniforms, 1.0f);
+            marks_renderer.cull(entity_renderer, shader_lib);
+        }
 
         lighting.update(*uniforms, cam, LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW);
         lighting.render_shadows(entity_renderer, shader_lib);
@@ -2601,35 +2668,16 @@ int main(int argc, char** argv) {
                 vfx_spawns.push_back(tr_buf[i]);
             }
         }
-        // Construction dust puffs & damaged building smoke/fire VFX
+        // Sprint 4: Living world VFX (construction dust/sparks, damaged building smoke/fire, ship wakes)
         if ((frame_count % 6u) == 0u) {
-            for (u32 bi = 0u; bi < snap.building_count && vfx_spawns.size() < 480u; ++bi) {
-                const auto& b = snap.buildings[bi];
-                const float gy = sampler.height_m(b.x, b.z);
-                if (b.completed == 0u) {
-                    vfx_spawns.push_back(make_particle_spawn(
-                        b.x + std::sin(time_sec * 3.0f + static_cast<float>(bi)) * 3.5f,
-                        gy + 1.2f,
-                        b.z + std::cos(time_sec * 2.5f + static_cast<float>(bi)) * 3.5f,
-                        0.0f, 1.8f, 0.0f, 0.85f,
-                        0.72f, 0.65f, 0.52f, 0.45f, 1.0f, 2.8f, 0.1f, 0u, 0u, 0u));
-                } else if (b.max_hp > 0u) {
-                    const float hpr = static_cast<float>(b.hp) / static_cast<float>(b.max_hp);
-                    if (hpr < 0.65f) {
-                        vfx_spawns.push_back(make_particle_spawn(
-                            b.x, gy + 4.5f, b.z,
-                            0.4f, 2.6f, 0.2f, 1.35f,
-                            0.18f, 0.18f, 0.20f, 0.65f, 1.2f, 3.8f, 0.2f, 0u, 0u, 0u));
-                    }
-                    if (hpr < 0.35f) {
-                        vfx_spawns.push_back(make_particle_spawn(
-                            b.x + std::sin(time_sec * 7.0f + static_cast<float>(bi)) * 2.2f,
-                            gy + 3.2f,
-                            b.z + std::cos(time_sec * 6.0f + static_cast<float>(bi)) * 2.2f,
-                            0.0f, 3.2f, 0.0f, 0.55f,
-                            3.6f, 1.2f, 0.18f, 0.95f, 0.9f, 2.2f, -0.5f, 1u, 1u, 0u));
-                    }
+            ParticleSpawn wl_buf[384]{};
+            const u32 wl_n = bridge::SimBridge::emit_world_life_vfx(snap, time_sec, wl_buf, 384u);
+            for (u32 i = 0u; i < wl_n && vfx_spawns.size() < 640u; ++i) {
+                const u8 pflags = static_cast<u8>((wl_buf[i].packed_meta >> 16u) & 0xFFu);
+                if ((pflags & VFX_FLAG_OCEAN_FADE) == 0u) {
+                    wl_buf[i].pos[1] += sampler.height_m(wl_buf[i].pos[0], wl_buf[i].pos[2]);
                 }
+                vfx_spawns.push_back(wl_buf[i]);
             }
         }
         // Audio cues on Age-Up, Wonder Built, and Under-Attack alerts
@@ -2660,6 +2708,9 @@ int main(int argc, char** argv) {
         postfx.run_bloom(hdr_target.color_tex(), shader_lib);
         postfx.present_aces(hdr_target.color_tex(), 0u,
                             static_cast<u32>(win_w), static_cast<u32>(win_h), shader_lib);
+        if (marks_ready) {
+            marks_renderer.draw(shader_lib, 0u, static_cast<u32>(win_w), static_cast<u32>(win_h));
+        }
 
         float quad_xz[8]{};
         float cam_pos[3] = { eye.x, eye.y, eye.z };
@@ -2806,42 +2857,50 @@ int main(int argc, char** argv) {
             }
         }
 
-                // 7b. Phase D: Selection rings & Overhead Health Bars for selected or damaged entities
+        // 7b. Sprint 4: Crisp grounded selection decals (GPU BarDraw handles world-space HP bars)
         for (u32 i = 0u; i < snap.entity_count; ++i) {
             const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
             const auto& inst = snap.entities[i];
+            if (!is_sel && marks_ready) continue;
             const bool is_dmg = (inst.hp > 0.0f && inst.hp < 0.99f);
             if (!is_sel && !is_dmg) continue;
 
             const float gy_sel = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]);
             float sx = 0.0f, sy = 0.0f;
-            if (!project_world_to_screen(last_vp, inst.pos_curr[0], gy_sel + 0.35f, inst.pos_curr[2], win_w, win_h, sx, sy)) continue;
+            if (!project_world_to_screen(last_vp, inst.pos_curr[0], gy_sel + 0.18f, inst.pos_curr[2], win_w, win_h, sx, sy)) continue;
             if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H || sy > win_h + 40.0f) continue;
 
             const u32 arch_ui = inst.model();
-            const float r = (arch_ui == 100u) ? 46.0f
-                          : (arch_ui >= 100u) ? 38.0f
-                          : (arch_ui == 1u || arch_ui == 2u || arch_ui == ARCHETYPE_SUPPLY_WAGON || arch_ui == ARCHETYPE_GENERAL) ? 20.0f
-                          : 15.0f;
+            const float world_r = (arch_ui == 100u) ? 7.5f
+                                : (arch_ui >= 100u) ? 5.2f
+                                : (arch_ui == 1u || arch_ui == 2u || arch_ui == ARCHETYPE_SUPPLY_WAGON || arch_ui == ARCHETYPE_GENERAL) ? 2.6f
+                                : 1.7f;
+            float ex = sx + 14.0f, ey = sy;
+            float r = 14.0f;
+            if (project_world_to_screen(last_vp, inst.pos_curr[0] + world_r, gy_sel + 0.18f, inst.pos_curr[2], win_w, win_h, ex, ey)) {
+                r = std::clamp(std::fabs(ex - sx), 8.0f, 34.0f);
+            }
             if (is_sel) {
                 const bool friendly = (inst.owner() == 0u);
-                const Vec4 outer_col = friendly ? Vec4{0.96f, 0.84f, 0.34f, 0.88f}
-                                                : Vec4{0.98f, 0.34f, 0.24f, 0.88f};
-                const Vec4 inner_col = friendly ? Vec4{0.32f, 0.94f, 0.48f, 0.52f}
-                                                : Vec4{1.00f, 0.52f, 0.36f, 0.52f};
-                hud_gfx.ring(sx, sy + 2.0f, r, r * 0.56f, 2.0f, 0.06f, outer_col);
-                hud_gfx.ring(sx, sy + 2.0f, r * 0.82f, r * 0.45f, 1.2f, 0.0f, inner_col);
+                const Vec4 shadow_col{0.04f, 0.05f, 0.06f, 0.55f};
+                const Vec4 decal_col = friendly ? Vec4{0.92f, 0.80f, 0.36f, 0.82f}
+                                                : Vec4{0.92f, 0.30f, 0.22f, 0.82f};
+                // Grounded tactical footprint decal with dark contact shadow
+                hud_gfx.ring(sx, sy + 1.5f, r + 1.2f, (r + 1.2f) * 0.52f, 2.2f, 0.0f, shadow_col);
+                hud_gfx.ring(sx, sy + 0.5f, r, r * 0.52f, 1.5f, 0.08f, decal_col);
             }
-            // Overhead HP bar
-            const float bw = r * 2.0f;
-            const float bh = 4.0f;
-            const float bx = sx - r;
-            const float by = sy - r - 8.0f;
-            hud_gfx.rect(bx, by, bw, bh, Vec4{0.08f, 0.08f, 0.10f, 0.85f});
-            Vec4 hcol = (inst.hp > 0.55f) ? Vec4{0.20f, 0.92f, 0.35f, 0.95f}
-                      : (inst.hp > 0.25f ? Vec4{0.96f, 0.82f, 0.20f, 0.95f}
-                                         : Vec4{0.96f, 0.22f, 0.20f, 0.95f});
-            hud_gfx.rect(bx + 1.0f, by + 1.0f, std::max(0.0f, (bw - 2.0f) * inst.hp), bh - 2.0f, hcol);
+            if (!marks_ready) {
+                // Fallback CPU HP bar only when GPU MarksRenderer is unavailable
+                const float bw = std::clamp(r * 2.0f, 14.0f, 64.0f);
+                const float bh = 4.0f;
+                const float bx = sx - bw * 0.5f;
+                const float by = sy - r - 8.0f;
+                hud_gfx.rect(bx, by, bw, bh, Vec4{0.08f, 0.08f, 0.10f, 0.85f});
+                Vec4 hcol = (inst.hp > 0.55f) ? Vec4{0.20f, 0.92f, 0.35f, 0.95f}
+                          : (inst.hp > 0.25f ? Vec4{0.96f, 0.82f, 0.20f, 0.95f}
+                                             : Vec4{0.96f, 0.22f, 0.20f, 0.95f});
+                hud_gfx.rect(bx + 1.0f, by + 1.0f, std::max(0.0f, (bw - 2.0f) * inst.hp), bh - 2.0f, hcol);
+            }
         }
 
         // 7c. Phase D: City Nameplate Banners, Under-Construction Progress & Garrison Badges

@@ -1,9 +1,73 @@
 #include "render/vfx_atlas.hpp"
+#include "core/assert_log.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace ron::render {
+
+bool VfxAtlas::init_from_tex26(VramLedger& ledger, const assets::TextureData& tex26) noexcept {
+    destroy();
+
+    if (!tex26.is_valid()) {
+        RON_LOG_ERROR("VfxAtlas::init_from_tex26: invalid TextureData");
+        return false;
+    }
+
+    const i32 idx = tex26.find("vfx_atlas");
+    if (idx < 0) {
+        RON_LOG_ERROR("VfxAtlas::init_from_tex26: texture 'vfx_atlas' not found in .tex26");
+        return false;
+    }
+
+    const assets::TextureRec& rec = tex26.texture(static_cast<u32>(idx));
+    if (rec.width == 0u || rec.height == 0u || rec.layers == 0u || rec.mips == 0u) {
+        RON_LOG_ERROR("VfxAtlas::init_from_tex26: invalid dimensions %ux%ux%u (%u mips)",
+                      rec.width, rec.height, rec.layers, rec.mips);
+        return false;
+    }
+
+    TexFmt fmt = TexFmt::BC3;
+    switch (rec.format) {
+        case 0u: fmt = TexFmt::BC1;   break;
+        case 1u: fmt = TexFmt::BC3;   break;
+        case 2u: fmt = TexFmt::BC4;   break;
+        case 3u: fmt = TexFmt::BC5;   break;
+        case 4u: fmt = TexFmt::RGBA8; break;
+        default:
+            RON_LOG_ERROR("VfxAtlas::init_from_tex26: unsupported tex26 format %u", rec.format);
+            return false;
+    }
+
+    if (!tex_.create_2d_array(ledger, VramCat::VfxAtlas, "vfx_atlas_2048_bc3",
+                              fmt, rec.width, rec.height, rec.layers, rec.mips)) {
+        RON_LOG_ERROR("VfxAtlas::init_from_tex26: failed to allocate GpuTexture");
+        return false;
+    }
+
+    for (u32 level = 0u; level < rec.mips; ++level) {
+        const u32 mw = std::max(1u, static_cast<u32>(rec.width) >> level);
+        const u32 mh = std::max(1u, static_cast<u32>(rec.height) >> level);
+        const usize bytes = assets::TextureData::level_size(rec.format, mw, mh);
+        for (u32 layer = 0u; layer < rec.layers; ++layer) {
+            const u8* src = tex26.level_data(static_cast<u32>(idx), level, layer);
+            if (!src || bytes == 0u) {
+                destroy();
+                return false;
+            }
+            tex_.upload_level(level, layer, src, bytes);
+        }
+    }
+
+    glTextureParameteri(tex_.id(), GL_TEXTURE_MIN_FILTER,
+                        (rec.mips > 1u) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTextureParameteri(tex_.id(), GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(tex_.id(), GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex_.id(), GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    is_tex26_flipbook_ = (rec.layers == 1u && rec.width >= 1024u);
+    return true;
+}
 
 bool VfxAtlas::init(VramLedger& ledger) noexcept {
     destroy();
@@ -89,6 +153,7 @@ bool VfxAtlas::init(VramLedger& ledger) noexcept {
     glTextureParameteri(tex_.id(), GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTextureParameteri(tex_.id(), GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+    is_tex26_flipbook_ = false;
     return true;
 }
 
@@ -100,6 +165,7 @@ void VfxAtlas::bind(u32 unit) const noexcept {
 
 void VfxAtlas::destroy() noexcept {
     tex_.destroy();
+    is_tex26_flipbook_ = false;
 }
 
 } // namespace ron::render

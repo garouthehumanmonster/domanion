@@ -322,3 +322,122 @@ RON_TEST(Bridge_Perf16kExtract) {
     RON_CHECK(std::isfinite(snap.entities[0].pos_curr[0]));
     RON_CHECK(std::isfinite(snap.entities[16383].pos_curr[2]));
 }
+
+// -------------------------------------------------------------------------
+// Test 7 (Sprint 4): VAT clip transition anim_t reset, non-looping Attack/Die,
+// dying corpse 12-frame fall, and living-world + nuke mushroom VFX
+// -------------------------------------------------------------------------
+RON_TEST(Bridge_VatClipTransitionsAndDyingCorpse) {
+    // Non-looping Attack (clip 2) and Die (clip 3) descriptors
+    RON_CHECK_EQ(ron::render::ENTITY_CLIPS[2].loop, 0u);
+    RON_CHECK_EQ(ron::render::ENTITY_CLIPS[3].loop, 0u);
+    RON_CHECK_EQ(ron::render::ENTITY_CLIPS[3].count, 12u);
+
+    ron::MemoryArena sim_arena;
+    RON_CHECK(sim_arena.init(64u << 20, 64u << 20, "sim").is_ok());
+    ron::MemoryArena bridge_arena;
+    RON_CHECK(bridge_arena.init(16u << 20, 16u << 20, "bridge").is_ok());
+
+    ron::EngineMemory em;
+    RON_CHECK(em.init_all(1u).is_ok());
+    ron::JobSystem js;
+    RON_CHECK(js.init(1u, &em).is_ok());
+
+    ron::SimWorld world;
+    RON_CHECK(world.init(sim_arena, 0x5404'2026ULL).is_ok());
+    ron::bridge::SimBridge bridge;
+    RON_CHECK(bridge.init(bridge_arena).is_ok());
+
+    ron::SpawnParams sp{};
+    sp.archetype_id = 0u;
+    sp.player_id    = 0u;
+    sp.pos          = { ron::fx32::from_int(500), ron::fx32::zero(), ron::fx32::from_int(500) };
+    sp.move_speed   = ron::fx32::from_int(10);
+    sp.radius       = ron::fx32::from_int(1);
+    sp.max_hp       = 100;
+    auto spawned = world.entities().spawn(sp);
+    RON_CHECK(spawned.is_ok());
+    const ron::EntityHandle h = spawned.value;
+
+    // Tick 0: Idle clip starts at anim_t == 0.0f
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entity_count, 1u);
+    RON_CHECK_EQ(bridge.front().entities[0].clip, 0u);
+    RON_CHECK(std::fabs(bridge.front().entities[0].anim_t) < 1e-5f);
+
+    // Step 2 ticks while still Idle -> anim_t advances to 0.10s
+    world.step_tick(js);
+    world.step_tick(js);
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entities[0].clip, 0u);
+    RON_CHECK(std::fabs(bridge.front().entities[0].anim_t - 0.10f) < 1e-4f);
+
+    // Transition Idle -> Move: anim_t MUST reset cleanly to 0.0f
+    const ron::u32 dense0 = world.entities().sparse_to_dense[h.slot()];
+    world.entities().flags[dense0] |= ron::EntityFlags::Moving;
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entities[0].clip, 1u);
+    RON_CHECK(std::fabs(bridge.front().entities[0].anim_t) < 1e-5f);
+
+    // Step 1 tick while Moving -> anim_t advances to 0.05s
+    world.step_tick(js);
+    world.entities().flags[world.entities().sparse_to_dense[h.slot()]] |= ron::EntityFlags::Moving;
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entities[0].clip, 1u);
+    RON_CHECK(std::fabs(bridge.front().entities[0].anim_t - 0.05f) < 1e-4f);
+
+    // Transition Move -> Attack: anim_t MUST reset cleanly to 0.0f
+    world.entities().flags[world.entities().sparse_to_dense[h.slot()]] |= ron::EntityFlags::Attacking;
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entities[0].clip, 2u);
+    RON_CHECK(std::fabs(bridge.front().entities[0].anim_t) < 1e-5f);
+
+    // Destroy unit and step tick (sweeps PendingDestroy) -> spawns DyingCorpse playing clip 3 Die + UnitDestroyed event
+    world.entities().mark_for_destroy(h);
+    world.step_tick(js);
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.front().entity_count, 0u);
+    RON_CHECK_EQ(bridge.dying_corpse_count(), 1u);
+
+    ron::bridge::DyingCorpse corpses[4]{};
+    RON_CHECK_EQ(bridge.copy_dying_corpses(corpses, 4u), 1u);
+    RON_CHECK_EQ(corpses[0].instance.clip, 3u);
+    RON_CHECK(std::fabs(corpses[0].instance.anim_t) < 1e-5f);
+
+    bool saw_unit_destroyed = false;
+    for (ron::u32 i = 0u; i < bridge.front().events.count; ++i) {
+        if (bridge.front().events.events[i].type == ron::bridge::SimEventType::UnitDestroyed) {
+            saw_unit_destroyed = true;
+            break;
+        }
+    }
+    RON_CHECK(saw_unit_destroyed);
+
+    // Advance 15 ticks (0.75s = 12 frames @ 16 FPS) -> corpse still alive playing end of fall
+    for (int t = 0; t < 15; ++t) world.step_tick(js);
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.dying_corpse_count(), 1u);
+    RON_CHECK_EQ(bridge.copy_dying_corpses(corpses, 4u), 1u);
+    RON_CHECK(std::fabs(corpses[0].instance.anim_t - 0.75f) < 1e-4f);
+
+    // Advance 6 more ticks (past BRIDGE_CORPSE_DURATION_TICKS = 20) -> corpse cleanly expires
+    for (int t = 0; t < 6; ++t) world.step_tick(js);
+    bridge.extract_and_publish(world.state());
+    RON_CHECK_EQ(bridge.dying_corpse_count(), 0u);
+
+    // Verify Age VIII nuclear mushroom cloud + living-world VFX helpers
+    ron::bridge::SimEventRing nuke_ring{};
+    ron::bridge::SimEvent nev{};
+    nev.type = ron::bridge::SimEventType::Explosion;
+    nev.pos[0] = 200.0f; nev.pos[1] = 2.0f; nev.pos[2] = 200.0f;
+    nev.magnitude = 6.0f;
+    RON_CHECK(nuke_ring.push(nev));
+
+    ron::render::ParticleSpawn nuke_spawns[16]{};
+    const ron::u32 nuke_n = ron::bridge::SimBridge::translate_events_to_vfx(nuke_ring, nuke_spawns, 16u);
+    RON_CHECK(nuke_n >= 4u);
+    RON_CHECK_EQ(nuke_spawns[0].packed_meta & 0xFFu, static_cast<ron::u32>(ron::render::VFX_EFF_NUKE_MUSHROOM));
+
+    js.shutdown();
+    em.shutdown_all();
+}

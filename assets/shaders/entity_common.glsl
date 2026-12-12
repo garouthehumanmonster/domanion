@@ -90,7 +90,7 @@ struct ClipDesc {
 const ClipDesc ENTITY_CLIPS[4] = ClipDesc[4](
     ClipDesc(0u, 8u, 1u),
     ClipDesc(8u, 16u, 1u),
-    ClipDesc(24u, 8u, 1u),
+    ClipDesc(24u, 8u, 0u),
     ClipDesc(32u, 12u, 0u)
 );
 

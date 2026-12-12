@@ -3,6 +3,8 @@
 #include "render/vfx_types.hpp"
 #include "render/vfx_atlas.hpp"
 #include "render/particle_system.hpp"
+#include "core/hash.hpp"
+#include <cstring>
 #include "render/postfx_system.hpp"
 #include "render/render_target.hpp"
 #include "render/gl_state.hpp"
@@ -434,6 +436,76 @@ RON_TEST(VfxPostFx_Perf) {
 #endif
 
     timer.destroy();
+    GL_TEST_END();
+}
+
+
+RON_TEST(Vfx_Tex26AtlasUploadAndVramBudget) {
+    GL_TEST_BEGIN();
+
+    // Build a valid in-memory .tex26 blob containing a 2048x2048 BC3 4-mip "vfx_atlas"
+    // (~5.31 MiB, matching tools/texture_baker/vfx.py) and verify VfxAtlas::init_from_tex26.
+    const u32 w = 2048u, h = 2048u, mips = 4u, fmt = 1u; // BC3
+    usize data_bytes = 0u;
+    for (u32 lv = 0u; lv < mips; ++lv) {
+        data_bytes += assets::TextureData::level_size(fmt, w >> lv, h >> lv);
+    }
+    const u32 header_sz   = static_cast<u32>(sizeof(assets::TextureHeader)); // 64
+    const u32 table_sz    = static_cast<u32>(sizeof(assets::TextureRec));    // 64 (1 TextureRec)
+    const u32 glyph_count = 95u;
+    const u32 glyph_off   = header_sz + table_sz; // 128 (64-byte aligned)
+    const u32 glyph_bytes = glyph_count * static_cast<u32>(sizeof(assets::GlyphRec));
+    const u32 data_off    = ((glyph_off + glyph_bytes + 63u) / 64u) * 64u;   // 64-byte aligned
+    const u32 total_sz    = static_cast<u32>(data_off + data_bytes);
+
+    std::vector<u8> blob(total_sz, 0u);
+    assets::TextureHeader hdr{};
+    hdr.magic         = 0x36325854u; // 'TX26'
+    hdr.version       = 1u;
+    hdr.total_bytes   = total_sz;
+    hdr.texture_count = 1u;
+    hdr.glyph_offset  = glyph_off;
+    hdr.glyph_count   = glyph_count;
+
+    assets::TextureRec rec{};
+    rec.name_hash   = assets::TextureData::fnv1a64("vfx_atlas");
+    rec.format      = fmt;
+    rec.width       = static_cast<u16>(w);
+    rec.height      = static_cast<u16>(h);
+    rec.layers      = 1u;
+    rec.mips        = static_cast<u16>(mips);
+    rec.data_offset = data_off;
+    rec.data_bytes  = static_cast<u32>(data_bytes);
+    rec.flags       = 2u; // FLAG_PREMUL
+
+    std::memcpy(blob.data() + header_sz, &rec, sizeof(rec));
+    // Fill BC3 blocks with non-zero white/opaque pattern
+    std::memset(blob.data() + data_off, 0xFF, data_bytes);
+    hdr.content_hash = xxh64(std::span<const u8>{blob.data() + header_sz, total_sz - header_sz}, 0u);
+    std::memcpy(blob.data(), &hdr, sizeof(hdr));
+
+    assets::TextureData tex26;
+    RON_CHECK(tex26.init_from_blob(blob.data(), blob.size()) == assets::TextureError::Ok);
+    RON_CHECK(tex26.is_valid());
+    RON_CHECK(tex26.find("vfx_atlas") == 0);
+
+    VramLedger ledger;
+    VfxAtlas atlas;
+    RON_CHECK(atlas.init_from_tex26(ledger, tex26));
+    RON_CHECK(atlas.is_valid());
+    RON_CHECK(atlas.is_tex26_flipbook());
+    RON_CHECK_EQ(atlas.width(), 2048u);
+    RON_CHECK_EQ(atlas.height(), 2048u);
+    RON_CHECK_EQ(atlas.layers(), 1u);
+    RON_CHECK_EQ(atlas.mips(), 4u);
+
+    const u64 used = ledger.used(VramCat::VfxAtlas);
+    RON_CHECK(used >= (5ull << 20));
+    RON_CHECK(used <= (32ull << 20));
+
+    atlas.destroy();
+    RON_CHECK_EQ(ledger.total_used(), 0ull);
+
     GL_TEST_END();
 }
 

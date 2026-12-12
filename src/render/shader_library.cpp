@@ -278,15 +278,15 @@ static const ShaderDesc K_DESCS[static_cast<size_t>(ProgramId::COUNT)] = {
         "MarksCull",
         nullptr,
         nullptr,
-        "entity_cull_count.comp",
+        "marks_cull.comp",
         {},
         0
     },
     // IconDraw
     ShaderDesc{
         "IconDraw",
-        "fullscreen.vert",
-        "tonemap.frag",
+        "marks_icon.vert",
+        "marks_icon.frag",
         nullptr,
         {},
         0
@@ -294,8 +294,8 @@ static const ShaderDesc K_DESCS[static_cast<size_t>(ProgramId::COUNT)] = {
     // BarDraw
     ShaderDesc{
         "BarDraw",
-        "fullscreen.vert",
-        "tonemap.frag",
+        "marks_bar.vert",
+        "marks_bar.frag",
         nullptr,
         {},
         0

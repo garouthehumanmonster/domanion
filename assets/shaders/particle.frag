@@ -30,13 +30,39 @@ float linearize_reverse_z(float d, float n, float f) {
 }
 
 void main() {
-    uint layer      = v_meta & 7u;
+    uint effect_raw = v_meta & 0xFFu;
     uint blend_mode = (v_meta >> 8u) & 0xFFu; // 0 = alpha smoke, 1 = additive emissive
     uint pflags     = (v_meta >> 16u) & 0xFFu;
     uint ubo_flags  = floatBitsToUint(u_env.w);
 
-    vec4 sprite = texture(u_vfx_atlas, vec3(v_uv, float(layer)));
-    if (sprite.a <= 0.001) discard;
+    ivec3 atlas_sz = textureSize(u_vfx_atlas, 0);
+    vec4 sprite;
+    vec3 sprite_rgb;
+
+    if (atlas_sz.z == 1 && atlas_sz.x >= 1024) {
+        // Real 2048x2048 BC3 vfx_atlas: 4x4 effect cells (512px) x 4x4 flipbook frames (128px), premultiplied alpha
+        uint effect_id = effect_raw % 12u;
+        uint ex = effect_id & 3u;
+        uint ey = effect_id >> 2u;
+        uint frame = min(uint(clamp(v_life_t, 0.0, 0.9999) * 16.0), 15u);
+        uint fx = frame & 3u;
+        uint fy = frame >> 2u;
+        vec2 uv_clamped = clamp(v_uv, vec2(0.01), vec2(0.99));
+        vec2 atlas_uv = vec2(
+            float(ex) * 0.25 + (float(fx) + uv_clamped.x) * 0.0625,
+            float(ey) * 0.25 + (float(fy) + uv_clamped.y) * 0.0625
+        );
+        sprite = texture(u_vfx_atlas, vec3(atlas_uv, 0.0));
+        if (sprite.a <= 0.001) discard;
+        // Unpremultiply baked BC3 RGB so tint/alpha math matches straight-alpha path
+        sprite_rgb = clamp(sprite.rgb / max(sprite.a, 0.004), vec3(0.0), vec3(4.0));
+    } else {
+        // Procedural 256x256x8 RGBA8 fallback atlas
+        uint layer = effect_raw & 7u;
+        sprite = texture(u_vfx_atlas, vec3(v_uv, float(layer)));
+        if (sprite.a <= 0.001) discard;
+        sprite_rgb = sprite.rgb;
+    }
 
     float life_fade = smoothstep(0.0, 0.1, v_life_t) * (1.0 - smoothstep(0.7, 1.0, v_life_t));
     if ((pflags & 1u) != 0u) {
@@ -70,7 +96,7 @@ void main() {
     }
 
     float a = clamp(sprite.a * v_color_alpha.a * life_fade * soft_fade, 0.0, 1.0);
-    vec3 rgb = max(v_color_alpha.rgb * sprite.rgb, vec3(0.0)) * a;
+    vec3 rgb = max(v_color_alpha.rgb * sprite_rgb, vec3(0.0)) * a;
 
     // Premultiplied dual blend (GL_ONE, GL_ONE_MINUS_SRC_ALPHA):
     // blend_mode == 1 (additive/emissive) outputs alpha = 0 so dst is preserved (1 - 0 = 1)

@@ -6,6 +6,7 @@
 #include "render/marks_renderer.hpp"
 #include "render/ui_source.hpp"
 #include "render/entity_source.hpp"
+#include "render/entity_renderer.hpp"
 #include "render/gl_bindings.hpp"
 #include "render/camera_rts.hpp"
 #include <vector>
@@ -196,6 +197,62 @@ RON_TEST(Marks_Resources) {
 
     // Destroy leaves ledger net zero
     marks.destroy(ledger);
+    RON_CHECK_EQ(ledger.total_used(), 0ull);
+
+    GL_TEST_END();
+}
+
+
+RON_TEST(Marks_CullAndDrawPipeline) {
+    auto& gl = ::ron::render::test::test_gl();
+    (void)gl;
+    GL_TEST_BEGIN();
+
+    VramLedger ledger;
+    auto& scene = test::test_scene();
+    scene.init();
+    ShaderLibrary& shaders = scene.shaders;
+    RON_CHECK(shaders.program(ProgramId::MarksCull) != 0u);
+    RON_CHECK(shaders.program(ProgramId::IconDraw) != 0u);
+    RON_CHECK(shaders.program(ProgramId::BarDraw) != 0u);
+
+    UiSource ui_src;
+    RON_CHECK(ui_src.init());
+
+    EntityAssets assets;
+    RON_CHECK(assets.init(ledger));
+
+    EntityRenderer entities;
+    RON_CHECK(entities.init(ledger, assets, &shaders));
+
+    MarksRenderer marks;
+    RON_CHECK(marks.init(ledger, shaders, ui_src, assets.source()));
+
+    FrameUniforms fu{};
+    fu.screen[0] = 640.0f;
+    fu.screen[1] = 360.0f;
+    marks.update_ubo(fu, 1.0f);
+
+    entities.begin_frame(0);
+    entities.feed().clear();
+    EntityInstance inst{};
+    inst.pos_prev[0] = inst.pos_curr[0] = 0.0f;
+    inst.pos_prev[1] = inst.pos_curr[1] = 0.0f;
+    inst.pos_prev[2] = inst.pos_curr[2] = -20.0f;
+    inst.scale = 1.0f;
+    inst.hp = 0.5f;
+    inst.ids = entity_pack_ids(4u, 0u, FLAG_SELECTED);
+    entities.feed().add(inst);
+    entities.upload();
+    entities.cull(fu, 0.0f, 0.0f, false);
+
+    marks.cull(entities, shaders);
+    marks.draw(shaders, 0u, 640u, 360u);
+    RON_CHECK_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
+
+    marks.destroy(ledger);
+    entities.shutdown();
+    assets.shutdown();
     RON_CHECK_EQ(ledger.total_used(), 0ull);
 
     GL_TEST_END();

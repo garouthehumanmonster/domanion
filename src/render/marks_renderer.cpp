@@ -1,4 +1,5 @@
 #include "render/marks_renderer.hpp"
+#include "render/entity_renderer.hpp"
 #include "render/icon_map.hpp"
 #include "core/assert_log.hpp"
 #include <glad/gl.h>
@@ -82,6 +83,7 @@ bool MarksRenderer::init(
         return false;
     }
 
+    glCreateVertexArrays(1, &empty_vao_);
     return true;
 }
 
@@ -157,7 +159,80 @@ void MarksRenderer::bind() const noexcept {
     ui_atlas_.bind(TEX_MSDF);
 }
 
+void MarksRenderer::cull(const EntityRenderer& entities, const ShaderLibrary& shaders) noexcept {
+    if (cmds_ssbo_.id() == 0 || !entities.assets()) return;
+
+    const DrawArraysIndirectCommand reset_cmds[2] = {
+        { 6u, 0u, 0u, 0u },
+        { 6u, 0u, 0u, 0u }
+    };
+    glNamedBufferSubData(cmds_ssbo_.id(), 0, sizeof(reset_cmds), reset_cmds);
+
+    const u32 count = entities.upload_count();
+    if (count == 0u) return;
+
+    const u32 prog = shaders.program(ProgramId::MarksCull);
+    if (prog == 0u) return;
+
+    bind();
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_INSTANCES,
+                      entities.ring().buffer(),
+                      static_cast<GLintptr>(entities.ring().slot_offset()),
+                      static_cast<GLsizeiptr>(MAX_INSTANCES * sizeof(EntityInstance)));
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_MODELS,
+                     entities.assets()->model_ssbo());
+    glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_ENTITY, entities.ubo_buffer());
+
+    glUseProgram(prog);
+    const u32 groups = (count + 63u) / 64u;
+    glDispatchCompute(groups, 1u, 1u);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+}
+
+void MarksRenderer::draw(const ShaderLibrary& shaders, u32 fbo, u32 w, u32 h) const noexcept {
+    if (empty_vao_ == 0 || cmds_ssbo_.id() == 0 || w == 0u || h == 0u) return;
+
+    const u32 prog_icon = shaders.program(ProgramId::IconDraw);
+    const u32 prog_bar  = shaders.program(ProgramId::BarDraw);
+    if (prog_icon == 0u && prog_bar == 0u) return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+
+    const GLboolean depth_was = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean blend_was = glIsEnabled(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    bind();
+    glBindVertexArray(empty_vao_);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, cmds_ssbo_.id());
+
+    if (prog_icon != 0u) {
+        glUseProgram(prog_icon);
+        glDrawArraysIndirect(GL_TRIANGLES, reinterpret_cast<const void*>(0));
+    }
+    if (prog_bar != 0u) {
+        glUseProgram(prog_bar);
+        glDrawArraysIndirect(GL_TRIANGLES, reinterpret_cast<const void*>(sizeof(DrawArraysIndirectCommand)));
+    }
+
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    glDepthMask(GL_TRUE);
+    if (depth_was) glEnable(GL_DEPTH_TEST);
+    if (!blend_was) glDisable(GL_BLEND);
+}
+
 void MarksRenderer::destroy() noexcept {
+    if (empty_vao_ != 0) {
+        glDeleteVertexArrays(1, &empty_vao_);
+        empty_vao_ = 0;
+    }
     icons_ssbo_.destroy();
     bars_ssbo_.destroy();
     cmds_ssbo_.destroy();

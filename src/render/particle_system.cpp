@@ -6,7 +6,8 @@
 
 namespace ron::render {
 
-bool ParticleSystem::init(VramLedger& ledger, u32 caps_ssbo_align, u32 caps_ubo_align) noexcept {
+bool ParticleSystem::init(VramLedger& ledger, u32 caps_ssbo_align, u32 caps_ubo_align,
+                          const assets::TextureData* tex26) noexcept {
     destroy();
 
     // 1. Particle pool SSBO: 65536 * 64 B = 4.00 MiB (VramCat::PostFx)
@@ -65,8 +66,11 @@ bool ParticleSystem::init(VramLedger& ledger, u32 caps_ssbo_align, u32 caps_ubo_
         return false;
     }
 
-    // 6. Procedural 256x256x8 RGBA8 VFX Atlas (2.67 MiB, VramCat::VfxAtlas)
-    if (!atlas_.init(ledger)) {
+    // 6. Real 2048x2048 BC3 VFX Atlas from .tex26 (~5.31 MiB) or procedural 256x256x8 fallback
+    const bool atlas_ok = (tex26 && tex26->is_valid() && tex26->find("vfx_atlas") >= 0)
+                        ? atlas_.init_from_tex26(ledger, *tex26)
+                        : atlas_.init(ledger);
+    if (!atlas_ok) {
         destroy();
         return false;
     }

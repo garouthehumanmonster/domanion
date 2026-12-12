@@ -1,0 +1,168 @@
+#version 460 core
+
+#include "common/frame.glsl"
+#include "entity_common.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct IconGpu {
+    vec4  rect;    // screen x, y, w, h (top-down px)
+    uint  icon_id; // 0..31
+    uint  owner;   // 0..15
+    float alpha;   // 0..1
+    uint  shape;   // 0=ground, 1=air, 2=naval, 3=building
+};
+
+struct BarGpu {
+    vec4  rect;    // screen x0, y0, w, h (top-down px)
+    float color_r;
+    float color_g;
+    float color_b;
+    float hp;      // 0..1
+};
+
+struct ModelMarkGpu {
+    uint icon;     // 0..31 or 0xFFFFu
+    uint shape;    // 0..3
+};
+
+struct DrawArraysIndirectCommand {
+    uint count;
+    uint instance_count;
+    uint first;
+    uint base_instance;
+};
+
+layout(std140, binding = BIND_UBO_MARKS) uniform MarksUbo {
+    vec4 u_icon_p;          // {20.0, 8.0, 28.0, ui_scale}
+    vec4 u_bar_p;           // {14.0, 64.0, 4.0, 3.0}
+    vec4 u_marks_screen;          // {w, h, 1/w, 1/h}
+    vec4 u_atlas;           // {1024, 512, 4, 0}
+    vec4 u_owner_color[16];
+    vec4 u_icon_uv[32];
+};
+
+layout(std430, binding = BIND_SSBO_INSTANCES) readonly buffer InstancesBlock {
+    EntityInstance b_instances[];
+};
+
+layout(std430, binding = BIND_SSBO_MODELS) readonly buffer ModelsBlock {
+    ModelGpu b_models[];
+};
+
+layout(std430, binding = BIND_SSBO_MODEL_MARKS) readonly buffer ModelMarksBlock {
+    ModelMarkGpu b_model_marks[];
+};
+
+layout(std430, binding = BIND_SSBO_ICONS) writeonly buffer IconsBlock {
+    IconGpu b_icons[];
+};
+
+layout(std430, binding = BIND_SSBO_BARS) writeonly buffer BarsBlock {
+    BarGpu b_bars[];
+};
+
+layout(std430, binding = BIND_SSBO_MARK_CMDS) buffer MarkCmdsBlock {
+    DrawArraysIndirectCommand b_cmds[2];
+};
+
+const uint MAX_MARKS_OUT = 65536u;
+
+float compute_icon_alpha(float px) {
+    float hi = u_icon_p.x; // 20.0
+    float lo = u_icon_p.y; // 8.0
+    if (px <= lo) return 1.0;
+    if (px >= hi) return 0.0;
+    float t = (px - lo) / max(hi - lo, 0.001);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+vec3 compute_bar_color(float hp) {
+    float c = clamp(hp, 0.0, 1.0);
+    const vec3 RED    = vec3(0.90, 0.15, 0.12);
+    const vec3 YELLOW = vec3(0.95, 0.85, 0.15);
+    const vec3 GREEN  = vec3(0.20, 0.85, 0.25);
+    if (c >= 0.5) {
+        return mix(YELLOW, GREEN, (c - 0.5) * 2.0);
+    }
+    return mix(RED, YELLOW, c * 2.0);
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= u_counts.x) return;
+
+    EntityInstance inst = b_instances[i];
+    uint model_id = inst.ids & 0xFFFFu;
+    if (model_id >= u_counts.y) return;
+
+    uint owner = (inst.ids >> 16u) & 0xFu;
+    uint flags = inst.ids >> 20u;
+
+    float alpha = u_cam_alpha.w;
+    vec3 pos = mix(inst.pos_yaw_prev.xyz, inst.pos_yaw_curr.xyz, alpha);
+    float yaw = lerp_yaw(inst.pos_yaw_prev.w, inst.pos_yaw_curr.w, alpha);
+    float sc = inst.scale;
+
+    vec3 sphere_xyz = b_models[model_id].sphere.xyz;
+    float sphere_r  = b_models[model_id].sphere.w;
+    vec3 centre_world = pos + entity_rotate_y(yaw, sphere_xyz * sc);
+    float radius_w = sphere_r * sc;
+
+    // 6-plane frustum cull (matches marks_cull_reference)
+    for (int p = 0; p < 6; ++p) {
+        float d = dot(u_planes[p].xyz, centre_world) + u_planes[p].w;
+        if (d < -radius_w) return;
+    }
+
+    vec4 clip = u_view_proj * vec4(centre_world, 1.0);
+    if (clip.w <= 0.001) return;
+    vec2 ndc = clip.xy / clip.w;
+    if (abs(ndc.x) > 1.15 || abs(ndc.y) > 1.15) return;
+
+    float centre_px = (ndc.x * 0.5 + 0.5) * u_marks_screen.x;
+    float centre_py = (0.5 - ndc.y * 0.5) * u_marks_screen.y;
+
+    float dist = length(centre_world - u_cam_alpha.xyz);
+    float px = radius_w * u_cull_p.x / max(dist, 0.001);
+    float ui = max(u_icon_p.w, 0.5);
+
+    // 1. Strategic / tactical rank & unit icon
+    ModelMarkGpu mm = b_model_marks[model_id];
+    if (mm.icon != 0xFFFFu && px < u_icon_p.x) {
+        float ia = compute_icon_alpha(px);
+        if (ia > 0.005) {
+            uint slot = atomicAdd(b_cmds[0].instance_count, 1u);
+            if (slot < MAX_MARKS_OUT) {
+                float sz = u_icon_p.z * ui;
+                IconGpu ic;
+                ic.rect    = vec4(centre_px - sz * 0.5, centre_py - sz * 0.5, sz, sz);
+                ic.icon_id = mm.icon & 31u;
+                ic.owner   = owner;
+                ic.alpha   = ia;
+                ic.shape   = mm.shape & 3u;
+                b_icons[slot] = ic;
+            }
+        }
+    }
+
+    // 2. World-space health bar for damaged or selected units/buildings
+    bool is_selected = (flags & 1u) != 0u;
+    bool is_damaged  = (inst.hp > 0.0) && (inst.hp < 0.999);
+    if (px >= u_bar_p.w && (is_damaged || is_selected)) {
+        uint slot = atomicAdd(b_cmds[1].instance_count, 1u);
+        if (slot < MAX_MARKS_OUT) {
+            float w = clamp(2.0 * px, u_bar_p.x, u_bar_p.y) * ui;
+            float h = u_bar_p.z * ui;
+            float bar_cy = centre_py - (px + 8.0 * ui);
+            vec3 col = compute_bar_color(inst.hp);
+            BarGpu bg;
+            bg.rect    = vec4(centre_px - w * 0.5, bar_cy - h * 0.5, w, h);
+            bg.color_r = col.r;
+            bg.color_g = col.g;
+            bg.color_b = col.b;
+            bg.hp      = clamp(inst.hp, 0.0, 1.0);
+            b_bars[slot] = bg;
+        }
+    }
+}

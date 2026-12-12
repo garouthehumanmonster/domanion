@@ -63,6 +63,7 @@ public:
     GLuint ubo_buffer() const noexcept { return ubo_.id(); }
     const PersistentRing& ring() const noexcept { return ring_; }
     u32 upload_count() const noexcept { return upload_count_; }
+    const EntityAssets* assets() const noexcept { return assets_; }
 
     int draw_count() const noexcept;
     u64 vram_bytes() const noexcept;

@@ -20,7 +20,8 @@ public:
     ParticleSystem(ParticleSystem&&) = delete;
     ParticleSystem& operator=(ParticleSystem&&) = delete;
 
-    bool init(VramLedger& ledger, u32 caps_ssbo_align = 256u, u32 caps_ubo_align = 256u) noexcept;
+    bool init(VramLedger& ledger, u32 caps_ssbo_align = 256u, u32 caps_ubo_align = 256u,
+              const assets::TextureData* tex26 = nullptr) noexcept;
     void destroy() noexcept;
     void reset_pool() noexcept;
 

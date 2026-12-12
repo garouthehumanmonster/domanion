@@ -15,6 +15,8 @@
 
 namespace ron::render {
 
+class EntityRenderer;
+
 #pragma pack(push, 1)
 struct DrawArraysIndirectCommand {
     u32 count;
@@ -70,6 +72,8 @@ public:
 
     void update_ubo(const FrameUniforms& fu, float ui_scale = 1.0f) noexcept;
     void bind() const noexcept;
+    void cull(const EntityRenderer& entities, const ShaderLibrary& shaders) noexcept;
+    void draw(const ShaderLibrary& shaders, u32 fbo, u32 w, u32 h) const noexcept;
     void destroy() noexcept;
     void destroy(VramLedger&) noexcept { destroy(); }
 
@@ -89,6 +93,7 @@ private:
     GpuBuffer marks_ubo_;
     UiAtlas ui_atlas_;
 
+    u32 empty_vao_{0};
     MarksUbo cpu_ubo_{};
     const UiSource* ui_source_{nullptr};
 };

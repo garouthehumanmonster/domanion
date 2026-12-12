@@ -17,6 +17,20 @@ constexpr u32 TONEMAP_FLAG_ACES     = 1u << 1;
 constexpr u32 TONEMAP_FLAG_DITHER   = 1u << 2;
 constexpr u32 TONEMAP_FLAG_FXAA     = 1u << 3;
 
+// Baked 2048x2048 BC3 vfx_atlas 4x4 effect IDs (each cell is a 4x4 16-frame flipbook)
+constexpr u8 VFX_EFF_FIRE_EXPLOSION = 0u;
+constexpr u8 VFX_EFF_SMOKE_PUFF     = 1u;
+constexpr u8 VFX_EFF_MUZZLE_FLASH   = 2u;
+constexpr u8 VFX_EFF_DUST_CLOUD     = 3u;
+constexpr u8 VFX_EFF_SPARK_BURST    = 4u;
+constexpr u8 VFX_EFF_SHOCKWAVE_RING = 5u;
+constexpr u8 VFX_EFF_FIRE_LOOP      = 6u;
+constexpr u8 VFX_EFF_SMOKE_LOOP     = 7u;
+constexpr u8 VFX_EFF_LASER_IMPACT   = 8u;
+constexpr u8 VFX_EFF_EMP_PULSE      = 9u;
+constexpr u8 VFX_EFF_DEBRIS_CHUNKS  = 10u;
+constexpr u8 VFX_EFF_NUKE_MUSHROOM  = 11u;
+
 // 64 B GPU Particle record (65536 * 64 B = 4.00 MiB exact)
 struct alignas(16) Particle {
     float pos[3];

@@ -20,6 +20,38 @@ inline constexpr float fx32_to_f32(fx32 v) noexcept {
 float angle16_to_rad(Angle16 a) noexcept;
 
 // -------------------------------------------------------------------------
+// Per-Entity Bridge-Side VAT Animation State & Dying Corpse Pool
+// (Lives exclusively in SimBridge arena — zero SimState POD layout impact)
+// -------------------------------------------------------------------------
+inline constexpr u32 BRIDGE_MAX_DYING_CORPSES     = 256u;
+inline constexpr u32 BRIDGE_CORPSE_DURATION_TICKS = 20u; // 1.0s @ 20 Hz (12-frame Die fall = 0.75s + settle)
+
+struct EntityAnimTrack {
+    u64   clip_start_tick;
+    u64   last_seen_epoch;
+    float last_pos[3];
+    float last_yaw;
+    float last_scale;
+    u32   last_ids;
+    u16   generation;
+    u16   archetype_id;
+    u8    prev_clip;
+    u8    player_id;
+    u8    active;
+    u8    pad;
+};
+static_assert(std::is_trivially_copyable_v<EntityAnimTrack>);
+
+struct DyingCorpse {
+    render::EntityInstance instance; // clip=3 (Die), anim_t=(tick - death_tick)*DT_S
+    u64  death_tick;
+    u16  archetype_id;
+    u8   player_id;
+    u8   active;
+};
+static_assert(std::is_trivially_copyable_v<DyingCorpse>);
+
+// -------------------------------------------------------------------------
 // SimBridge: Double-Buffered Lock-Free Sim -> Render Snapshot & Event Bridge
 // -------------------------------------------------------------------------
 class SimBridge {
@@ -32,7 +64,7 @@ public:
     SimBridge(SimBridge&&) = delete;
     SimBridge& operator=(SimBridge&&) = delete;
 
-    // Allocates both ~2.69 MiB RenderSnapshot buffers from bridge_arena (zero heap allocs).
+    // Allocates both ~2.69 MiB RenderSnapshot buffers + VAT track tables from bridge_arena (zero heap allocs).
     Result<void> init(MemoryArena& bridge_arena) noexcept;
 
     bool is_initialized() const noexcept {
@@ -61,6 +93,10 @@ public:
         return *buffers_[idx];
     }
 
+    // Copy active dying corpses (playing clip 3 Die fall animation) for renderer submission.
+    u32 copy_dying_corpses(DyingCorpse* out, u32 max_out) const noexcept;
+    u32 dying_corpse_count() const noexcept { return active_corpse_count_; }
+
     // Command Bus gateway: validates and enqueues UI/AI commands into SimWorld.
     static Result<void> submit_command(SimWorld& world, const SimCommand& cmd) noexcept;
 
@@ -77,10 +113,24 @@ public:
         render::ParticleSpawn* out_spawns,
         u32 max_out) noexcept;
 
+    // Emit living-world ambient VFX (construction dust/sparks, damaged building smoke/fire, ship wakes).
+    static u32 emit_world_life_vfx(
+        const RenderSnapshot& snap,
+        float time_s,
+        render::ParticleSpawn* out_spawns,
+        u32 max_out) noexcept;
+
     u64 publish_count() const noexcept { return publish_count_.load(std::memory_order_acquire); }
 
 private:
     RenderSnapshot*  buffers_[2]{nullptr, nullptr};
+    EntityAnimTrack* anim_tracks_{nullptr};
+    u32*             prev_slots_{nullptr};
+    u32              prev_slot_count_{0u};
+    u64              extract_epoch_{0u};
+    DyingCorpse*     corpses_{nullptr};
+    u32              corpse_cursor_{0u};
+    u32              active_corpse_count_{0u};
     SimEventRing     pending_events_{};
     std::atomic<u32> front_idx_{0u};
     std::atomic<u64> publish_count_{0u};

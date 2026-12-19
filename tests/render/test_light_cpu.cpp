@@ -526,16 +526,16 @@ RON_TEST(Marks_Math) {
     // 5. icon_map & ui_source verification
     EntitySource src;
     RON_CHECK(src.init());
-    RON_CHECK_EQ(src.model_count(), 71u);
+    RON_CHECK_EQ(src.model_count(), 104u);
 
-    ModelMark all_marks[71];
-    build_model_marks(src.models_cpu().data(), 71, all_marks);
+    ModelMark all_marks[104];
+    build_model_marks(src.models_cpu().data(), 104, all_marks);
 
     int count_per_icon[32] = {0};
     u32 marked_count = 0;
     u32 excluded_count = 0;
 
-    for (int i = 0; i < 71; ++i) {
+    for (int i = 0; i < 104; ++i) {
         RON_CHECK(all_marks[i].icon < 32 || all_marks[i].icon == 0xFFFFu);
         RON_CHECK(all_marks[i].shape <= 4);
 
@@ -551,8 +551,8 @@ RON_TEST(Marks_Math) {
         if (cat == 3) RON_CHECK_EQ(all_marks[i].shape, 2);
         if (cat == 4) RON_CHECK_EQ(all_marks[i].shape, 3);
     }
-    RON_CHECK_EQ(marked_count, 54u);
-    RON_CHECK_EQ(excluded_count, 17u);
+    RON_CHECK_EQ(marked_count, 85u);
+    RON_CHECK_EQ(excluded_count, 19u);
 
     UiSource ui;
     RON_CHECK(ui.init());

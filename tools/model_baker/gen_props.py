@@ -104,12 +104,16 @@ def make_resource(id_str: str, target_dim: float) -> Model:
     elif id_str == "res_gold":
         # Rock with gold ingots / crystals
         parts.append(P(sphere, 1.2, part=p_main, at=(0.0, 1.2, 0.0), trim="stone_smooth", keep=True, name="rock_base"))
+        parts.append(P(sphere, 0.85, part=p_main, at=(-0.95, 0.85, 0.55), trim="stone_block", keep=False, name="boulder_l"))
+        parts.append(P(sphere, 0.75, part=p_main, at=(0.90, 0.75, -0.50), trim="stone_block", keep=False, name="boulder_r"))
         for gx, gy, gz in ((0.5, 1.4, 0.4), (-0.4, 1.3, -0.3), (0.1, 1.8, 0.1)):
             parts.append(P(box, 0.45, 0.35, 0.45, part=p_main, at=(gx, gy, gz), rot=(15.0, 30.0, 10.0), trim="gold", keep=True, name="nugget"))
 
     elif id_str == "res_iron":
         # Rock with iron / steel crystals
         parts.append(P(sphere, 1.3, part=p_main, at=(0.0, 1.3, 0.0), trim="stone_block", keep=True, name="rock_base"))
+        parts.append(P(sphere, 0.90, part=p_main, at=(1.0, 0.90, 0.55), trim="stone_smooth", keep=False, name="outcrop_a"))
+        parts.append(P(sphere, 0.80, part=p_main, at=(-0.95, 0.80, -0.55), trim="stone_smooth", keep=False, name="outcrop_b"))
         for ix, iy, iz in ((0.6, 1.5, -0.3), (-0.5, 1.4, 0.4), (0.0, 1.9, 0.0)):
             parts.append(P(cylinder, 0.25, 0.0, 0.8, part=p_main, at=(ix, iy, iz), rot=(20.0, 45.0, 0.0), trim="steel_worn", keep=True, name="spike"))
 

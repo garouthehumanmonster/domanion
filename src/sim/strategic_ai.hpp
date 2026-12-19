@@ -121,6 +121,7 @@ u32 ai_step_3tier_readonly(
     const SimState& state,
     u8 ai_player_id,
     u32 execute_tick,
-    CommandBus& out_bus) noexcept;
+    CommandBus& out_bus,
+    const u8* surface_grid_or_null = nullptr) noexcept;
 
 } // namespace ron

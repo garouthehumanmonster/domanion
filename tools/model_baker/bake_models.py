@@ -30,7 +30,7 @@ def bake(out_dir: str = "assets/compiled/models", no_preview: bool = False) -> N
 
     # 1. Build catalogue
     t0 = time.perf_counter()
-    models = [import_glb.maybe_override_from_glb(m) for m in catalogue.build_catalogue()]
+    models = catalogue.build_catalogue()
     t_cat = time.perf_counter() - t0
     print(f"[stage] catalogue {t_cat:.3f}s (collected {len(models)} models)")
 

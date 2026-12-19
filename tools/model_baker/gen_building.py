@@ -70,7 +70,12 @@ def make_building(id_str: str, target_dim: float) -> Model:
         rig.set_ops(p_flag, "Idle", [sway(2, 3.0, 1)])
         rig.set_ops(p_flag, "Move", [sway(2, 3.0, 1)])
 
-        parts.append(P(box, 28.0, 12.0, 24.0, part=p_main, at=(0.0, 6.0, 0.0), trim="brick", keep=True, name="base"))
+        parts.append(P(box, 30.0, 1.8, 26.0, part=p_main, at=(0.0, 0.9, 0.0), trim="stone_block", keep=True, name="plinth"))
+        parts.append(P(box, 28.0, 11.0, 24.0, part=p_main, at=(0.0, 6.5, 0.0), trim="brick", keep=True, name="base"))
+        for px in (-9.0, -4.5, 4.5, 9.0):
+            parts.append(P(cylinder, 0.55, 0.48, 9.5, part=p_main, at=(px, 6.5, 12.4), trim="stone_smooth", keep=False, name="portico_col"))
+        for cx, cz in ((-13.0, -11.0), (13.0, -11.0), (-13.0, 11.0), (13.0, 11.0)):
+            parts.append(P(cylinder, 1.8, 1.6, 13.5, part=p_main, at=(cx, 7.6, cz), trim="stone_block", keep=False, name="corner_turret"))
         parts.append(P(cylinder, 4.5, 4.0, 11.2, part=p_main, at=(0.0, 17.6, 0.0), trim="stone_smooth", keep=True, name="tower"))
         # Lift sphere by 0.5m so it doesn't touch cylinder top seam
         parts.append(P(sphere, 4.0, part=p_main, at=(0.0, 24.2, 0.0), trim="roof_metal", keep=True, name="dome"))
@@ -86,14 +91,18 @@ def make_building(id_str: str, target_dim: float) -> Model:
         rig.set_ops(p_dish, "Idle", [spin(1, 1)])
         rig.set_ops(p_dish, "Move", [spin(1, 1)])
 
-        parts.append(P(box, 22.0, 34.0, 22.0, part=p_main, at=(0.0, 17.0, 0.0), trim="concrete_panel", keep=True, name="tower"))
-        parts.append(P(box, 22.2, 28.0, 18.0, part=p_main, at=(0.0, 17.0, 0.0), trim="glass_window", keep=True, name="glass"))
-        parts.append(P(box, 22.4, 3.5, 22.4, part=p_main, at=(0.0, 31.0, 0.0), trim="cloth_tunic", team=True, keep=True, name="team_stripe"))
-        # 4 Corner columns
-        for cx, cz in ((-10.5, -10.5), (-10.5, 10.5), (10.5, -10.5), (10.5, 10.5)):
-            parts.append(P(cylinder, 1.0, 1.0, 34.0, part=p_main, at=(cx, 17.0, cz), trim="steel_plain", keep=True, name="col"))
-        parts.append(P(cylinder, 0.4, 0.1, 8.0, part=p_main, at=(-4.0, 38.0, -4.0), trim="steel_plain", keep=True, name="antenna"))
-        parts.append(P(cylinder, 2.2, 2.2, 0.5, part=p_dish, at=(4.0, 36.0, 4.0), trim="hazard_stripe", keep=True, name="dish"))
+        # Stepped granite civic plaza + modern twin-wing podium + glass curtain skyscraper + spire
+        parts.append(P(box, 36.0, 2.4, 32.0, part=p_main, at=(0.0, 1.2, 0.0), trim="stone_smooth", keep=True, name="plaza"))
+        parts.append(P(box, 30.0, 7.2, 24.0, part=p_main, at=(0.0, 6.0, 0.0), trim="concrete_panel", keep=True, name="podium"))
+        parts.append(P(box, 30.4, 4.4, 20.0, part=p_main, at=(0.0, 6.2, 0.0), trim="glass_window", keep=False, name="podium_glass"))
+        parts.append(P(taper_box, 20.0, 18.0, 15.0, 14.0, 22.0, part=p_main, at=(0.0, 20.6, 0.0), trim="glass_window", keep=True, name="tower"))
+        parts.append(P(taper_box, 14.0, 13.0, 10.0, 9.0, 7.5, part=p_main, at=(0.0, 35.3, 0.0), trim="concrete_panel", keep=True, name="crown"))
+        parts.append(P(box, 20.6, 2.8, 18.6, part=p_main, at=(0.0, 11.2, 0.0), trim="cloth_tunic", team=True, keep=True, name="team_band"))
+        parts.append(P(box, 14.6, 2.2, 13.6, part=p_main, at=(0.0, 32.6, 0.0), trim="cloth_tunic", team=True, keep=False, name="team_crown"))
+        for cx, cz in ((-9.2, -8.2), (-9.2, 8.2), (9.2, -8.2), (9.2, 8.2)):
+            parts.append(P(cylinder, 0.85, 0.65, 29.0, part=p_main, at=(cx, 17.0, cz), trim="steel_plain", keep=False, name="col"))
+        parts.append(P(cylinder, 0.55, 0.10, 9.5, part=p_main, at=(0.0, 43.5, 0.0), trim="gold", keep=True, name="spire"))
+        parts.append(P(cylinder, 2.0, 2.0, 0.5, part=p_dish, at=(4.0, 39.2, 4.0), trim="hazard_stripe", keep=False, name="dish"))
         hardpoints.append(Hardpoint(4, p_main, (11.0, 0.0, 0.0)))
 
     elif id_str == "bld_house":
@@ -155,14 +164,20 @@ def make_building(id_str: str, target_dim: float) -> Model:
         rig.set_ops(p_main, "Die", [sink(1, -0.45 * h), tip(2, 3.0)])
         p_decor = rig.add_part("decor", (0.0, 0.0, 0.0), parent=p_main)
 
-        parts.append(P(box, 18.4, 1.8, 18.4, part=p_main, at=(0.0, 0.9, 0.0), trim="stone_smooth", keep=True, name="plaza"))
-        # 4 Stalls on raised stone plaza
-        for sx, sz in ((-4.5, -4.5), (-4.5, 4.5), (4.5, -4.5), (4.5, 4.5)):
-            parts.append(P(box, 4.5, 2.5, 3.5, part=p_main, at=(sx, 3.05, sz), trim="wood_planks", keep=True, name="stall"))
-            parts.append(P(wedge, 3.6, 1.4, 4.6, part=p_main, at=(sx, 5.0, sz), rot=(0.0, 90.0, 0.0), trim="cloth_tunic", team=True, keep=True, name="awning"))
-        # Center plaza fountain / columns on p_decor (drops on LOD2)
-        for fx, fz in ((-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)):
-            parts.append(P(cylinder, 0.3, 0.3, 3.5, part=p_decor, at=(fx, 3.55, fz), trim="stone_smooth", keep=False, name="fountain_col"))
+        parts.append(P(box, 19.6, 1.8, 19.6, part=p_main, at=(0.0, 0.9, 0.0), trim="stone_block", keep=True, name="plaza"))
+        # Central timber-framed guild exchange hall with pitched terracotta roof
+        parts.append(P(box, 11.4, 4.8, 7.6, part=p_main, at=(0.0, 4.2, -3.4), trim="wood_planks", keep=True, name="guild_hall"))
+        parts.append(P(taper_box, 12.6, 8.8, 10.0, 1.4, 3.6, part=p_main, at=(0.0, 8.4, -3.4), trim="roof_tile", keep=True, name="guild_roof"))
+        parts.append(P(box, 11.6, 1.2, 7.8, part=p_main, at=(0.0, 5.8, -3.4), trim="cloth_tunic", team=True, keep=True, name="guild_banner"))
+        # 3 Front merchant stalls with pitched awnings & cargo crates
+        for sx, sz in ((-5.8, 4.8), (0.0, 5.4), (5.8, 4.8)):
+            parts.append(P(box, 4.2, 2.2, 3.2, part=p_main, at=(sx, 2.9, sz), trim="wood_planks", keep=True, name="stall"))
+            parts.append(P(wedge, 3.6, 1.5, 4.6, part=p_main, at=(sx, 4.75, sz), rot=(0.0, 90.0, 0.0), trim="cloth_tunic", team=True, keep=True, name="awning"))
+        # Central market fountain & cargo barrels (LOD0 detail)
+        parts.append(P(cylinder, 1.8, 1.6, 1.1, part=p_decor, at=(0.0, 2.35, 1.4), trim="stone_smooth", keep=False, name="fountain_basin"))
+        parts.append(P(cylinder, 0.45, 0.30, 2.6, part=p_decor, at=(0.0, 3.4, 1.4), trim="stone_smooth", keep=False, name="fountain_spire"))
+        for cx, cz in ((-8.4, -8.4), (8.4, -8.4), (-8.4, 8.4), (8.4, 8.4)):
+            parts.append(P(cylinder, 0.45, 0.38, 3.2, part=p_decor, at=(cx, 3.4, cz), trim="stone_block", keep=False, name="plaza_post"))
 
     elif id_str == "bld_barracks":
         h = 10.0
@@ -245,7 +260,11 @@ def make_building(id_str: str, target_dim: float) -> Model:
         h = 16.0
         rig.set_ops(p_main, "Die", [sink(1, -0.45 * h), tip(2, 3.0)])
         parts.append(P(cylinder, 2.5, 2.0, 14.5, part=p_main, at=(0.0, 7.25, 0.0), trim="stone_block", keep=True, name="tower_body"))
+        p_decor = rig.add_part("decor", (0.0, 0.0, 0.0), parent=p_main)
         parts.append(P(cylinder, 2.7, 2.7, 1.5, part=p_main, at=(0.0, 15.25, 0.0), trim="stone_smooth", keep=True, name="battlement"))
+        for ang in (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0):
+            rr = math.radians(ang)
+            parts.append(P(box, 0.75, 1.0, 0.75, part=p_decor, at=(2.35 * math.cos(rr), 16.5, 2.35 * math.sin(rr)), trim="stone_block", keep=False, name="merlon"))
         parts.append(P(box, 1.4, 5.0, 0.1, part=p_main, at=(0.0, 8.5, 2.2), trim="cloth_tunic", team=True, keep=True, name="banner"))
         # 3 Buttress pillars offset radially
         for rot_y in (0.0, 120.0, 240.0):

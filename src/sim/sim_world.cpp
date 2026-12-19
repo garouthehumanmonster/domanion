@@ -27,6 +27,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     state_->strategic.init();
     state_->fow.init();
     state_->resource_nodes.init();
+    state_->transports.init();
     std::memset(state_->territory_owner, 0, sizeof(state_->territory_owner));
 
     auto cmd_res = cmd_bus_.init(match_arena);
@@ -191,13 +192,15 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                     break;
                 }
                 case CommandType::ConstructBuilding: {
+                    const auto btype = static_cast<BuildingType>(cmd.param_id & 0xFFu);
+                    const auto wtype = static_cast<WonderType>((cmd.param_id >> 8u) & 0xFFu);
                     (void)building_place(
                         world->state_->buildings, entities,
                         world->state_->players, world->state_->techs,
                         world->state_->territory_owner,
-                        cmd.player_id, static_cast<BuildingType>(cmd.param_id),
+                        cmd.player_id, btype,
                         cmd.target_xz, false,
-                        world->surface_grid_, world->game_db_);
+                        world->surface_grid_, world->game_db_, wtype);
                     break;
                 }
                 case CommandType::TrainUnit: {
@@ -215,7 +218,9 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                             world->state_->players[cmd.player_id],
                             world->state_->techs[cmd.player_id],
                             static_cast<u8>(cmd.param_id),
-                            world->game_db_);
+                            world->game_db_,
+                            &world->state_->buildings,
+                            cmd.player_id);
                     }
                     break;
                 }
@@ -320,6 +325,16 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                         }
                         entities.flags[d] |= EntityFlags::Moving;
                     }
+                    break;
+                }
+                case CommandType::EmbarkTransport: {
+                    (void)transport_embark_unit(
+                        world->state_->transports, entities, cmd.target, cmd.subject);
+                    break;
+                }
+                case CommandType::DisembarkTransport: {
+                    world->state_->total_spawned += transport_disembark_all(
+                        world->state_->transports, entities, cmd.subject, cmd.target_xz, world->surface_grid_);
                     break;
                 }
                 case CommandType::Nop:
@@ -628,7 +643,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             CombatTickStats cstats{};
             step_active_defense_intercepts(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
             step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats,
-                                  world->state_->players, world->state_->current_tick);
+                                  world->state_->players, world->state_->current_tick, &world->state_->buildings);
         }
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
         world->state_->total_spawned += buildings_step_tick(
@@ -637,6 +652,12 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             world->state_->territory_owner, world->surface_grid_, world->game_db_);
         if ((world->state_->current_tick % 20u) == 0u) {
             (void)step_general_craft_and_aura_tick(world->state_->entities);
+            world->state_->total_spawned += step_patriot_respawn_and_auras_1hz(
+                world->state_->buildings, world->state_->entities, world->state_->players);
+            world->state_->total_spawned += step_wonders_periodic_1hz(
+                world->state_->buildings, world->state_->entities, world->state_->players, world->state_->current_tick);
+            (void)step_fishing_boats_1hz(world->state_->entities, world->state_->players, world->surface_grid_);
+            transport_prune_dead(world->state_->transports, world->state_->entities);
             // Aircraft fuel (Craft) drain & automatic RTB to nearest friendly Airbase
             EntityStore& ents = world->state_->entities;
             const BuildingStore& bldgs = world->state_->buildings;

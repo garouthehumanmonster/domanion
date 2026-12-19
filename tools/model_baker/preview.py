@@ -12,7 +12,7 @@ from model import Model
 import trims
 
 SHEET_COLS = 12
-SHEET_ROWS = 6
+SHEET_ROWS = 9
 TILE_SIZE = 160
 IMG_W = SHEET_COLS * TILE_SIZE  # 1920
 IMG_H = SHEET_ROWS * TILE_SIZE  # 960
@@ -164,14 +164,16 @@ def _render_tile(
 
 
 def write_preview(path_png: str, models: list[Model]) -> None:
-    """Render a 1920x960 orthographic contact sheet of all models."""
-    img = np.zeros((IMG_H, IMG_W, 3), dtype=np.uint8)
+    """Render an orthographic contact sheet of all models."""
+    rows = max(6, math.ceil(len(models) / SHEET_COLS))
+    img_h = rows * TILE_SIZE
+    img = np.zeros((img_h, IMG_W, 3), dtype=np.uint8)
     img[:, :] = BG_COLOR
-    zbuf = np.full((IMG_H, IMG_W), -1e9, dtype=np.float32)
+    zbuf = np.full((img_h, IMG_W), -1e9, dtype=np.float32)
 
     # Draw grid borders
     for c in range(SHEET_COLS):
-        for r in range(SHEET_ROWS):
+        for r in range(rows):
             x0 = c * TILE_SIZE
             x1 = x0 + TILE_SIZE
             y0 = r * TILE_SIZE
@@ -182,7 +184,7 @@ def write_preview(path_png: str, models: list[Model]) -> None:
             img[y0:y1, x1 - 1] = BORDER_COLOR
 
     for idx, m in enumerate(models):
-        if idx >= SHEET_COLS * SHEET_ROWS:
+        if idx >= SHEET_COLS * rows:
             break
         c = idx % SHEET_COLS
         r = idx // SHEET_COLS

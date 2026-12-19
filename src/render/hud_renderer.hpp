@@ -81,6 +81,11 @@ public:
     void panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px = 1.5f) noexcept;
     void ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept;
     void icon(float x, float y, float size, u32 icon_idx, Vec4 color) noexcept;
+    bool load_art_textures(VramLedger& ledger, const char* icons_ppm_path, const char* title_ppm_path) noexcept;
+    bool has_art_icons() const noexcept { return art_icons_tex_.id() != 0u; }
+    bool has_title_art() const noexcept { return title_art_tex_.id() != 0u; }
+    void art_icon(float x, float y, float size, u32 cell_0_to_15, Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept;
+    void title_backdrop(float x, float y, float w, float h, Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept;
     void text(float x, float y, float scale, Vec4 color, const char* str) noexcept;
     void flush(const ShaderLibrary& shaders) noexcept;
 
@@ -106,6 +111,8 @@ private:
     void push_quad(const HudQuad& q) noexcept;
 
     GpuTexture font_tex_;
+    GpuTexture art_icons_tex_;
+    GpuTexture title_art_tex_;
     GpuBuffer  quad_ssbo_;
     HudQuad    quads_[HUD_MAX_QUADS]{};
     u32        msdf_tex_id_{0u};

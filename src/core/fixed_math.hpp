@@ -564,7 +564,7 @@ RON_FORCE_INLINE Angle16 atan2_bam(i64 z_sin, i64 x_cos) noexcept {
         cur_x = static_cast<i64>(ax >> rshift);
         cur_z = static_cast<i64>(az >> rshift);
     } else {
-        const int s = std::clamp(47 - std::bit_width(m), 0, 47);
+        const int s = std::clamp(47 - static_cast<int>(std::bit_width(m)), 0, 47);
         cur_x = static_cast<i64>(ax << s);
         cur_z = static_cast<i64>(az << s);
     }

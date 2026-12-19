@@ -69,11 +69,31 @@ def make_ship(
             part=p_hull, at=(-length * 0.05, freeboard - 0.1, 0.0),
             trim="wood_planks", keep=True, name="deck"
         ))
-        # Mast (static)
+        # Mast, yardarm, billowing cream sail + team emblem stripe, and stern castle
         parts.append(P(
-            cylinder, 0.2, 0.15, 8.0,
-            part=p_hull, at=(0.0, freeboard + 4.0, 0.0),
+            cylinder, 0.22, 0.15, 9.2,
+            part=p_hull, at=(0.0, freeboard + 4.6, 0.0),
             trim="wood_log", keep=True, name="mast"
+        ))
+        parts.append(P(
+            cylinder, 0.12, 0.10, beam * 1.45,
+            part=p_hull, at=(0.35, freeboard + 7.8, 0.0), rot=(90.0, 0.0, 0.0),
+            trim="wood_log", keep=False, name="yardarm"
+        ))
+        parts.append(P(
+            taper_box, 0.35, beam * 1.32, 0.22, beam * 1.18, 5.4,
+            part=p_hull, at=(0.65, freeboard + 5.1, 0.0), rot=(0.0, 0.0, -8.0),
+            trim="stone_smooth", keep=True, name="galley_sail"
+        ))
+        parts.append(P(
+            box, 0.40, 1.35, beam * 1.24,
+            part=p_hull, at=(0.68, freeboard + 5.2, 0.0), rot=(0.0, 0.0, -8.0),
+            trim="cloth_tunic", team=True, keep=False, name="galley_sail_band"
+        ))
+        parts.append(P(
+            taper_box, length * 0.18, beam * 0.78, length * 0.14, beam * 0.62, 1.8,
+            part=p_hull, at=(-length * 0.36, freeboard + 0.9, 0.0),
+            trim="wood_planks", keep=False, name="stern_castle"
         ))
         # Oars: left (part 1) and right (part 2)
         p_oars_l = rig.add_part("oars_left", (0.0, freeboard, b), parent=p_hull)
@@ -161,18 +181,45 @@ def make_ship(
         p_sails = rig.add_part("sails", (0.0, freeboard + 6.0, 0.0), parent=p_hull)
         rig.set_ops(p_sails, "Idle", [sway(2, 1.5, 1)])
 
-        # 3 Masts and Sails
-        for mx in (-length * 0.20, length * 0.05, length * 0.25):
+        # Bowsprit & gilded stern lantern
+        parts.append(P(
+            cylinder, 0.26, 0.14, 7.5,
+            part=p_hull, at=(length * 0.50, freeboard + 2.4, 0.0), rot=(0.0, 0.0, -68.0),
+            trim="wood_log", keep=False, name="bowsprit"
+        ))
+        parts.append(P(
+            box, 1.2, 1.8, 1.2,
+            part=p_hull, at=(-length * 0.47, freeboard + 3.4, 0.0),
+            trim="gold", keep=False, name="stern_lantern"
+        ))
+        # 3 Masts with billowing multi-tier cream canvas sails & team pennants
+        for idx_m, (mx, mh, sw) in enumerate((
+            (-length * 0.20, 13.5, beam * 1.05),
+            (length * 0.04,  17.5, beam * 1.38),
+            (length * 0.26,  14.5, beam * 1.12),
+        )):
             parts.append(P(
-                cylinder, 0.35, 0.20, 14.0,
-                part=p_hull, at=(mx, freeboard + 7.0, 0.0),
-                trim="wood_log", keep=True, name="mast"
+                cylinder, 0.36, 0.18, mh,
+                part=p_hull, at=(mx, freeboard + mh * 0.5, 0.0),
+                trim="wood_log", keep=True, name=f"mast_{idx_m}"
             ))
-            # Sail cloth
+            # Lower main course billowing sail
             parts.append(P(
-                box, 0.10, 8.0, beam * 0.90,
-                part=p_sails, at=(mx, freeboard + 7.0, 0.0),
-                trim="cloth_dark", keep=True, name="sail"
+                taper_box, 0.55, sw, 0.35, sw * 0.88, mh * 0.42,
+                part=p_sails, at=(mx + 0.55, freeboard + mh * 0.38, 0.0), rot=(0.0, 0.0, -7.0),
+                trim="stone_smooth", keep=True, name=f"sail_low_{idx_m}"
+            ))
+            # Upper topsail
+            parts.append(P(
+                taper_box, 0.42, sw * 0.78, 0.25, sw * 0.62, mh * 0.28,
+                part=p_sails, at=(mx + 0.42, freeboard + mh * 0.74, 0.0), rot=(0.0, 0.0, -5.0),
+                trim="stone_smooth", keep=False, name=f"sail_top_{idx_m}"
+            ))
+            # Team pennant at masthead
+            parts.append(P(
+                box, 2.2, 0.65, 0.12,
+                part=p_sails, at=(mx - 1.1, freeboard + mh - 0.5, 0.0),
+                trim="cloth_tunic", team=True, keep=False, name=f"pennant_{idx_m}"
             ))
         hardpoints.append(Hardpoint(0, p_turr_a, (length * 0.15 + 2.8, freeboard + 1.0, 0.0)))
 
@@ -336,12 +383,28 @@ def make_ship(
             part=p_hull, at=(0.0, freeboard + 2.05, -deck_w * 0.10),
             trim="cloth_tunic", team=True, keep=True, name="runway_stripe"
         ))
-        # Island superstructure (starboard +Z)
+        # Island superstructure (starboard +Z) with bridge glass & parked carrier jets
         parts.append(P(
-            taper_box, length * 0.12, 6.0, length * 0.09, 5.0, 8.0,
-            part=p_hull, at=(length * 0.05, freeboard + 6.0, deck_w * 0.38),
+            taper_box, length * 0.13, 6.4, length * 0.10, 5.2, 9.0,
+            part=p_hull, at=(length * 0.05, freeboard + 6.5, deck_w * 0.38),
             trim="armor_grey", keep=True, name="island"
         ))
+        parts.append(P(
+            box, length * 0.09, 1.8, 5.6,
+            part=p_hull, at=(length * 0.06, freeboard + 9.2, deck_w * 0.38),
+            trim="glass_window", keep=False, name="island_glass"
+        ))
+        for jx, jz in ((length * 0.28, deck_w * 0.22), (length * 0.18, deck_w * 0.24), (length * 0.08, -deck_w * 0.26), (-length * 0.18, -deck_w * 0.26), (-length * 0.30, deck_w * 0.22)):
+            parts.append(P(
+                taper_box, 14.0, 4.2, 6.0, 1.6, 2.2,
+                part=p_hull, at=(jx, freeboard + 3.2, jz),
+                trim="steel_plain", keep=False, name="deck_jet_body"
+            ))
+            parts.append(P(
+                box, 4.5, 0.5, 11.5,
+                part=p_hull, at=(jx - 1.5, freeboard + 2.9, jz),
+                trim="armor_grey", keep=False, name="deck_jet_wing"
+            ))
         # Island radar (part 3)
         p_radar = rig.add_part("radar", (length * 0.05, freeboard + 11.5, deck_w * 0.38), parent=p_hull)
         rig.set_ops(p_radar, "Idle", [spin(1, 1)])
@@ -349,7 +412,7 @@ def make_ship(
         parts.append(P(
             box, 1.5, 0.8, 5.0,
             part=p_radar, at=(length * 0.05, freeboard + 11.5, deck_w * 0.38),
-            trim="hazard_stripe", keep=True, name="carrier_radar"
+            trim="hazard_stripe", keep=False, name="carrier_radar"
         ))
         # Defense turrets
         p_turr_a = rig.add_part("turret_a", (length * 0.42, freeboard - 1.0, -deck_w * 0.45), parent=p_hull)
@@ -362,12 +425,12 @@ def make_ship(
         for p_t, pos in ((p_turr_a, (length * 0.42, freeboard - 1.0, -deck_w * 0.45)), (p_turr_b, (-length * 0.42, freeboard - 1.0, deck_w * 0.45))):
             parts.append(P(
                 cylinder, 2.0, 1.8, 1.4,
-                part=p_t, at=pos, trim="steel_worn", keep=True, name="ciws_mount"
+                part=p_t, at=pos, trim="steel_worn", keep=False, name="ciws_mount"
             ))
             parts.append(P(
                 cylinder, 0.25, 0.25, 3.0,
                 part=p_t, at=(pos[0] + 1.5, pos[1] + 0.3, pos[2]), rot=(0.0, 0.0, -90.0),
-                trim="steel_worn", keep=True, name="ciws_barrel"
+                trim="steel_worn", keep=False, name="ciws_barrel"
             ))
         hardpoints.append(Hardpoint(0, p_turr_a, (length * 0.42 + 3.0, freeboard - 0.7, -deck_w * 0.45)))
 

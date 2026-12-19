@@ -1,7 +1,9 @@
 #version 460 core
 
 layout(binding = TEX_MSDF)     uniform sampler2D u_msdf_atlas;
-layout(binding = TEX_HUD_FONT) uniform sampler2D u_hud_font;
+layout(binding = TEX_HUD_FONT)  uniform sampler2D u_hud_font;
+layout(binding = TEX_HUD_ART)   uniform sampler2D u_hud_art;
+layout(binding = TEX_HUD_TITLE) uniform sampler2D u_hud_title;
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec4 v_color;
@@ -41,9 +43,17 @@ void main() {
         float alpha = clamp(screen_px_dist + 0.5, 0.0, 1.0) * v_color.a;
         if (alpha <= 0.004) discard;
         frag_color = vec4(v_color.rgb, alpha);
-    } else {
+    } else if (v_mode < 3.5) {
         // Fallback 5x7 bitmap font (when UiAtlas is not bound)
         float mask = texture(u_hud_font, v_uv).r;
         frag_color = vec4(v_color.rgb, v_color.a * mask);
+    } else if (v_mode < 4.5) {
+        // 2026 Painted 4x4 RTS Icon Atlas (TEX_HUD_ART)
+        vec4 texel = texture(u_hud_art, v_uv);
+        frag_color = texel * v_color;
+    } else {
+        // 2026 Painted Title Screen Key Art (TEX_HUD_TITLE)
+        vec4 texel = texture(u_hud_title, v_uv);
+        frag_color = texel * v_color;
     }
 }

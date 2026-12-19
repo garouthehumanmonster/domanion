@@ -42,12 +42,17 @@ def make_mounted(id_str: str, target_dim: float, kind: str) -> Model:
     parts = []
     horse_trim = "leather" if kind == "lance" else "armor_grey"
     parts.append(P(
-        box, 2.0 * s, 0.7 * s, 0.55 * s,
-        part=p_body, at=(0.0, 1.2 * s, 0.0), trim=horse_trim, keep=True, name="horse_body"
+        taper_box, 1.85 * s, 0.56 * s, 2.05 * s, 0.52 * s, 0.68 * s,
+        part=p_body, at=(0.0, 1.20 * s, 0.0), trim=horse_trim, keep=True, name="horse_body"
     ))
     parts.append(P(
-        box, 0.9 * s, 0.72 * s, 0.57 * s,
-        part=p_body, at=(0.0, 1.2 * s, 0.0), trim="cloth_tunic", team=True, keep=True, name="blanket"
+        taper_box, 1.05 * s, 0.60 * s, 0.95 * s, 0.58 * s, 0.72 * s,
+        part=p_body, at=(0.0, 1.22 * s, 0.0), trim="cloth_tunic", team=True, keep=True, name="blanket"
+    ))
+    parts.append(P(
+        taper_box, 0.22 * s, 0.14 * s, 0.10 * s, 0.08 * s, 0.65 * s,
+        part=p_body, at=(-1.12 * s, 1.00 * s, 0.0), rot=(0.0, 0.0, 28.0),
+        trim="cloth_dark", keep=False, name="horse_tail"
     ))
 
     def make_legs_f(lod: int) -> Piece:
@@ -244,10 +249,23 @@ def make_tracked(spec: TrackedSpec) -> Model:
     parts = []
     track_w = 0.55 * s
 
-    # Main hull body
+    # Main sloped armored hull + front glacis wedge + armored side skirts
     parts.append(P(
-        box, hx, hy, hz - 2 * track_w,
+        taper_box, hx, hz - 1.6 * track_w, hx * 0.90, hz - 2.0 * track_w, hy,
         part=p_hull, at=(0.0, 0.3 * s + hy / 2.0, 0.0), trim=spec.trim_hull, keep=True, name="hull"
+    ))
+    parts.append(P(
+        wedge, hx * 0.24, hy * 0.72, hz - 1.8 * track_w,
+        part=p_hull, at=(hx * 0.56, 0.3 * s + hy * 0.36, 0.0), rot=(0.0, 180.0, 0.0),
+        trim=spec.trim_hull, keep=False, name="glacis"
+    ))
+    parts.append(P(
+        box, hx * 1.02, hy * 0.38, 0.08 * s,
+        part=p_hull, at=(0.0, 0.48 * s, hz * 0.50), trim=spec.trim_hull, keep=False, name="skirt_l"
+    ))
+    parts.append(P(
+        box, hx * 1.02, hy * 0.38, 0.08 * s,
+        part=p_hull, at=(0.0, 0.48 * s, -hz * 0.50), trim=spec.trim_hull, keep=False, name="skirt_r"
     ))
     # Team stripes on flanks
     parts.append(P(
@@ -282,10 +300,20 @@ def make_tracked(spec: TrackedSpec) -> Model:
 
     parts.append(Part(part=p_hull, make=make_tracks, keep=True, trim="rubber_tread", scroll=True, name="tracks"))
 
-    # Turret
+    # Angled composite turret + commander cupola + gun mantlet
     parts.append(P(
-        taper_box, tx, tz, tx * 0.8, tz * 0.8, ty,
+        taper_box, tx, tz, tx * 0.78, tz * 0.78, ty,
         part=p_turret, at=(0.0, 0.3 * s + hy + ty / 2.0, 0.0), trim=spec.trim_hull, keep=True, name="turret"
+    ))
+    parts.append(P(
+        cylinder, tz * 0.16, tz * 0.15, ty * 0.32,
+        part=p_turret, at=(-tx * 0.16, 0.3 * s + hy + ty + ty * 0.14, tz * 0.18),
+        trim="steel_worn", keep=False, name="cupola"
+    ))
+    parts.append(P(
+        box, tx * 0.18, ty * 0.46, tz * 0.44,
+        part=p_turret, at=(tx * 0.46, 0.3 * s + hy + ty * 0.50, 0.0),
+        trim="steel_worn", keep=False, name="mantlet"
     ))
 
     # Barrel

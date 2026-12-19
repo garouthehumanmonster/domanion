@@ -156,9 +156,14 @@ void strategic_evaluate_victory(
     u8 best_wonder_pid = 0xFFu;
     u8 best_wonders = 0u;
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
-        if (players[pid].alive != 0u && players[pid].wonder_count > best_wonders) {
-            best_wonders = players[pid].wonder_count;
-            best_wonder_pid = static_cast<u8>(pid);
+        if (players[pid].alive == 0u) continue;
+        const u8 wpts = buildings.player_wonder_points[pid];
+        if (wpts >= WONDER_VICTORY_POINTS_REQUIRED || players[pid].wonder_count >= 4u) {
+            const u8 metric = (wpts >= WONDER_VICTORY_POINTS_REQUIRED) ? wpts : players[pid].wonder_count;
+            if (metric > best_wonders) {
+                best_wonders = metric;
+                best_wonder_pid = static_cast<u8>(pid);
+            }
         }
     }
     if (best_wonder_pid != 0xFFu) {
@@ -214,7 +219,8 @@ u32 ai_step_3tier_readonly(
     const SimState& state,
     u8 ai_player_id,
     u32 execute_tick,
-    CommandBus& out_bus) noexcept
+    CommandBus& out_bus,
+    const u8* surface_grid_or_null) noexcept
 {
     if (ai_player_id >= MAX_PLAYERS) return 0u;
     if (state.strategic.match_over != 0u) return 0u;
@@ -222,9 +228,10 @@ u32 ai_step_3tier_readonly(
     const TechState& tech = state.techs[ai_player_id];
     if (econ.alive == 0u) return 0u;
 
-    // Difficulty-scaled deterministic cadence: Easy=40 ticks, Normal=20 ticks, Hard=10 ticks
-    const u32 cadence = (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Easy)) ? 40u
-                      : (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Hard)) ? 10u : 20u;
+    // Sprint 8: 4 calibrated difficulty tiers (Easy=40t, Moderate=20t, Tough=10t, Tougher=5t)
+    const u32 cadence = (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Easy))    ? 40u
+                      : (econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Tougher)) ? 5u
+                      : (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Tough))   ? 10u : 20u;
     if ((state.current_tick % cadence) != static_cast<u32>(ai_player_id % cadence)) {
         return 0u;
     }
@@ -232,10 +239,10 @@ u32 ai_step_3tier_readonly(
     u32 issued = 0u;
 
     // Scan own buildings & locate production facilities
-    u32 city_count = 0u, farm_count = 0u, lumber_count = 0u, mine_count = 0u;
-    u32 market_count = 0u, uni_count = 0u, senate_count = 0u, wonder_count = 0u;
+    u32 city_count = 0u, farm_count = 0u, lumber_count = 0u, mine_count = 0u, oil_count = 0u;
+    u32 market_count = 0u, uni_count = 0u, senate_count = 0u, wonder_count = 0u, fort_count = 0u, dock_count = 0u;
     u32 armor_count = 0u, airbase_count = 0u, silo_count = 0u;
-    u32 city_uid = 0u, barracks_uid = 0u, armor_uid = 0u, airbase_uid = 0u;
+    u32 city_uid = 0u, barracks_uid = 0u, armor_uid = 0u, airbase_uid = 0u, market_uid = 0u, dock_uid = 0u;
     bool has_ready_silo = false;
     Vec2fx capital_xz{ fx32::from_int(500 + static_cast<i32>(ai_player_id) * 400), fx32::from_int(500) };
 
@@ -250,7 +257,10 @@ u32 ai_step_3tier_readonly(
         } else if (bt == BuildingType::Farm)         { farm_count++; }
         else if (bt == BuildingType::LumberCamp)     { lumber_count++; }
         else if (bt == BuildingType::Mine)           { mine_count++; }
-        else if (bt == BuildingType::Market)         { market_count++; }
+        else if (bt == BuildingType::OilWell)        { oil_count++; }
+        else if (bt == BuildingType::Fort)           { fort_count++; }
+        else if (bt == BuildingType::Dock)           { dock_count++; if (done && dock_uid == 0u && state.buildings.train_queue_count[b] < 2u) dock_uid = state.buildings.uid[b]; }
+        else if (bt == BuildingType::Market)         { market_count++; if (done && market_uid == 0u && state.buildings.train_queue_count[b] < 2u) market_uid = state.buildings.uid[b]; }
         else if (bt == BuildingType::University)     { uni_count++; }
         else if (bt == BuildingType::Senate)         { senate_count++; }
         else if (bt == BuildingType::Wonder)         { wonder_count++; }
@@ -270,15 +280,22 @@ u32 ai_step_3tier_readonly(
 
     // Count own units by role for combined-arms composition
     u32 citizen_cnt = 0u, general_cnt = 0u, wagon_cnt = 0u, cav_cnt = 0u, inf_cnt = 0u;
+    u32 scout_cnt = 0u, merchant_cnt = 0u, naval_cnt = 0u;
+    EntityHandle idle_scout = NULL_ENTITY;
+    EntityHandle idle_merchant = NULL_ENTITY;
     for (u32 d = 0u; d < state.entities.active_count; ++d) {
         if ((state.entities.flags[d] & EntityFlags::Alive) == 0u) continue;
         if (state.entities.player_id[d] != ai_player_id) continue;
         const u16 a = state.entities.archetype_id[d];
+        const bool is_idle = (state.entities.current_order[d] == static_cast<u8>(OrderType::Idle));
         if (a == ARCHETYPE_CITIZEN) citizen_cnt++;
         else if (a == ARCHETYPE_GENERAL) general_cnt++;
         else if (a == ARCHETYPE_SUPPLY_WAGON) wagon_cnt++;
         else if (a == ARCHETYPE_CAVALRY) cav_cnt++;
         else if (a == ARCHETYPE_INFANTRY) inf_cnt++;
+        else if (a == ARCHETYPE_SCOUT) { scout_cnt++; if (is_idle && idle_scout.is_null()) idle_scout = state.entities.handle[d]; }
+        else if (a == ARCHETYPE_MERCHANT) { merchant_cnt++; if (is_idle && idle_merchant.is_null()) idle_merchant = state.entities.handle[d]; }
+        else if (a == ARCHETYPE_WARSHIP || a == ARCHETYPE_FISHING_BOAT) naval_cnt++;
     }
 
     // Locate nearest HOSTILE enemy capital / unit (respecting diplomacy!)
@@ -323,36 +340,144 @@ u32 ai_step_3tier_readonly(
         return false;
     };
 
-    // --- TIER 1: Economy / Macro Build Order ---
-    const u32 target_farms = (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Hard)) ? 3u : 2u;
+    auto try_build_at = [&](BuildingType bt, Vec2fx pos_xz, u8 wonder_variant = 0u) -> bool {
+        if (tech.current_age < get_building_spec(bt).min_age && bt != BuildingType::Wonder) return false;
+        const ResourceBundle cost = (bt == BuildingType::Wonder && wonder_variant > 0u)
+            ? get_wonder_spec(static_cast<WonderType>(wonder_variant)).cost
+            : compute_escalated_building_cost(state.buildings, ai_player_id, bt);
+        if (!econ_can_afford(econ, cost)) return false;
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick;
+        cmd.player_id    = ai_player_id;
+        cmd.type         = CommandType::ConstructBuilding;
+        cmd.param_id     = static_cast<u16>(static_cast<u16>(bt) | (static_cast<u16>(wonder_variant) << 8u));
+        cmd.target_xz    = pos_xz;
+        if (out_bus.enqueue(cmd).is_ok()) { issued++; return true; }
+        return false;
+    };
+
+    auto find_nearest_node = [&](ResourceNodeKind want, bool unclaimed_only, Vec2fx& out_xz) -> bool {
+        i64 best_dsq = 0x7FFFFFFFFFFFFFFFLL;
+        bool found = false;
+        for (u32 ni = 0u; ni < state.resource_nodes.active_count; ++ni) {
+            if (state.resource_nodes.amount_remaining[ni] == 0u) continue;
+            if (static_cast<ResourceNodeKind>(state.resource_nodes.kind[ni]) != want) continue;
+            if (unclaimed_only && state.resource_nodes.claimed[ni] != 0u) continue;
+            const Vec2fx np = state.resource_nodes.pos_xz[ni];
+            const i64 dsq = (np - capital_xz).length_sq().raw;
+            if (dsq < best_dsq) { best_dsq = dsq; out_xz = np; found = true; }
+        }
+        return found;
+    };
+
+    // Reactive Town Alarm when under attack near capital
+    const bool recently_attacked = (econ.under_attack_tick > 0u && state.current_tick <= econ.under_attack_tick + 100u);
+    if (recently_attacked && econ.town_alarm_active == 0u && econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Moderate)) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::TownAlarm; cmd.sub_param = 1u;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
+    } else if (!recently_attacked && econ.town_alarm_active != 0u) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::TownAlarm; cmd.sub_param = 0u;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
+    }
+
+    // --- TIER 1: Terrain- & Resource-Aware RoN Economy / Macro Build Order ---
+    const u32 farms_per_city = (econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Tougher)) ? 5u
+                             : (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Tough))   ? 4u
+                             : (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Moderate))? 3u : 2u;
+    const u32 target_farms = (city_count > 0u ? city_count : 1u) * farms_per_city;
+    const u8 gov_mask = state.buildings.gov_tier_mask[ai_player_id];
+    const bool need_gov_c = (senate_count > 0u && (gov_mask & 0x03u) == 0u);
+    const bool need_gov_g = (senate_count > 0u && tech.current_age >= 3u && (gov_mask & 0x0Cu) == 0u);
+    const bool need_gov_i = (senate_count > 0u && tech.current_age >= 5u && (gov_mask & 0x30u) == 0u);
+
+    Vec2fx node_xz{};
     if (city_count == 0u) {
         try_build(BuildingType::CityCenter, 0, 0);
     } else if (farm_count < target_farms) {
-        try_build(BuildingType::Farm, 30 + static_cast<i32>(farm_count) * 20, 0);
+        static constexpr i32 FARM_OX[5] = { 28, 46, 28, -28, -46 };
+        static constexpr i32 FARM_OZ[5] = {  0, 18, -22,  0, -18 };
+        const u32 fi = farm_count % 5u;
+        try_build(BuildingType::Farm, FARM_OX[fi], FARM_OZ[fi]);
     } else if (lumber_count == 0u) {
-        try_build(BuildingType::LumberCamp, -32, 18);
+        if (find_nearest_node(ResourceNodeKind::TimberForest, false, node_xz) &&
+            territory_owner_at_world(state.territory_owner, node_xz) == static_cast<u8>(ai_player_id + 1u)) {
+            try_build_at(BuildingType::LumberCamp, Vec2fx{ node_xz.x + fx32::from_int(10), node_xz.z });
+        } else {
+            try_build(BuildingType::LumberCamp, -32, 18);
+        }
     } else if (barracks_uid == 0u) {
         try_build(BuildingType::Barracks, 0, 35);
     } else if (mine_count == 0u) {
-        try_build(BuildingType::Mine, -34, -22);
+        if (find_nearest_node(ResourceNodeKind::MetalMountain, false, node_xz) &&
+            territory_owner_at_world(state.territory_owner, node_xz) == static_cast<u8>(ai_player_id + 1u)) {
+            try_build_at(BuildingType::Mine, Vec2fx{ node_xz.x + fx32::from_int(10), node_xz.z });
+        } else {
+            try_build(BuildingType::Mine, -34, -22);
+        }
     } else if (market_count == 0u) {
         try_build(BuildingType::Market, 32, -28);
     } else if (tech.current_age >= 1u && uni_count == 0u) {
         try_build(BuildingType::University, -28, 36);
     } else if (tech.current_age >= 1u && senate_count == 0u) {
         try_build(BuildingType::Senate, 36, 36);
-    } else if (senate_count > 0u && econ.government_type == 0u) {
+    } else if (need_gov_c || need_gov_g || need_gov_i) {
         SimCommand cmd{};
         cmd.execute_tick = execute_tick;
         cmd.player_id    = ai_player_id;
         cmd.type         = CommandType::ChooseGovernment;
-        cmd.param_id     = static_cast<u16>((ai_player_id % 2u == 0u) ? GovernmentType::Despotism : GovernmentType::Republic);
+        if (need_gov_c)      cmd.param_id = static_cast<u16>((ai_player_id % 2u == 0u) ? GovernmentType::Despotism : GovernmentType::Republic);
+        else if (need_gov_g) cmd.param_id = static_cast<u16>((ai_player_id % 2u == 0u) ? GovernmentType::Monarchy  : GovernmentType::Democracy);
+        else                 cmd.param_id = static_cast<u16>((ai_player_id % 2u == 0u) ? GovernmentType::Socialism : GovernmentType::Capitalism);
         if (out_bus.enqueue(cmd).is_ok()) issued++;
+    } else if (tech.current_age >= 2u && fort_count == 0u && found_enemy && econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Tough)) {
+        // Place Fort on border chokepoint toward enemy capital
+        const Vec2fx dir = normalize_safe(enemy_xz - capital_xz);
+        const Vec2fx fort_xz{ capital_xz.x + dir.x * fx32::from_int(72), capital_xz.z + dir.z * fx32::from_int(72) };
+        if (territory_owner_at_world(state.territory_owner, fort_xz) == static_cast<u8>(ai_player_id + 1u)) {
+            try_build_at(BuildingType::Fort, fort_xz);
+        } else {
+            try_build(BuildingType::Fort, 42, 24);
+        }
+    } else if (tech.current_age >= 5u && oil_count == 0u) {
+        if (find_nearest_node(ResourceNodeKind::OilField, false, node_xz) &&
+            territory_owner_at_world(state.territory_owner, node_xz) == static_cast<u8>(ai_player_id + 1u)) {
+            try_build_at(BuildingType::OilWell, Vec2fx{ node_xz.x + fx32::from_int(10), node_xz.z });
+        } else {
+            try_build(BuildingType::OilWell, -40, 28);
+        }
+    } else if (dock_count == 0u && surface_grid_or_null != nullptr && econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Moderate)) {
+        // Scan for coastal cell within friendly territory to place Dock
+        const i32 cx0 = static_cast<i32>(flow_coord(capital_xz.x));
+        const i32 cz0 = static_cast<i32>(flow_coord(capital_xz.z));
+        bool placed_dock = false;
+        for (i32 r = 4; r <= 18 && !placed_dock; r += 2) {
+            for (i32 oz = -r; oz <= r && !placed_dock; oz += 2) {
+                for (i32 ox = -r; ox <= r && !placed_dock; ox += 2) {
+                    const i32 nx = cx0 + ox, nz = cz0 + oz;
+                    if (nx < 1 || nx >= static_cast<i32>(FLOW_GRID_DIM - 1u) || nz < 1 || nz >= static_cast<i32>(FLOW_GRID_DIM - 1u)) continue;
+                    const u8 s = surface_grid_or_null[flow_cell_index(static_cast<u32>(nx), static_cast<u32>(nz))];
+                    if (s == FLOW_SURF_DEEP_WATER || s == FLOW_SURF_SHALLOW_WATER) continue;
+                    const u8 s_e = surface_grid_or_null[flow_cell_index(static_cast<u32>(nx + 1), static_cast<u32>(nz))];
+                    const u8 s_w = surface_grid_or_null[flow_cell_index(static_cast<u32>(nx - 1), static_cast<u32>(nz))];
+                    if (s_e == FLOW_SURF_SHALLOW_WATER || s_e == FLOW_SURF_DEEP_WATER || s_w == FLOW_SURF_SHALLOW_WATER || s_w == FLOW_SURF_DEEP_WATER) {
+                        const Vec2fx dp{ fx32::from_int(nx * static_cast<i32>(FLOW_CELL_SIZE_M) + 4),
+                                         fx32::from_int(nz * static_cast<i32>(FLOW_CELL_SIZE_M) + 4) };
+                        if (territory_owner_at_world(state.territory_owner, dp) == static_cast<u8>(ai_player_id + 1u)) {
+                            placed_dock = try_build_at(BuildingType::Dock, dp);
+                        }
+                    }
+                }
+            }
+        }
     } else if (tech.current_age >= 5u && armor_count == 0u) {
         try_build(BuildingType::ArmorFactory, 44, -8);
     } else if (tech.current_age >= 6u && airbase_count == 0u) {
         try_build(BuildingType::Airbase, -46, -42);
-    } else if (tech.current_age >= 3u && wonder_count == 0u && econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Normal)) {
+    } else if (tech.current_age >= 1u && wonder_count < city_count && econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Moderate)) {
         try_build(BuildingType::Wonder, 48, 42);
     } else if (tech.current_age + 1u < NUM_AGES &&
                econ_can_afford(econ, get_age_spec(static_cast<u8>(tech.current_age + 1u)).advance_cost)) {
@@ -393,6 +518,52 @@ u32 ai_step_3tier_readonly(
     }
 
     // --- TIER 2: Combined-Arms Military Training ---
+    // Dispatch idle Scout to unclaimed Ancient Ruins & idle Merchant to unclaimed Rare Resource
+    if (!idle_scout.is_null() && find_nearest_node(ResourceNodeKind::AncientRuins, true, node_xz)) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::Move; cmd.subject = idle_scout; cmd.target_xz = node_xz;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
+    }
+    if (!idle_merchant.is_null()) {
+        static constexpr ResourceNodeKind RARES[4] = {
+            ResourceNodeKind::RareSilk, ResourceNodeKind::RareSpice,
+            ResourceNodeKind::RareUranium, ResourceNodeKind::RareGems
+        };
+        for (u32 rk = 0u; rk < 4u; ++rk) {
+            if (find_nearest_node(RARES[rk], true, node_xz)) {
+                SimCommand cmd{};
+                cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+                cmd.type = CommandType::Move; cmd.subject = idle_merchant; cmd.target_xz = node_xz;
+                if (out_bus.enqueue(cmd).is_ok()) issued++;
+                break;
+            }
+        }
+    }
+    // Train Merchant at Market & Fishing Boat/Warship at Dock
+    if (market_uid != 0u && merchant_cnt < 2u && econ.population_used < econ.population_cap &&
+        econ_can_afford(econ, get_unit_train_spec(ARCHETYPE_MERCHANT).cost)) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::TrainUnit; cmd.subject = EntityHandle{ market_uid }; cmd.param_id = ARCHETYPE_MERCHANT;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
+    }
+    if (dock_uid != 0u && naval_cnt < 3u && econ.population_used < econ.population_cap) {
+        const u16 nav_arch = (naval_cnt == 0u) ? ARCHETYPE_FISHING_BOAT : ARCHETYPE_WARSHIP;
+        if (econ_can_afford(econ, get_unit_train_spec(nav_arch).cost)) {
+            SimCommand cmd{};
+            cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+            cmd.type = CommandType::TrainUnit; cmd.subject = EntityHandle{ dock_uid }; cmd.param_id = nav_arch;
+            if (out_bus.enqueue(cmd).is_ok()) issued++;
+        }
+    }
+    if (city_uid != 0u && scout_cnt == 0u && citizen_cnt >= 3u && econ.population_used < econ.population_cap &&
+        econ_can_afford(econ, get_unit_train_spec(ARCHETYPE_SCOUT).cost)) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::TrainUnit; cmd.subject = EntityHandle{ city_uid }; cmd.param_id = ARCHETYPE_SCOUT;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
+    }
     if (city_uid != 0u && citizen_cnt < 5u && econ.population_used < econ.population_cap &&
         econ_can_afford(econ, get_unit_train_spec(ARCHETYPE_CITIZEN).cost)) {
         SimCommand cmd{};

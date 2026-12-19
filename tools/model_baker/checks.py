@@ -252,7 +252,7 @@ def check_m6_hardpoints_team(models: list[Model]) -> tuple[bool, list[str]]:
 
         # Specific required hardpoint checks
         # Infantry: Muzzle except worker & drone_op
-        if m.id.startswith("inf_") and m.id not in ("inf_worker", "inf_drone_op"):
+        if m.id.startswith("inf_") and m.id not in ("inf_worker", "inf_drone_op", "inf_merchant"):
             if params.HP_MUZZLE not in hp_kinds:
                 msgs.append(f"{m.id}: missing required Muzzle hardpoint")
 

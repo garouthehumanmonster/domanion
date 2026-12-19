@@ -156,15 +156,15 @@ RON_TEST(Marks_Resources) {
 
     u32 marked = 0;
     u32 excluded = 0;
-    for (u32 i = 0; i < 71; ++i) {
+    for (u32 i = 0; i < 104; ++i) {
         if (readback_marks[i].icon != 0xFFFFu) {
             marked++;
         } else {
             excluded++;
         }
     }
-    RON_CHECK_EQ(marked, 54u);
-    RON_CHECK_EQ(excluded, 17u);
+    RON_CHECK_EQ(marked, 85u);
+    RON_CHECK_EQ(excluded, 19u);
 
     // Check specific iconic model mark mappings
     RON_CHECK_EQ(readback_marks[0].icon, 4u);   // inf_spear -> sym_infantry

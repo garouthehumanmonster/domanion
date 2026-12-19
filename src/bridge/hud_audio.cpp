@@ -438,6 +438,44 @@ void SfxMixer64::mix_stereo_f32(float* out_interleaved_lr, u32 frame_count, u32 
         }
     }
 
+    const float sfx_scale = master_vol_ * sfx_vol_;
+    for (u32 i = 0u; i < frame_count * 2u; ++i) {
+        out_interleaved_lr[i] *= sfx_scale;
+    }
+
+    // 2026 Era-Adaptive Procedural Orchestral / Modal Ambient Score (zero-allocation)
+    if (music_enabled_ && music_vol_ > 0.001f && master_vol_ > 0.001f) {
+        static constexpr float K_SCALE_ANCIENT[8] = { 146.83f, 164.81f, 174.61f, 220.00f, 246.94f, 261.63f, 293.66f, 220.00f }; // D Dorian
+        static constexpr float K_SCALE_GUNPOWD[8] = { 196.00f, 220.00f, 246.94f, 293.66f, 329.63f, 293.66f, 246.94f, 196.00f }; // G Major regal
+        static constexpr float K_SCALE_MODERN[8]  = { 130.81f, 164.81f, 196.00f, 246.94f, 261.63f, 196.00f, 174.61f, 130.81f }; // C Maj7 cinematic
+        const float* scale = (music_age_ <= 2u) ? K_SCALE_ANCIENT
+                           : (music_age_ <= 4u) ? K_SCALE_GUNPOWD : K_SCALE_MODERN;
+        const float root_hz = scale[0] * 0.5f;
+        const float fifth_hz = root_hz * 1.4983f;
+        const float m_gain = 0.14f * music_vol_ * master_vol_;
+        const float beat_sec = (music_age_ <= 2u) ? 0.65f : ((music_age_ <= 4u) ? 0.55f : 0.50f);
+
+        for (u32 s = 0u; s < frame_count; ++s) {
+            const double t = static_cast<double>(music_sample_idx_++) * static_cast<double>(inv_sr);
+            const double beat_pos = t / static_cast<double>(beat_sec);
+            const u32 step = static_cast<u32>(beat_pos) & 7u;
+            const float local_t = static_cast<float>(beat_pos - static_cast<double>(static_cast<u64>(beat_pos)));
+            const float pluck_env = std::exp(-local_t * ((music_age_ <= 3u) ? 5.2f : 3.2f));
+            const float note_hz = scale[step];
+
+            const float pad_l = 0.42f * std::sin(static_cast<float>(t * root_hz * K_TWO_PI))
+                              + 0.24f * std::sin(static_cast<float>(t * fifth_hz * K_TWO_PI));
+            const float pad_r = 0.40f * std::sin(static_cast<float>(t * root_hz * K_TWO_PI + 0.35))
+                              + 0.26f * std::sin(static_cast<float>(t * fifth_hz * K_TWO_PI + 0.60));
+            const float mel = pluck_env * (
+                0.55f * std::sin(static_cast<float>(t * note_hz * K_TWO_PI)) +
+                0.22f * std::sin(static_cast<float>(t * note_hz * 2.0f * K_TWO_PI)));
+
+            out_interleaved_lr[s * 2u + 0u] += (pad_l + mel * 0.85f) * m_gain;
+            out_interleaved_lr[s * 2u + 1u] += (pad_r + mel * 0.95f) * m_gain;
+        }
+    }
+
     for (u32 i = 0u; i < frame_count * 2u; ++i) {
         out_interleaved_lr[i] = std::clamp(out_interleaved_lr[i], -1.0f, 1.0f);
     }
@@ -895,6 +933,8 @@ Result<void> RtsHudController::issue_train(
                 return bt == BuildingType::ArmorFactory || bt == BuildingType::Barracks || bt == BuildingType::CityCenter;
             case ARCHETYPE_WARSHIP:
             case ARCHETYPE_SUBMARINE:
+            case ARCHETYPE_FISHING_BOAT:
+            case ARCHETYPE_NAVAL_TRANSPORT:
                 return bt == BuildingType::Dock;
             case ARCHETYPE_FIGHTER:
             case ARCHETYPE_BOMBER:
@@ -902,6 +942,7 @@ Result<void> RtsHudController::issue_train(
             case ARCHETYPE_FPV:
                 return bt == BuildingType::Airbase;
             case ARCHETYPE_CARAVAN:
+            case ARCHETYPE_MERCHANT:
                 return bt == BuildingType::Market;
             default:
                 return bt == BuildingType::Barracks || bt == BuildingType::ArmorFactory ||
@@ -2190,6 +2231,29 @@ u32 RtsHudController::issue_air_order(SimWorld& world, u8 local_player_id, u8 su
         if (SimBridge::submit_command(world, cmd).is_ok()) issued++;
     }
     return issued;
+}
+
+
+Result<void> RtsHudController::issue_embark_transport(
+    SimWorld& world, u8 local_player_id, EntityHandle transport_h, EntityHandle unit_h) noexcept
+{
+    SimCommand cmd{};
+    cmd.type      = CommandType::EmbarkTransport;
+    cmd.player_id = local_player_id;
+    cmd.subject   = unit_h;
+    cmd.target    = transport_h;
+    return world.command_bus().enqueue(cmd);
+}
+
+Result<void> RtsHudController::issue_disembark_transport(
+    SimWorld& world, u8 local_player_id, EntityHandle transport_h, Vec2fx beach_xz) noexcept
+{
+    SimCommand cmd{};
+    cmd.type      = CommandType::DisembarkTransport;
+    cmd.player_id = local_player_id;
+    cmd.subject   = transport_h;
+    cmd.target_xz = beach_xz;
+    return world.command_bus().enqueue(cmd);
 }
 
 } // namespace ron::bridge

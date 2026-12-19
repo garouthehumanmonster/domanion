@@ -125,9 +125,12 @@ enum class DiplomacyStatus : u8 {
 };
 
 enum class AiDifficulty : u8 {
-    Easy   = 0,
-    Normal = 1,
-    Hard   = 2,
+    Easy     = 0,
+    Normal   = 1,
+    Moderate = 1,
+    Hard     = 2,
+    Tough    = 2,
+    Tougher  = 3,
 };
 
 enum class VictoryReason : u8 {

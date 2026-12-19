@@ -652,10 +652,10 @@ def run_group_e() -> tuple[int, int]:
 def run_group_f() -> tuple[int, int]:
     import catalogue
     import checks
-    models = catalogue.build_catalogue()[:71]
+    models = catalogue.build_catalogue()
     print(f"Running GROUP F tests on {len(models)} models...")
     tests = [
-        ("Test F.1: M1 Structure", lambda: checks.check_m1_structure(models, expected_count=71)),
+        ("Test F.1: M1 Structure", lambda: checks.check_m1_structure(models, expected_count=104)),
         ("Test F.2: M2 Geometry", lambda: checks.check_m2_geometry(models)),
         ("Test F.3: M3 Size & Placement", lambda: checks.check_m3_size_placement(models)),
         ("Test F.4: M4 Budgets", lambda: checks.check_m4_budgets(models)),
@@ -699,8 +699,8 @@ def run_group_g() -> tuple[int, int]:
             bake_models.bake(out_dir=tmpdir1, no_preview=False)
             mdbin = os.path.join(tmpdir1, "models_2026.mdbin")
             info = mformat.read_models(mdbin)
-            assert info["model_count"] == 71
-            assert info["vat_rows"] == 71 * 44 == 3124
+            assert info["model_count"] == 104
+            assert info["vat_rows"] == 104 * 44 == 4576
             assert info["vat_cols"] == 48
             assert info["frames_per_model"] == 44
             assert info["section_count"] == 5
@@ -730,7 +730,7 @@ def run_group_g() -> tuple[int, int]:
         def test_g_3():
             with open(os.path.join(tmpdir1, "models_2026.manifest.json"), "r") as f:
                 manifest = json.load(f)
-            assert len(manifest) == 71, f"Manifest length {len(manifest)} != 71"
+            assert len(manifest) == 104, f"Manifest length {len(manifest)} != 104"
             id_hashes = set()
             from collections import Counter
             cats = Counter()
@@ -740,7 +740,7 @@ def run_group_g() -> tuple[int, int]:
                 assert entry["id_hash"] not in id_hashes, f"Duplicate hash {entry['id_hash']}"
                 id_hashes.add(entry["id_hash"])
                 cats[entry["category"]] += 1
-            expected_cats = [9, 14, 7, 6, 18, 4, 7, 6]
+            expected_cats = [13, 16, 7, 8, 41, 5, 8, 6]
             actual_cats = [cats[c] for c in range(8)]
             assert actual_cats == expected_cats, f"Category counts {actual_cats} != {expected_cats}"
             return True
@@ -748,17 +748,17 @@ def run_group_g() -> tuple[int, int]:
         def test_g_4():
             png_path = os.path.join(tmpdir1, "models_2026.preview.png")
             w, h = read_png_info(png_path)
-            assert (w, h) == (1920, 960), f"Preview dimensions {(w, h)} != (1920, 960)"
+            assert (w, h) == (1920, 1440), f"Preview dimensions {(w, h)} != (1920, 1440)"
             img = decode_png_rgb(png_path)
             non_bg_tiles = 0
-            for idx in range(71):
+            for idx in range(104):
                 c = idx % 12
                 r = idx // 12
                 tile = img[r*160+1:(r+1)*160-1, c*160+1:(c+1)*160-1]
                 is_not_bg = (tile[:,:,0] != 28) | (tile[:,:,1] != 30) | (tile[:,:,2] != 36)
                 if int(is_not_bg.sum()) >= 300:
                     non_bg_tiles += 1
-            assert non_bg_tiles >= 68, f"Only {non_bg_tiles}/71 tiles have >= 300 non-bg pixels"
+            assert non_bg_tiles >= 100, f"Only {non_bg_tiles}/104 tiles have >= 300 non-bg pixels"
             return True
 
         def test_g_5():
@@ -776,12 +776,111 @@ def run_group_g() -> tuple[int, int]:
             assert np.all(indices < 65536)
             return True
 
+
+        def test_g_6_glb_importer():
+            import struct
+            import import_glb
+            from prims import sphere
+            from meshbuilder import assemble
+
+            # Build a synthetic 2-primitive GLB (body with gold PBR + team_banner material)
+            sp = sphere(1.5, lod=0)
+            pos0 = sp.pos.copy()
+            pos0[:, 1] += 5.0  # intentionally floating to verify Y_min == 0 grounding
+            idx0 = sp.tris.astype(np.uint32).flatten()
+
+            pos1 = (sp.pos * 0.4).astype(np.float32)
+            pos1[:, 0] += 2.0
+            pos1[:, 1] += 6.0
+            idx1 = sp.tris.astype(np.uint32).flatten()
+
+            b0 = pos0.tobytes()
+            b1 = idx0.tobytes()
+            b2 = pos1.tobytes()
+            b3 = idx1.tobytes()
+            bin_blob = b0 + b1 + b2 + b3
+            while len(bin_blob) % 4 != 0:
+                bin_blob += b"\x00"
+
+            off0 = 0
+            off1 = len(b0)
+            off2 = off1 + len(b1)
+            off3 = off2 + len(b2)
+            gltf_doc = {
+                "asset": {"version": "2.0"},
+                "buffers": [{"byteLength": len(bin_blob)}],
+                "bufferViews": [
+                    {"buffer": 0, "byteOffset": off0, "byteLength": len(b0)},
+                    {"buffer": 0, "byteOffset": off1, "byteLength": len(b1)},
+                    {"buffer": 0, "byteOffset": off2, "byteLength": len(b2)},
+                    {"buffer": 0, "byteOffset": off3, "byteLength": len(b3)},
+                ],
+                "accessors": [
+                    {"bufferView": 0, "componentType": 5126, "count": len(pos0), "type": "VEC3"},
+                    {"bufferView": 1, "componentType": 5125, "count": len(idx0), "type": "SCALAR"},
+                    {"bufferView": 2, "componentType": 5126, "count": len(pos1), "type": "VEC3"},
+                    {"bufferView": 3, "componentType": 5125, "count": len(idx1), "type": "SCALAR"},
+                ],
+                "materials": [
+                    {"name": "mat_gold_hull", "pbrMetallicRoughness": {"baseColorFactor": [0.95, 0.78, 0.2, 1.0], "metallicFactor": 0.9, "roughnessFactor": 0.3}},
+                    {"name": "mat_team_banner", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.1, 0.1, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8}},
+                ],
+                "meshes": [{
+                    "primitives": [
+                        {"attributes": {"POSITION": 0}, "indices": 1, "material": 0},
+                        {"attributes": {"POSITION": 2}, "indices": 3, "material": 1},
+                    ]
+                }],
+            }
+            json_bytes = json.dumps(gltf_doc).encode("utf-8")
+            while len(json_bytes) % 4 != 0:
+                json_bytes += b" "
+
+            total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_blob)
+            glb_bytes = (
+                b"glTF" + struct.pack("<II", 2, total_len)
+                + struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
+                + struct.pack("<II", len(bin_blob), 0x004E4942) + bin_blob
+            )
+
+            glb_dir = os.path.join(tmpdir1, "custom_glb_test")
+            os.makedirs(glb_dir, exist_ok=True)
+            with open(os.path.join(glb_dir, "bld_house.glb"), "wb") as f:
+                f.write(glb_bytes)
+            with open(os.path.join(glb_dir, "bld_house.json"), "w", encoding="utf-8") as f:
+                json.dump({"hardpoints": [
+                    {"kind": "muzzle", "pos": [1.5, 2.0, 0.0]},
+                    {"kind": "smoke", "pos": [-1.0, 4.0, 0.5]},
+                    {"kind": "banner", "pos": [0.0, 5.0, 0.0]},
+                ]}, f)
+
+            import catalogue
+            base_house = [m for m in catalogue.build_catalogue(apply_glb_overrides=False) if m.id == "bld_house"][0]
+            over = import_glb.maybe_override_from_glb(base_house, custom_dir=glb_dir)
+            assert len(over.parts) == 2
+            assert over.parts[0].trim == "gold" and not over.parts[0].team
+            assert over.parts[1].team is True
+            assert len(over.hardpoints) == 3
+            assert over.hardpoints[0].kind == params.HP_MUZZLE
+            assert over.hardpoints[1].kind == params.HP_EXHAUST
+            assert over.hardpoints[2].kind == params.HP_MISC
+
+            m0 = assemble(over.parts, lod=0)
+            m1 = assemble(over.parts, lod=1)
+            m2 = assemble(over.parts, lod=2)
+            assert abs(float(np.min(m0.pos[:, 1]))) < 1e-4, f"Not grounded: min_y={np.min(m0.pos[:, 1])}"
+            assert np.any((m0.flags & params.FLAG_TEAM_COLOR) != 0), "Team flag missing"
+            assert len(m1.tris) < len(m0.tris), f"LOD1 not decimated: {len(m1.tris)} vs {len(m0.tris)}"
+            assert len(m2.tris) <= len(m1.tris), f"LOD2 not decimated: {len(m2.tris)} vs {len(m1.tris)}"
+            return True
+
         tests = [
             ("Test G.1: Bake and Format Verification", test_g_1),
             ("Test G.2: Bake Determinism (SHA-256)", test_g_2),
             ("Test G.3: Manifest Verification", test_g_3),
             ("Test G.4: Preview PNG Verification", test_g_4),
             ("Test G.5: Asset Limits Verification", test_g_5),
+            ("Test G.6: GLB Importer PBR/Team/LOD/Sidecar", test_g_6_glb_importer),
         ]
         passed = 0
         for name, fn in tests:

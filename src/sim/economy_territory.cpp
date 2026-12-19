@@ -1,4 +1,6 @@
 #include "economy_territory.hpp"
+#include "buildings_tech.hpp"
+#include "core/prng.hpp"
 #include <cstring>
 
 namespace ron {
@@ -169,10 +171,10 @@ bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexc
     return false;
 }
 
-u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept {
+u32 step_supply_wagon_resupply_tick(EntityStore& entities, const BuildingStore* buildings_or_null) noexcept {
     u32 total_healed = 0u;
     const u32 n = entities.active_count;
-    constexpr i32 HEAL_PER_SEC = 4;
+    constexpr i32 BASE_HEAL_PER_SEC = 4;
 
     for (u32 d = 0u; d < n; ++d) {
         if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
@@ -182,8 +184,13 @@ u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept {
         if (entities.archetype_id[d] == ARCHETYPE_SUPPLY_WAGON) continue; // Wagons don't self-heal
 
         if (is_unit_supplied_by_wagon(entities, d)) {
+            const u8 pid = entities.player_id[d];
+            // Sprint 6: Versailles boosts Supply Wagon army healing (2.5x -> 10 HP/s)
+            const bool has_versailles = (buildings_or_null != nullptr) &&
+                player_owns_wonder(*buildings_or_null, pid, WonderType::Versailles);
+            const i32 heal_rate = has_versailles ? 10 : BASE_HEAL_PER_SEC;
             const i32 missing = entities.max_hp[d] - entities.hp[d];
-            const i32 heal = (missing < HEAL_PER_SEC) ? missing : HEAL_PER_SEC;
+            const i32 heal = (missing < heal_rate) ? missing : heal_rate;
             entities.hp[d] += heal;
             total_healed += static_cast<u32>(heal);
         }
@@ -194,7 +201,8 @@ u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept {
 u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
-    const PlayerEconState (&players)[MAX_PLAYERS]) noexcept
+    const PlayerEconState (&players)[MAX_PLAYERS],
+    const BuildingStore* buildings_or_null) noexcept
 {
     u32 total_drained = 0u;
     const u32 n = entities.active_count;
@@ -212,6 +220,15 @@ u32 apply_hostile_territory_attrition(
         const u8 pid = entities.player_id[d];
         if (pid >= MAX_PLAYERS) continue; // Gaia immune
         if (is_unit_supplied_by_wagon(entities, d)) continue; // Shielded by friendly Supply Wagon
+        // Sprint 6: Statue of Liberty grants zero attrition; Supply Patriots shield within 44 m
+        if (buildings_or_null != nullptr && player_owns_wonder(*buildings_or_null, pid, WonderType::StatueOfLiberty)) continue;
+        if (is_unit_in_patriot_aura(entities, d)) {
+            const bool supply_patriot = (buildings_or_null != nullptr) &&
+                (player_has_government(*buildings_or_null, players[pid], pid, GovernmentType::Despotism) ||
+                 player_has_government(*buildings_or_null, players[pid], pid, GovernmentType::Monarchy) ||
+                 player_has_government(*buildings_or_null, players[pid], pid, GovernmentType::Socialism));
+            if (supply_patriot) continue;
+        }
 
         const u8 cell_owner = territory_owner_at_world(owner_grid, entities.curr_pos[d].xz());
         if (cell_owner == TERRITORY_NEUTRAL) continue;
@@ -220,7 +237,11 @@ u32 apply_hostile_territory_attrition(
         const u8 enemy_pid = static_cast<u8>(cell_owner - 1u);
         if (enemy_pid >= MAX_PLAYERS) continue;
 
-        const i32 dmg = static_cast<i32>(players[enemy_pid].attrition_level);
+        i32 dmg = static_cast<i32>(players[enemy_pid].attrition_level);
+        // Sprint 6: Kremlin grants +200% enemy attrition (3x) inside owner's borders
+        if (buildings_or_null != nullptr && player_owns_wonder(*buildings_or_null, enemy_pid, WonderType::Kremlin)) {
+            dmg *= 3;
+        }
         if (dmg <= 0) continue;
 
         if (entities.hp[d] > dmg) {
@@ -305,16 +326,22 @@ void resource_nodes_populate(
 u32 step_resource_nodes_tick(
     ResourceNodeStore& nodes,
     EntityStore& entities,
-    PlayerEconState (&players)[MAX_PLAYERS]) noexcept
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState* techs_or_null,
+    DeterministicRng* rng_or_null,
+    const BuildingStore* buildings_or_null) noexcept
 {
     u32 ruins_claimed = 0u;
     const u32 n_ent = entities.active_count;
     constexpr i64 HARVEST_RSQ = 24LL * 24LL; // 24 m gather radius
     constexpr i64 RUINS_RSQ   = 20LL * 20LL; // 20 m ruins claim radius
 
-    // Clear per-second Gathering flag before refreshing active harvesters
+    // Clear per-second Gathering flag & recompute active rare_res_mask so raided Merchants lose claims immediately
     for (u32 d = 0u; d < n_ent; ++d) {
         entities.flags[d] &= ~EntityFlags::Gathering;
+    }
+    for (u32 p = 0u; p < MAX_PLAYERS; ++p) {
+        players[p].rare_res_mask = 0u;
     }
 
     for (u32 i = 0u; i < nodes.active_count; ++i) {
@@ -326,6 +353,9 @@ u32 step_resource_nodes_tick(
         const i64 nz = static_cast<i64>(nodes.pos_xz[i].z.raw >> 16);
 
         const bool is_rare = (static_cast<u8>(nk) >= static_cast<u8>(ResourceNodeKind::RareSilk));
+        if (is_rare) {
+            nodes.claimed[i] = 0u; // Must be actively worked by a live Merchant/trader
+        }
         for (u32 d = 0u; d < n_ent; ++d) {
             if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
             if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
@@ -339,26 +369,48 @@ u32 step_resource_nodes_tick(
             const i64 dsq = dx * dx + dz * dz;
 
             if (nk == ResourceNodeKind::AncientRuins) {
-                if (dsq <= RUINS_RSQ) {
+                const u16 arch = entities.archetype_id[d];
+                const bool sprint6_mode = (techs_or_null != nullptr || rng_or_null != nullptr);
+                const bool can_claim = sprint6_mode ? (arch == ARCHETYPE_SCOUT || arch == ARCHETYPE_CITIZEN) : true;
+                if (can_claim && dsq <= RUINS_RSQ) {
                     nodes.claimed[i] = 1u;
                     nodes.amount_remaining[i] = 0u;
-                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 150LL * ECON_MILLI_UNIT;
-                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)]    += 150LL * ECON_MILLI_UNIT;
+                    if (sprint6_mode) {
+                        const u8 sci_tier = (techs_or_null != nullptr) ? techs_or_null[pid].science_level : 0u;
+                        const i64 mult_pct = 100LL + static_cast<i64>(sci_tier) * 25LL;
+                        const u64 roll = (rng_or_null != nullptr)
+                            ? rng_or_null->next_u64()
+                            : (static_cast<u64>(i + 1u) * 6364136223846793005ULL + static_cast<u64>(pid));
+                        const i64 base_know = (120LL + static_cast<i64>(roll % 61ULL)) * mult_pct / 100LL;
+                        const i64 base_wlth = (120LL + static_cast<i64>((roll >> 8) % 61ULL)) * mult_pct / 100LL;
+                        const u32 bonus_res = static_cast<u32>((roll >> 16) % 3ULL);
+                        const i64 bonus_amt = (80LL * mult_pct) / 100LL;
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += base_know * ECON_MILLI_UNIT;
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)]    += base_wlth * ECON_MILLI_UNIT;
+                        players[pid].stockpile.milli[bonus_res]                                 += bonus_amt * ECON_MILLI_UNIT;
+                    } else {
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 150LL * ECON_MILLI_UNIT;
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)]    += 150LL * ECON_MILLI_UNIT;
+                    }
                     ruins_claimed++;
                     break;
                 }
             } else if (is_rare) {
-                if ((entities.archetype_id[d] == ARCHETYPE_CITIZEN || entities.archetype_id[d] == ARCHETYPE_CARAVAN) && dsq <= HARVEST_RSQ) {
+                // Sprint 6: Merchants unpack into Trading Posts on Rare Resources (Citizens/Caravans also supported)
+                const u16 arch = entities.archetype_id[d];
+                if ((arch == ARCHETYPE_MERCHANT || arch == ARCHETYPE_CITIZEN || arch == ARCHETYPE_CARAVAN) && dsq <= HARVEST_RSQ) {
                     const u8 rbit = static_cast<u8>(1u << (static_cast<u8>(nk) - static_cast<u8>(ResourceNodeKind::RareSilk)));
                     players[pid].rare_res_mask |= rbit;
                     nodes.claimed[i] = static_cast<u8>(pid + 1u);
                     entities.flags[d] |= EntityFlags::Gathering;
-                    // Immediate rare resource yield per second
-                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)] += 2LL * ECON_MILLI_UNIT;
+                    // Porcelain Tower grants +200% (3x) Rare Resource income
+                    const i64 rare_mult = (buildings_or_null != nullptr &&
+                                           player_owns_wonder(*buildings_or_null, pid, WonderType::PorcelainTower)) ? 3LL : 1LL;
+                    players[pid].stockpile.milli[static_cast<u32>(ResourceType::Wealth)] += 2LL * rare_mult * ECON_MILLI_UNIT;
                     if (nk == ResourceNodeKind::RareUranium) {
-                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 2LL * ECON_MILLI_UNIT;
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Knowledge)] += 2LL * rare_mult * ECON_MILLI_UNIT;
                     } else if (nk == ResourceNodeKind::RareSpice) {
-                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Food)] += 2LL * ECON_MILLI_UNIT;
+                        players[pid].stockpile.milli[static_cast<u32>(ResourceType::Food)] += 2LL * rare_mult * ECON_MILLI_UNIT;
                     }
                     break;
                 }
@@ -567,7 +619,8 @@ bool trigger_general_forced_march(
 bool market_exchange_trade(
     PlayerEconState& player,
     ResourceType commodity,
-    bool is_buy) noexcept
+    bool is_buy,
+    bool super_collider_discount) noexcept
 {
     if (player.alive == 0u) return false;
     const u32 cidx = static_cast<u32>(commodity);
@@ -581,21 +634,25 @@ bool market_exchange_trade(
     const u32 widx = static_cast<u32>(ResourceType::Wealth);
 
     const bool is_cap = (player.government_type == static_cast<u8>(GovernmentType::Capitalism));
+    const i32 price_step = super_collider_discount ? 5 : 10;
     if (is_buy) {
-        const i32 eff_price = is_cap ? ((price * 90) / 100) : price;
+        i32 eff_price = is_cap ? ((price * 90) / 100) : price;
+        if (super_collider_discount) eff_price = (eff_price * 95) / 100;
         const i64 wealth_cost_milli = static_cast<i64>(eff_price) * ECON_MILLI_UNIT;
         if (player.stockpile.milli[widx] < wealth_cost_milli) return false;
         player.stockpile.milli[widx] -= wealth_cost_milli;
         player.stockpile.milli[cidx] += lot_milli;
-        price += 10;
+        price += price_step;
         if (price > MARKET_MAX_PRICE) price = MARKET_MAX_PRICE;
         return true;
     } else {
         if (player.stockpile.milli[cidx] < lot_milli) return false;
-        const i32 sell_yield = is_cap ? ((price * 95) / 100) : ((price * 80) / 100);
+        i32 sell_pct = is_cap ? 95 : 80;
+        if (super_collider_discount) sell_pct = sell_pct + (100 - sell_pct) / 2; // -50% spread
+        const i32 sell_yield = (price * sell_pct) / 100;
         player.stockpile.milli[cidx] -= lot_milli;
         player.stockpile.milli[widx] += static_cast<i64>(sell_yield) * ECON_MILLI_UNIT;
-        price -= 10;
+        price -= price_step;
         if (price < MARKET_MIN_PRICE) price = MARKET_MIN_PRICE;
         return true;
     }

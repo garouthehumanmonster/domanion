@@ -60,8 +60,8 @@ RON_TEST(Model_LoadHeader) {
     assets::ModelData md;
     assets::ModelError err = md.load_file(path, arena);
     RON_CHECK(err == assets::ModelError::Ok);
-    RON_CHECK_EQ(md.model_count(), 71u);
-    RON_CHECK_EQ(md.vat_rows(), 3124u);
+    RON_CHECK_EQ(md.model_count(), 104u);
+    RON_CHECK_EQ(md.vat_rows(), 4576u);
 
     // copy into arena with a flipped payload byte (offset >= 64, e.g. 192) -> init_from_blob returns BadHash
     {
@@ -114,7 +114,7 @@ RON_TEST(Model_Lookup) {
         RON_FAIL("run: python tools/model_baker/bake_models.py");
     }
 
-    RON_CHECK_EQ(md.model_count(), 71u);
+    RON_CHECK_EQ(md.model_count(), 104u);
 
     // all 71 id hashes unique
     for (u32 i = 0; i < md.model_count(); ++i) {

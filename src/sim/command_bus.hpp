@@ -35,6 +35,8 @@ enum class CommandType : u8 {
     GeneralAbility    = 20, // sub_param: 0=ForcedMarch, 1=Entrench, 2=Ambush, 3=Decoy
     SpyAbility        = 21, // sub_param: 0=ToggleCloak, 1=Bribe(target), 2=Informer(target), 3=Sabotage(target)
     AirOrder          = 22, // sub_param: 0=Patrol, 1=Strike, 2=Rebase(target_xz)
+    EmbarkTransport   = 23, // subject = ground unit, target = Naval Transport
+    DisembarkTransport= 24, // subject = Naval Transport, target_xz = beach drop point
 };
 
 namespace CommandFlags {

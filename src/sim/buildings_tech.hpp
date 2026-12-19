@@ -60,6 +60,45 @@ namespace TechBit {
     inline constexpr u8 FutureWorldGovernment  = 19u; // Instant city capture & +40 m border expansion
 } // namespace TechBit
 
+
+// -------------------------------------------------------------------------
+// Sprint 6: 14 Authentic Rise-of-Nations National Wonders (Ages II - VIII)
+// -------------------------------------------------------------------------
+enum class WonderType : u8 {
+    None            = 0,
+    Pyramids        = 1,  // Age II:  +20% Food, +1 City Limit, +50 Food/Timber cap
+    Colossus        = 2,  // Age II:  +50 Pop Cap, +30% Wealth, +50 Commerce Cap
+    HangingGardens  = 3,  // Age II:  +50 Knowledge/min, -20% tech cost
+    TerraCottaArmy  = 4,  // Age III: Free Light Inf every 30 s
+    PorcelainTower  = 5,  // Age III: +200% Rare Resource income, passive rare buffs in borders
+    Versailles      = 6,  // Age IV:  Supply Wagons heal nearby armies (2x), -50% Library tech cost
+    AngkorWat       = 7,  // Age IV:  +50% Metal, -25% military unit cost
+    TajMahal        = 8,  // Age V:   +100% Building HP, +100% Wealth, border push
+    StatueOfLiberty = 9,  // Age VI:  Instant free unit upgrades, zero attrition
+    EiffelTower     = 10, // Age VI:  +200% Oil, +6 border radius (+48 m), +50% Fort range
+    Kremlin         = 11, // Age VII: +200% enemy attrition, free Spy
+    Pentagon        = 12, // Age VII: +33% Air/Ground build speed, +20% combat armor
+    SpaceProgram    = 13, // Age VIII: Reveals entire map, +50% Air/Missile damage
+    SuperCollider   = 14, // Age VIII: Instant tech research, -50% Market spread
+    Count           = 15
+};
+inline constexpr u32 NUM_WONDER_TYPES = 14u;
+inline constexpr u8  WONDER_VICTORY_POINTS_REQUIRED = 8u;
+inline constexpr u8  PATRIOT_RESPAWN_SECONDS = 45u;
+
+struct WonderSpec {
+    WonderType     type;
+    u8             min_age;        // 1..7 (Ages II..VIII)
+    u8             wonder_points;  // 1..5 Wonder Points toward Wonder Victory
+    u8             visual_variant; // 0..6 mapping into GPU Wonder slots 87..93
+    u16            build_ticks;    // At 20 Hz
+    u16            pad0;
+    ResourceBundle cost;
+    const char*    name;
+};
+
+const WonderSpec& get_wonder_spec(WonderType type) noexcept;
+
 struct AgeSpec {
     u8             age_index{0u};
     const char*    name{""};
@@ -132,7 +171,11 @@ struct RON_CACHE_ALIGN BuildingStore {
     u32 active_count{0u};
     u32 next_uid{1u};
     u8  territory_dirty{0u};
-    u8  pad_meta[55]{};
+    u8  wonder_owner[16]{};                  // 0xFF = unbuilt, 0..7 = owner player_id (global uniqueness)
+    u8  player_wonder_points[MAX_PLAYERS]{}; // Accumulated Wonder Points per player
+    u8  patriot_respawn_sec[MAX_PLAYERS]{};  // 45 s Patriot auto-respawn timer after death
+    u8  gov_tier_mask[MAX_PLAYERS]{};        // 3 stacking era gov pairs (bits 0..5 = Despot..Capitalism)
+    u8  pad_meta[15]{};                      // Exact 64-byte header alignment
 
     u32          uid[MAX_BUILDINGS];
     u16          type_id[MAX_BUILDINGS];
@@ -154,6 +197,7 @@ struct RON_CACHE_ALIGN BuildingStore {
     u8           garrison_count[MAX_BUILDINGS];
     u16          garrison_archetype[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
     u16          garrison_hp[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
+    u8           wonder_type[MAX_BUILDINGS]; // WonderType (1..14) for BuildingType::Wonder (2048 B = 32*64 B)
 
     void init() noexcept;
     u32 find_by_uid(u32 building_uid) const noexcept;
@@ -199,7 +243,8 @@ Result<u32> building_place(
     Vec2fx pos_xz,
     bool instant_complete = false,
     const u8* surface_grid_or_null = nullptr,
-    const db::GameDb* game_db_or_null = nullptr) noexcept;
+    const db::GameDb* game_db_or_null = nullptr,
+    WonderType wonder_type = WonderType::None) noexcept;
 
 // Enqueue a unit for training at a completed building.
 Result<void> building_enqueue_train(
@@ -216,7 +261,9 @@ Result<void> tech_try_research(
     PlayerEconState& player,
     TechState& tech,
     u8 tech_id,
-    const db::GameDb* game_db_or_null = nullptr) noexcept;
+    const db::GameDb* game_db_or_null = nullptr,
+    const BuildingStore* buildings_or_null = nullptr,
+    u8 player_id = 0u) noexcept;
 
 // Advance player_id to current_age + 1 (Age I -> Age VIII) with automatic global unit/building upgrade.
 Result<void> tech_try_advance_age(
@@ -230,10 +277,23 @@ Result<void> tech_try_advance_age(
 // Choose Senate Government (1..6) and spawn/refresh Patriot unit at player's Senate/CityCenter.
 Result<void> senate_choose_government(
     PlayerEconState (&players)[MAX_PLAYERS],
-    const BuildingStore& buildings,
+    BuildingStore& buildings,
     EntityStore& entities,
     u8 player_id,
     GovernmentType gov) noexcept;
+
+// Sprint 6 helpers: Wonder ownership, stacking Government queries, Patriot 45s respawn/auras, Terra Cotta spawn
+bool player_owns_wonder(const BuildingStore& buildings, u8 player_id, WonderType wt) noexcept;
+bool player_has_government(const BuildingStore& buildings, const PlayerEconState& p, u8 player_id, GovernmentType gov) noexcept;
+u32  step_patriot_respawn_and_auras_1hz(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
+u32  step_wonders_periodic_1hz(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u32 current_tick) noexcept;
 
 // Town Alarm Bell: toggle nearby Citizens garrisoning into/out of friendly CityCenters.
 u32 trigger_town_alarm(
@@ -285,5 +345,54 @@ void step_unit_separation_tick(
     EntityStore& entities,
     const SpatialGrid& grid,
     const BuildingStore& buildings) noexcept;
+
+
+// -------------------------------------------------------------------------
+// Sprint 7: Naval Transport Cargo (8 ground units/ship) & Fishing Boat Gather
+// -------------------------------------------------------------------------
+inline constexpr u32 MAX_ACTIVE_TRANSPORTS  = 64u;
+inline constexpr u32 TRANSPORT_MAX_CARGO    = 8u;
+inline constexpr u32 AIRBASE_MAX_AIRCRAFT   = 6u;
+
+struct RON_CACHE_ALIGN TransportCargoStore {
+    u32          active_count{0u};
+    u32          pad_meta[15]{};
+    EntityHandle transport_handle[MAX_ACTIVE_TRANSPORTS];                 // 64 * 4 = 256 B
+    u8           cargo_count[MAX_ACTIVE_TRANSPORTS];                      // 64 B
+    u8           pad_c[64]{};                                             // 64 B (keeps 64-byte alignment)
+    u16          passenger_arch[MAX_ACTIVE_TRANSPORTS][TRANSPORT_MAX_CARGO]; // 1024 B
+    i32          passenger_hp[MAX_ACTIVE_TRANSPORTS][TRANSPORT_MAX_CARGO];   // 2048 B
+    i32          passenger_max_hp[MAX_ACTIVE_TRANSPORTS][TRANSPORT_MAX_CARGO]; // 2048 B
+
+    void init() noexcept;
+    u32  find_slot(EntityHandle transport_h) const noexcept;
+    u8   cargo_count_for(EntityHandle transport_h) const noexcept;
+};
+
+static_assert(std::is_trivially_copyable_v<TransportCargoStore>);
+static_assert(std::has_unique_object_representations_v<TransportCargoStore>);
+static_assert(sizeof(TransportCargoStore) % CACHE_LINE_BYTES == 0);
+
+bool transport_embark_unit(
+    TransportCargoStore& transports,
+    EntityStore& entities,
+    EntityHandle transport_h,
+    EntityHandle unit_h) noexcept;
+
+u32 transport_disembark_all(
+    TransportCargoStore& transports,
+    EntityStore& entities,
+    EntityHandle transport_h,
+    Vec2fx beach_xz,
+    const u8* surface_grid_or_null = nullptr) noexcept;
+
+void transport_prune_dead(
+    TransportCargoStore& transports,
+    const EntityStore& entities) noexcept;
+
+u32 step_fishing_boats_1hz(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const u8* surface_grid_or_null = nullptr) noexcept;
 
 } // namespace ron

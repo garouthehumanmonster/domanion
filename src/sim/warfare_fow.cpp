@@ -62,7 +62,8 @@ bool FowGrid::is_explored(u8 player_id, Vec2fx world_xz) const noexcept {
 }
 
 bool is_entity_stealth(const EntityStore& entities, u32 d) noexcept {
-    return (entities.archetype_id[d] == 7u) || ((entities.flags[d] & EntityFlags::StealthActive) != 0u);
+    const u16 arch = entities.archetype_id[d];
+    return (arch == ARCHETYPE_FIGHTER) || (arch == ARCHETYPE_SUBMARINE) || ((entities.flags[d] & EntityFlags::StealthActive) != 0u);
 }
 
 bool is_entity_ew_jammer(const EntityStore& entities, u32 d) noexcept {
@@ -94,8 +95,16 @@ bool can_player_detect_entity(
         if (entities.player_id[od] != observer_pid) continue;
         if ((entities.flags[od] & EntityFlags::Alive) == 0u) continue;
         const i64 dist_sq_m = (entities.curr_pos[od].xz() - tpos).length_sq().raw >> 32;
+        const u16 oarch = entities.archetype_id[od];
+        if (entities.archetype_id[target_d] == ARCHETYPE_SUBMARINE) {
+            // Sprint 7: Submarines require Destroyer/Warship sonar (110 m), Scout (90 m), or Radar/SHORAD (180 m)
+            if (oarch == ARCHETYPE_WARSHIP && dist_sq_m <= 110LL * 110LL) return true;
+            if (oarch == ARCHETYPE_SCOUT   && dist_sq_m <= 90LL  * 90LL)  return true;
+            if ((oarch == ARCHETYPE_SHORAD || (entities.flags[od] & EntityFlags::RadarActive) != 0u) && dist_sq_m <= 180LL * 180LL) return true;
+            continue;
+        }
         if (dist_sq_m <= 60LL * 60LL) return true; // Close visual detection
-        if (entities.archetype_id[od] == 3u && dist_sq_m <= 180LL * 180LL) {
+        if (oarch == ARCHETYPE_SHORAD && dist_sq_m <= 180LL * 180LL) {
             return true; // Active radar detection
         }
     }
@@ -126,6 +135,16 @@ void fow_update_tick(
         const auto btype = static_cast<BuildingType>(buildings.type_id[b]);
         const i32 sight_m = (btype == BuildingType::CityCenter || btype == BuildingType::Airbase) ? 200 : 120;
         stamp_vision_disc(fow, pid, buildings.pos[b].xz(), sight_m);
+    }
+
+    // Sprint 6: Space Program reveals entire map for its owner
+    const u8 sp_owner = buildings.wonder_owner[static_cast<u32>(WonderType::SpaceProgram)];
+    if (sp_owner < MAX_PLAYERS) {
+        const u8 bit = static_cast<u8>(1u << sp_owner);
+        for (u32 c = 0u; c < TERRITORY_CELLS; ++c) {
+            fow.explored_mask[c] |= bit;
+            fow.visible_mask[c]  |= bit;
+        }
     }
 }
 

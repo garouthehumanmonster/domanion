@@ -45,6 +45,12 @@ void main() {
     } else if (q.uv.w < 0.0) {
         v_uv = mix(vec2(q.uv.x, -q.uv.y), vec2(q.uv.z, -q.uv.w), c);
         v_mode = 3.0;
+    } else if (q.uv.x >= 4.0) {
+        v_uv = mix(q.uv.xy - vec2(4.0), q.uv.zw - vec2(4.0), c);
+        v_mode = 5.0;
+    } else if (q.uv.x >= 2.0) {
+        v_uv = mix(q.uv.xy - vec2(2.0), q.uv.zw - vec2(2.0), c);
+        v_mode = 4.0;
     } else {
         v_uv = mix(q.uv.xy, q.uv.zw, c);
         v_mode = 2.0;

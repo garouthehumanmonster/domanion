@@ -8,6 +8,10 @@
 
 namespace ron {
 
+struct BuildingStore;
+struct TechState;
+class DeterministicRng;
+
 inline constexpr u32 NUM_RESOURCES        = 6u;
 inline constexpr i64 ECON_MILLI_UNIT      = 1000LL;
 inline constexpr i64 ECON_TICKS_PER_MIN   = 1200LL; // 20 Hz * 60 s
@@ -154,7 +158,8 @@ u8 territory_owner_at_world(const u8 (&owner_grid)[TERRITORY_CELLS], Vec2fx pos_
 u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
-    const PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
+    const PlayerEconState (&players)[MAX_PLAYERS],
+    const BuildingStore* buildings_or_null = nullptr) noexcept;
 
 inline constexpr u32 MAX_RESOURCE_NODES       = 128u;
 inline constexpr u16 ARCHETYPE_INFANTRY       = 0u;
@@ -175,7 +180,10 @@ inline constexpr u16 ARCHETYPE_WARSHIP        = 14u;
 inline constexpr u16 ARCHETYPE_SUBMARINE      = 15u;
 inline constexpr u16 ARCHETYPE_BOMBER         = 16u;
 inline constexpr u16 ARCHETYPE_UNIQUE         = 17u;
-inline constexpr u16 ARCHETYPE_COUNT          = 18u;
+inline constexpr u16 ARCHETYPE_MERCHANT       = 18u; // Market Rare-Resource trader (Sprint 6)
+inline constexpr u16 ARCHETYPE_FISHING_BOAT   = 19u; // Dock coastal Food harvester (Sprint 7)
+inline constexpr u16 ARCHETYPE_NAVAL_TRANSPORT= 20u; // Dock amphibious 8-unit transport (Sprint 7)
+inline constexpr u16 ARCHETYPE_COUNT          = 21u;
 
 inline constexpr i32 SUPPLY_WAGON_AURA_M      = 48;
 inline constexpr i32 GENERAL_AURA_M           = 38;
@@ -197,7 +205,7 @@ inline constexpr i32 MARKET_MAX_PRICE         = 350;
 bool is_unit_supplied_by_wagon(const EntityStore& entities, u32 dense_idx) noexcept;
 
 // Field resupply once per second: living Supply Wagons heal damaged friendly mobile units within 48 m (+4 HP/s).
-u32 step_supply_wagon_resupply_tick(EntityStore& entities) noexcept;
+u32 step_supply_wagon_resupply_tick(EntityStore& entities, const BuildingStore* buildings_or_null = nullptr) noexcept;
 
 // Returns true if entity at dense_idx is inside a living friendly General's 38 m golden command aura.
 bool is_unit_in_general_aura(const EntityStore& entities, u32 dense_idx) noexcept;
@@ -236,7 +244,8 @@ bool trigger_spy_ability(
 bool market_exchange_trade(
     PlayerEconState& player,
     ResourceType commodity,
-    bool is_buy) noexcept;
+    bool is_buy,
+    bool super_collider_discount = false) noexcept;
 
 enum class ResourceNodeKind : u8 {
     TimberForest  = 0,
@@ -279,7 +288,10 @@ void resource_nodes_populate(
 u32 step_resource_nodes_tick(
     ResourceNodeStore& nodes,
     EntityStore& entities,
-    PlayerEconState (&players)[MAX_PLAYERS]) noexcept;
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const TechState* techs_or_null = nullptr,
+    DeterministicRng* rng_or_null = nullptr,
+    const BuildingStore* buildings_or_null = nullptr) noexcept;
 
 // Idle Citizens automatically seek the nearest active Timber/Metal/Oil node within 180 m.
 u32 step_citizen_auto_gather_tick(
@@ -287,6 +299,8 @@ u32 step_citizen_auto_gather_tick(
     const ResourceNodeStore& nodes) noexcept;
 
 struct BuildingStore;
+struct TechState;
+class DeterministicRng;
 struct TechState;
 
 struct CaravanTickResult {

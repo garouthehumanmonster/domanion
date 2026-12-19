@@ -43,9 +43,27 @@ public:
 
     u32 active_voice_count() const noexcept;
 
+    // 2026 Era-Adaptive Ambient Music & Master/SFX/Music Volume Controls (zero-heap)
+    void set_volumes(float master, float sfx, float music) noexcept {
+        master_vol_ = (master < 0.0f) ? 0.0f : (master > 1.0f ? 1.0f : master);
+        sfx_vol_    = (sfx    < 0.0f) ? 0.0f : (sfx    > 1.0f ? 1.0f : sfx);
+        music_vol_  = (music  < 0.0f) ? 0.0f : (music  > 1.0f ? 1.0f : music);
+    }
+    void set_music_enabled(bool enabled) noexcept { music_enabled_ = enabled; }
+    void set_music_age(u8 age) noexcept { music_age_ = (age < 8u) ? age : 7u; }
+    float master_volume() const noexcept { return master_vol_; }
+    float sfx_volume() const noexcept { return sfx_vol_; }
+    float music_volume() const noexcept { return music_vol_; }
+
 private:
     SfxVoice voices_[SFX_MAX_VOICES]{};
     u32      next_steal_{0u};
+    float    master_vol_{1.0f};
+    float    sfx_vol_{1.0f};
+    float    music_vol_{0.55f};
+    bool     music_enabled_{false};
+    u8       music_age_{0u};
+    u64      music_sample_idx_{0u};
 };
 
 // -------------------------------------------------------------------------
@@ -332,6 +350,8 @@ public:
 
     Result<void> issue_town_alarm(SimWorld& world, u8 local_player_id, u8 mode = 2u) noexcept;
     Result<void> issue_choose_government(SimWorld& world, u8 local_player_id, GovernmentType gov) noexcept;
+    Result<void> issue_embark_transport(SimWorld& world, u8 local_player_id, EntityHandle transport_h, EntityHandle unit_h) noexcept;
+    Result<void> issue_disembark_transport(SimWorld& world, u8 local_player_id, EntityHandle transport_h, Vec2fx beach_xz) noexcept;
     Result<void> issue_diplomacy_set(SimWorld& world, u8 local_player_id, u8 target_pid, DiplomacyStatus status) noexcept;
     Result<void> issue_send_tribute(SimWorld& world, u8 local_player_id, u8 target_pid, ResourceType res) noexcept;
     Result<void> issue_general_ability(SimWorld& world, u8 local_player_id, u8 ability_id) noexcept;

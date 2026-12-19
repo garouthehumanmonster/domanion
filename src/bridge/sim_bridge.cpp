@@ -13,6 +13,97 @@ float angle16_to_rad(Angle16 a) noexcept {
     return static_cast<float>(a.raw) * K_TWO_PI_OVER_65536;
 }
 
+VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant) noexcept {
+    // Era tiers: Ancient/Classical/Medieval (0..2), Gunpowder/Enlightenment (3..4), Industrial/Modern/Info (5..7)
+    switch (arch) {
+        case 0u: // Heavy Infantry: Spear -> Pikeman -> Musket -> Rifle
+            if (owner_age >= 5u) return { 4u, 2.25f };
+            if (owner_age >= 3u) return { 3u, 2.25f };
+            if (owner_age >= 1u) return { MODEL_ID_PIKEMAN, 2.15f };
+            return { 0u, 2.25f };
+        case 1u: // Cavalry / Armor: Chariot -> Knight -> Early Tank -> MBT
+            if (owner_age >= 5u) return { 14u, 1.15f };
+            if (owner_age >= 4u) return { 13u, 1.15f };
+            if (owner_age >= 2u) return { 10u, 1.75f };
+            if (owner_age == 0u) return { MODEL_ID_CHARIOT, 1.65f };
+            return { 9u, 1.75f };
+        case 2u: // Siege / Artillery: Catapult -> Cannon -> Howitzer -> SP Artillery
+            if (owner_age >= 6u) return { 16u, 1.10f };
+            if (owner_age >= 4u) return { MODEL_ID_HOWITZER, 1.15f };
+            if (owner_age >= 3u) return { 12u, 1.15f };
+            return { 11u, 1.15f };
+        case 3u:  return { 19u, 1.10f }; // SHORAD -> veh_sam
+        case 4u:  return { (owner_age >= 6u) ? 25u : (owner_age >= 5u ? 24u : 23u), 1.05f }; // Fighter/UCAV
+        case 5u:  return { 29u, 2.60f }; // FPV Swarm -> air_fpv
+        case 6u:  return { (owner_age >= 5u) ? 22u : 21u, (owner_age >= 5u) ? 1.35f : 1.25f }; // Supply Wagon/Truck
+        case 7u:  return { 26u, 1.05f }; // Stealth -> air_stealth
+        case 8u:  return { 7u,  2.15f }; // Citizen -> inf_worker
+        case 9u:  return { (owner_age >= 4u) ? 21u : 9u, (owner_age >= 4u) ? 1.10f : 1.60f }; // Caravan
+        case 10u: return { MODEL_ID_GENERAL, 2.20f }; // General Hero
+        case 11u: return { MODEL_ID_PATRIOT, 2.30f }; // Patriot Hero
+        case 12u: return { 6u,  2.00f }; // Spy
+        case 13u: return { 1u,  2.05f }; // Scout
+        case 14u: // Warship line: Galley -> Galleon -> Ironclad -> Destroyer -> Carrier
+            if (owner_age >= 7u) return { 34u, 0.45f };
+            if (owner_age >= 5u) return { 33u, 0.70f };
+            if (owner_age >= 4u) return { 32u, 0.90f };
+            if (owner_age >= 2u) return { 31u, 1.05f };
+            return { 30u, 1.25f };
+        case 15u: return { 35u, 0.85f }; // Submarine -> nav_sub
+        case 16u: return { 27u, 1.15f }; // Strategic Bomber -> air_bomber
+        case 17u: return { (owner_age >= 5u) ? 14u : 2u, (owner_age >= 5u) ? 1.25f : 2.40f }; // Unique Unit
+        case 18u: return { MODEL_ID_MERCHANT, 2.15f };        // Merchant
+        case 19u: return { MODEL_ID_FISHING_BOAT, 1.25f };    // Fishing Boat
+        case 20u: return { MODEL_ID_NAVAL_TRANSPORT, 1.05f }; // Amphibious Naval Transport
+        case 21u: return { 28u, 1.15f };                      // Attack Helicopter -> air_helo
+
+        // Buildings with full Ancient -> Gunpowder -> Modern Era architectural progression
+        case 100u: return { (owner_age >= 5u) ? 38u : (owner_age >= 3u ? 37u : 36u), 1.00f }; // CityCenter
+        case 101u: return { (owner_age >= 5u) ? 80u : (owner_age >= 3u ? 79u : 40u), 1.00f }; // Farm
+        case 102u: return { 41u, 1.00f }; // LumberCamp
+        case 103u: return { 42u, 1.00f }; // Mine
+        case 104u: return { 53u, 1.00f }; // OilWell -> bld_refinery
+        case 105u: return { (owner_age >= 5u) ? 74u : (owner_age >= 3u ? 73u : 43u), 1.00f }; // Market
+        case 106u: return { (owner_age >= 5u) ? 76u : (owner_age >= 3u ? 75u : 48u), 1.00f }; // University/Library
+        case 107u: return { (owner_age >= 5u) ? 72u : (owner_age >= 3u ? 71u : 44u), 1.00f }; // Barracks
+        case 108u: return { 45u, 1.00f }; // ArmorFactory
+        case 109u: return { 46u, 1.00f }; // Airbase
+        case 110u: return { (owner_age >= 5u) ? 78u : (owner_age >= 3u ? 77u : 49u), 1.00f }; // Fort/Tower
+        case 111u: return { 52u, 1.00f }; // MissileSilo
+        case 112u: return { MODEL_ID_SENATE, 1.05f }; // Senate Capitol
+        case 113u: return { MODEL_ID_WONDER_BASE + (static_cast<u32>(wonder_variant) % 7u), 1.05f }; // National Wonder
+        case 114u: return { (owner_age >= 5u) ? 84u : (owner_age >= 3u ? 83u : 47u), 1.05f }; // Dock
+        default:   return { (arch < CATALOG_MODEL_COUNT) ? arch : 4u, 1.00f };
+    }
+}
+
+u32 SimBridge::emit_construction_scaffolding(
+    const RenderSnapshot& snap,
+    render::EntityInstance* out_scaffolds,
+    u32 max_out) noexcept
+{
+    if (!out_scaffolds || max_out == 0u) return 0u;
+    u32 written = 0u;
+    for (u32 bi = 0u; bi < snap.building_count && written < max_out; ++bi) {
+        const RenderBuildingInfo& b = snap.buildings[bi];
+        if (b.completed != 0u || b.progress >= 0.999f) continue;
+        const float prog = std::clamp(b.progress, 0.05f, 0.99f);
+        render::EntityInstance inst{};
+        inst.pos_prev[0] = inst.pos_curr[0] = b.x;
+        inst.pos_prev[1] = inst.pos_curr[1] = 0.0f;
+        inst.pos_prev[2] = inst.pos_curr[2] = b.z;
+        inst.yaw_prev    = inst.yaw_curr    = 0.0f;
+        const float base_s = (b.type_id == 0u || b.type_id == 13u) ? 1.35f : 0.95f;
+        inst.scale       = base_s * (0.45f + 0.55f * prog);
+        inst.ids         = render::entity_pack_ids(MODEL_ID_SCAFFOLD, static_cast<u32>(b.player_id) & 0x0Fu, 0u);
+        inst.clip        = 0u;
+        inst.anim_t      = 0.0f;
+        inst.hp          = prog;
+        out_scaffolds[written++] = inst;
+    }
+    return written;
+}
+
 Result<void> SimBridge::init(MemoryArena& bridge_arena) noexcept {
     buffers_[0]  = bridge_arena.alloc<RenderSnapshot>(1u);
     buffers_[1]  = bridge_arena.alloc<RenderSnapshot>(1u);
@@ -352,6 +443,9 @@ void SimBridge::extract_and_publish(
         dst.player_nation[pid]            = pe.nation_id;
         dst.player_town_alarm[pid]        = pe.town_alarm_active;
         dst.player_wonders[pid]           = pe.wonder_count;
+        dst.player_wonder_points[pid]     = sim.buildings.player_wonder_points[pid];
+        dst.player_patriot_respawn[pid]   = sim.buildings.patriot_respawn_sec[pid];
+        dst.player_gov_mask[pid]          = sim.buildings.gov_tier_mask[pid];
         dst.player_rare_mask[pid]         = pe.rare_res_mask;
         dst.player_future_mask[pid]       = pe.future_tech_mask;
         dst.player_score[pid]             = pe.score_total;

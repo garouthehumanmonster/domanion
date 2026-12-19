@@ -1,4 +1,5 @@
 #include "combat_projectiles.hpp"
+#include "buildings_tech.hpp"
 #include "economy_territory.hpp"
 #include "game_db.hpp"
 #include "strategic_ai.hpp"
@@ -84,6 +85,69 @@ void ProjectileStore::remove_at_dense(u32 idx) noexcept {
     interceptable[last] = 0u;
     pad_slot[last]      = 0u;
     active_count = last;
+}
+
+
+UnitClass classify_unit_class(u16 archetype_id, MovementDomain domain) noexcept {
+    if (domain == MovementDomain::Static_Building || archetype_id >= 100u) return UnitClass::Building;
+    switch (archetype_id) {
+        case ARCHETYPE_INFANTRY:
+        case ARCHETYPE_SCOUT:
+        case ARCHETYPE_CITIZEN:
+        case ARCHETYPE_MERCHANT:
+        case ARCHETYPE_SPY:
+            return UnitClass::LightInf;
+        case ARCHETYPE_UNIQUE:
+        case ARCHETYPE_GENERAL:
+        case ARCHETYPE_PATRIOT:
+            return UnitClass::HeavyInf;
+        case ARCHETYPE_CAVALRY:
+        case ARCHETYPE_CARAVAN:
+        case ARCHETYPE_SUPPLY_WAGON:
+            return UnitClass::Cavalry;
+        case ARCHETYPE_MBT:
+            return UnitClass::Armor;
+        case ARCHETYPE_SHORAD:
+            return UnitClass::AntiAir;
+        case ARCHETYPE_FIGHTER:
+        case ARCHETYPE_UCAV:
+        case ARCHETYPE_FPV:
+        case ARCHETYPE_BOMBER:
+            return UnitClass::Air;
+        case ARCHETYPE_WARSHIP:
+        case ARCHETYPE_FISHING_BOAT:
+        case ARCHETYPE_NAVAL_TRANSPORT:
+            return UnitClass::CapitalShip;
+        case ARCHETYPE_SUBMARINE:
+            return UnitClass::Submarine;
+        default:
+            return UnitClass::LightInf;
+    }
+}
+
+// 10x10 Combined-Arms Counter Matrix (percentage: 100 = 1.0x, 160 = 1.6x, 250 = 2.5x)
+// Rows = Attacker (LightInf, HeavyInf, Cavalry, Armor, Siege, AntiAir, Building, Air, CapitalShip, Submarine)
+// Cols = Defender (LightInf, HeavyInf, Cavalry, Armor, Siege, AntiAir, Building, Air, CapitalShip, Submarine)
+static constexpr i32 K_COUNTER_MATRIX[UNIT_CLASS_COUNT][UNIT_CLASS_COUNT] = {
+    //               LInf HInf  Cav  Arm  Sge   AA  Bld  Air  Cap  Sub
+    /* LightInf */ { 100, 145,  80,  70, 115, 100,  75,  70,  80,  60 },
+    /* HeavyInf */ {  85, 100, 160, 125, 120, 110,  90,  75,  85,  60 },
+    /* Cavalry  */ { 150,  75, 100,  80, 150, 120,  80,  60,  75,  50 },
+    /* Armor    */ { 135, 115, 125, 100, 140, 130, 125,  65,  90,  60 },
+    /* Siege    */ {  85,  90,  75, 110, 100, 100, 250,  40, 140,  50 },
+    /* AntiAir  */ {  95,  90,  85,  70,  90, 100,  70, 220,  85,  60 },
+    /* Building */ { 110, 100, 100,  90,  90, 100, 100, 120, 125,  80 },
+    /* Air      */ { 115, 115, 120, 150, 145,  75, 130, 160, 130,  90 },
+    /* CapShip  */ { 110, 110, 105, 100, 120, 100, 145,  90, 100, 150 },
+    /* Sub      */ {  60,  60,  60,  60,  60,  60,  80,  40, 200, 125 },
+};
+
+i32 get_counter_multiplier_pct(UnitClass attacker, UnitClass defender, const db::GameDb* db_or_null) noexcept {
+    (void)db_or_null;
+    const u32 a = static_cast<u32>(attacker);
+    const u32 d = static_cast<u32>(defender);
+    if (a >= UNIT_CLASS_COUNT || d >= UNIT_CLASS_COUNT) return 100;
+    return K_COUNTER_MATRIX[a][d];
 }
 
 ArmorFacing classify_armor_facing(Vec3fx incoming_vel, Angle16 target_heading) noexcept {
@@ -290,9 +354,11 @@ void step_projectiles_tick(
     const SpatialGrid& grid,
     CombatTickStats& stats,
     PlayerEconState* players_or_null,
-    u32 current_tick) noexcept
+    u32 current_tick,
+    const BuildingStore* buildings_or_null) noexcept
 {
     u32 hits[64]{};
+    (void)buildings_or_null;
     u32 i = 0u;
     while (i < projectiles.active_count) {
         // Parabolic integration at 20 Hz (dt = 1/20 s)
@@ -415,7 +481,7 @@ void step_unit_weapons_tick(
         const u8 pid = entities.player_id[d];
         const u16 arch = entities.archetype_id[d];
         // Supply Wagon (6), Trade Caravan (9), and Spy (12) are unarmed / non-direct-fire units
-        if (arch == ARCHETYPE_SUPPLY_WAGON || arch == ARCHETYPE_CARAVAN || arch == ARCHETYPE_SPY) continue;
+        if (arch == ARCHETYPE_SUPPLY_WAGON || arch == ARCHETYPE_CARAVAN || arch == ARCHETYPE_SPY || arch == ARCHETYPE_MERCHANT || arch == ARCHETYPE_FISHING_BOAT || arch == ARCHETYPE_NAVAL_TRANSPORT) continue;
 
         fx32 range_m = fx32::from_int(50);
         i32  dmg     = 15;
@@ -430,7 +496,7 @@ void step_unit_weapons_tick(
             case ARCHETYPE_MBT:       range_m = fx32::from_int(75); dmg = 45; cd = 30u; pkind = ProjectileKind::TankShell; can_int = true; break;
             case ARCHETYPE_SHORAD:    range_m = fx32::from_int(85); dmg = 30; cd = 18u; pkind = ProjectileKind::Atgm; can_int = true; break;
             case ARCHETYPE_UCAV:      range_m = fx32::from_int(80); dmg = 35; cd = 28u; pkind = ProjectileKind::Atgm; can_int = true; break;
-            case ARCHETYPE_FIGHTER:   range_m = fx32::from_int(90); dmg = 40; cd = 22u; pkind = ProjectileKind::Atgm; can_int = true; break;
+            case ARCHETYPE_FIGHTER:   range_m = fx32::from_int(140); dmg = 40; cd = 20u; pkind = ProjectileKind::Atgm; can_int = true; break;
             case ARCHETYPE_BOMBER:    range_m = fx32::from_int(85); dmg = 75; cd = 42u; pkind = ProjectileKind::Artillery; splash = fx32::from_int(10); can_int = true; break;
             case ARCHETYPE_GENERAL:   range_m = fx32::from_int(42); dmg = 12; cd = 20u; break;
             case ARCHETYPE_PATRIOT:   range_m = fx32::from_int(46); dmg = 16; cd = 20u; break;
@@ -501,7 +567,8 @@ void step_unit_weapons_tick(
                 if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u) continue;
                 if (strategic_or_null != nullptr && !strategic_or_null->are_hostile(pid, entities.player_id[td])) continue;
                 // Stealth check: cloaked targets require a friendly Scout, Spy, SHORAD, or RadarActive within 52 m
-                if ((entities.flags[td] & EntityFlags::StealthActive) != 0u) {
+                const bool is_sub_stealth = (entities.archetype_id[td] == ARCHETYPE_SUBMARINE);
+                if (is_sub_stealth || (entities.flags[td] & EntityFlags::StealthActive) != 0u) {
                     bool detected = false;
                     const i64 tx = static_cast<i64>(entities.curr_pos[td].x.raw >> 16);
                     const i64 tz = static_cast<i64>(entities.curr_pos[td].z.raw >> 16);
@@ -509,11 +576,12 @@ void step_unit_weapons_tick(
                         if (entities.player_id[det] != pid) continue;
                         if ((entities.flags[det] & EntityFlags::Alive) == 0u) continue;
                         const u16 da = entities.archetype_id[det];
-                        if (da != ARCHETYPE_SCOUT && da != ARCHETYPE_SPY && da != ARCHETYPE_SHORAD &&
+                        if (da != ARCHETYPE_SCOUT && da != ARCHETYPE_SPY && da != ARCHETYPE_SHORAD && da != ARCHETYPE_WARSHIP &&
                             (entities.flags[det] & EntityFlags::RadarActive) == 0u) continue;
                         const i64 ddx = static_cast<i64>(entities.curr_pos[det].x.raw >> 16) - tx;
                         const i64 ddz = static_cast<i64>(entities.curr_pos[det].z.raw >> 16) - tz;
-                        if (ddx * ddx + ddz * ddz <= 52LL * 52LL) { detected = true; break; }
+                        const i64 det_r = (da == ARCHETYPE_WARSHIP) ? 110LL : ((da == ARCHETYPE_SHORAD) ? 160LL : 90LL);
+                        if (ddx * ddx + ddz * ddz <= det_r * det_r) { detected = true; break; }
                     }
                     if (!detected) continue;
                 }
@@ -523,7 +591,11 @@ void step_unit_weapons_tick(
                 const bool is_econ = (tarch == ARCHETYPE_CITIZEN || tarch == ARCHETYPE_CARAVAN || tarch == ARCHETYPE_SUPPLY_WAGON);
 
                 i32 prio = 0;
-                if (stance == StanceType::Raid) {
+                const auto tdom = static_cast<MovementDomain>(entities.domain[td]);
+                const bool is_air_tgt = (tdom == MovementDomain::Air_Low_Rotary_Swarm || tdom == MovementDomain::Air_High_Sortie);
+                if (arch == ARCHETYPE_FIGHTER && is_air_tgt) {
+                    prio = 4; // Fighter air-superiority intercept priority
+                } else if (stance == StanceType::Raid) {
                     prio = is_econ ? 2 : (is_bldg ? 0 : 1);
                 } else if (stance == StanceType::Raze) {
                     prio = is_bldg ? 2 : 1;
@@ -541,6 +613,30 @@ void step_unit_weapons_tick(
         }
 
         if (target_d == INVALID_DENSE_IDX) continue;
+
+        // Sprint 7: Apply 10x10 Combined-Arms Counter Matrix
+        {
+            const UnitClass atk_cls = classify_unit_class(arch, static_cast<MovementDomain>(entities.domain[d]));
+            const UnitClass def_cls = classify_unit_class(entities.archetype_id[target_d], static_cast<MovementDomain>(entities.domain[target_d]));
+            i32 mult_pct = get_counter_multiplier_pct(atk_cls, def_cls, game_db_or_null);
+            // Bomber deals Siege-class 2.5x damage vs Buildings; Fighter deals 1.8x air-superiority vs Air
+            if (arch == ARCHETYPE_BOMBER && def_cls == UnitClass::Building) {
+                mult_pct = 250;
+            } else if (arch == ARCHETYPE_FIGHTER && def_cls == UnitClass::Air) {
+                mult_pct = 180;
+            } else if (arch == ARCHETYPE_UCAV && (def_cls == UnitClass::Armor || def_cls == UnitClass::Cavalry)) {
+                mult_pct = 160;
+            }
+            dmg = (dmg * mult_pct) / 100;
+            if (dmg < 1) dmg = 1;
+        }
+
+        // Sprint 7: Aircraft sortie payload fuel expenditure -> triggers automatic RTB to rearm
+        if (arch == ARCHETYPE_BOMBER || arch == ARCHETYPE_FIGHTER || arch == ARCHETYPE_UCAV) {
+            const i32 drain = (arch == ARCHETYPE_BOMBER) ? 40 : 25;
+            if (entities.capacitor_energy[d] > drain) entities.capacitor_energy[d] -= drain;
+            else entities.capacitor_energy[d] = 0;
+        }
 
         const Vec2fx to_target = entities.curr_pos[target_d].xz() - entities.curr_pos[d].xz();
         const Vec2fx dir = normalize_safe(to_target);

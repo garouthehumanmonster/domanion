@@ -73,7 +73,7 @@ struct alignas(8) Vec2fx {
         return (*this - b).length();
     }
 
-    static constexpr Vec2fx from_angle(Angle16 heading, fx32 mag = fx32::one()) noexcept {
+    static inline Vec2fx from_angle(Angle16 heading, fx32 mag = fx32::one()) noexcept {
         return { cos_bam(heading) * mag, sin_bam(heading) * mag };
     }
 

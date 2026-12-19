@@ -158,7 +158,8 @@ struct alignas(4) RenderBuildingInfo {
     u8    completed{1u};
     u8    train_queue_count{0u};
     u8    train_arch{0u};
-    u16   pad_b{0u};
+    u8    wonder_type{0u};
+    u8    pad_b{0u};
 };
 static_assert(sizeof(RenderBuildingInfo) == 40);
 static_assert(std::is_trivially_copyable_v<RenderBuildingInfo>);
@@ -234,6 +235,10 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     i16  player_under_attack_x[8]{};
     i16  player_under_attack_z[8]{};
     u32  player_idle_citizens[8]{};
+    u8   player_wonder_points[8]{};
+    u8   player_patriot_respawn[8]{};
+    u8   player_gov_mask[8]{};
+    u8   pad_s6[8]{};
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

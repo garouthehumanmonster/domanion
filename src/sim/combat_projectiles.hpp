@@ -22,6 +22,29 @@ enum class ProjectileKind : u8 {
     LaserBeam     = 6,
 };
 
+
+// -------------------------------------------------------------------------
+// Sprint 7: Full 10x10 UnitClass Combined-Arms Counter Matrix (Integer %)
+// -------------------------------------------------------------------------
+enum class UnitClass : u8 {
+    LightInf    = 0, // Rifle/Infantry, Scout, Citizen, Merchant
+    HeavyInf    = 1, // Unique/Pikeman/Heavy, General, Patriot
+    Cavalry     = 2, // Cavalry, Caravan, Supply Wagon
+    Armor       = 3, // Main Battle Tank / Heavy Armor
+    Siege       = 4, // Siege / Artillery / Bomber anti-structure
+    AntiAir     = 5, // SHORAD / SAM / Flak
+    Building    = 6, // Static structures & Wonders
+    Air         = 7, // Fighter, UCAV, FPV, Bomber
+    CapitalShip = 8, // Warship, Fishing Boat, Naval Transport
+    Submarine   = 9, // Stealth torpedo submarine
+    Count       = 10
+};
+inline constexpr u32 UNIT_CLASS_COUNT = 10u;
+
+namespace db { class GameDb; }
+UnitClass classify_unit_class(u16 archetype_id, MovementDomain domain = MovementDomain::Land_Infantry) noexcept;
+i32 get_counter_multiplier_pct(UnitClass attacker, UnitClass defender, const db::GameDb* db_or_null = nullptr) noexcept;
+
 enum class ArmorFacing : u8 {
     Front = 0, // 50% damage on heavy armor
     Side  = 1, // 100% damage
@@ -109,6 +132,7 @@ ArmorFacing classify_armor_facing(Vec3fx incoming_vel, Angle16 target_heading) n
 
 namespace db { class GameDb; }
 struct StrategicState;
+struct BuildingStore;
 struct PlayerEconState;
 
 // Compute final damage after directional armor multiplier (Heavy land units only;
@@ -136,7 +160,8 @@ void step_projectiles_tick(
     const SpatialGrid& grid,
     CombatTickStats& stats,
     PlayerEconState* players_or_null = nullptr,
-    u32 current_tick = 0u) noexcept;
+    u32 current_tick = 0u,
+    const BuildingStore* buildings_or_null = nullptr) noexcept;
 
 // Auto-fire weapons for alive units that have an enemy in range (AttackTarget / AttackMove / Aggressive).
 void step_unit_weapons_tick(

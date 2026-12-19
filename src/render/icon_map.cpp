@@ -9,7 +9,7 @@ struct IconMapping {
     u8 shape;
 };
 
-static const IconMapping K_ICON_MAP[71] = {
+static const IconMapping K_ICON_MAP[104] = {
     {"inf_spear", 4, 0},
     {"inf_bow", 4, 0},
     {"inf_sword", 4, 0},
@@ -80,7 +80,40 @@ static const IconMapping K_ICON_MAP[71] = {
     {"proj_rocket", 0xFFFFu, 0},
     {"proj_missile", 0xFFFFu, 0},
     {"proj_hypersonic", 0xFFFFu, 0},
-    {"proj_bomb", 0xFFFFu, 0}
+    {"proj_bomb", 0xFFFFu, 0},
+    {"bld_barracks_gunpowder", 4, 3},
+    {"bld_barracks_modern", 4, 3},
+    {"bld_market_gunpowder", 17, 3},
+    {"bld_market_modern", 17, 3},
+    {"bld_library_gunpowder", 18, 3},
+    {"bld_library_modern", 18, 3},
+    {"bld_tower_gunpowder", 9, 3},
+    {"bld_tower_modern", 9, 3},
+    {"bld_farm_gunpowder", 14, 3},
+    {"bld_farm_modern", 14, 3},
+    {"bld_house_gunpowder", 29, 3},
+    {"bld_house_modern", 29, 3},
+    {"bld_dock_gunpowder", 8, 3},
+    {"bld_dock_modern", 8, 3},
+    {"bld_senate", 18, 3},
+    {"bld_scaffold", 11, 3},
+    {"bld_wonder_pyramids", 12, 3},
+    {"bld_wonder_colossus", 12, 3},
+    {"bld_wonder_gardens", 12, 3},
+    {"bld_wonder_taj", 12, 3},
+    {"bld_wonder_eiffel", 12, 3},
+    {"bld_wonder_kremlin", 12, 3},
+    {"bld_wonder_space", 12, 3},
+    {"inf_merchant", 17, 0},
+    {"inf_patriot", 12, 0},
+    {"inf_general", 12, 0},
+    {"inf_pikeman", 4, 0},
+    {"cav_chariot", 5, 0},
+    {"veh_howitzer", 6, 0},
+    {"nav_fishing", 8, 2},
+    {"nav_transport", 8, 2},
+    {"prop_ruins", 0xFFFFu, 0},
+    {"res_rare_crate", 0xFFFFu, 0}
 };
 
 void build_model_marks(const ModelCpu* models, int count, ModelMark* out) noexcept {
@@ -108,7 +141,7 @@ void build_model_marks(const ModelCpu* models, int count, ModelMark* out) noexce
         }
 
         // 2. If not matched by name, match by catalogue index
-        if (!matched && i < 71) {
+        if (!matched && i < 104) {
             icon = K_ICON_MAP[i].icon;
             shape = K_ICON_MAP[i].shape;
         }

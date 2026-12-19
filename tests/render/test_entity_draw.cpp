@@ -36,7 +36,7 @@ RON_TEST(Entity_Draw_Visible) {
     Vec3 cam_right = Vec3(view.m[0], view.m[4], view.m[8]).normalize();
 
     int model_count = fixture.assets.model_count();
-    RON_CHECK_EQ(model_count, 71);
+    RON_CHECK_EQ(model_count, 104);
 
     u32 lod0_count = 0;
 

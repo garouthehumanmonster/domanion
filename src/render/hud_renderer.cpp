@@ -3,6 +3,7 @@
 #include <glad/gl.h>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace ron::render {
 
@@ -152,9 +153,77 @@ bool HudRenderer::init(VramLedger& ledger) noexcept {
 
 void HudRenderer::destroy() noexcept {
     quad_ssbo_.destroy();
+    title_art_tex_.destroy();
+    art_icons_tex_.destroy();
     font_tex_.destroy();
     msdf_tex_id_ = 0u;
     count_ = 0u;
+}
+
+static bool upload_ppm_to_rgba8(VramLedger& ledger, GpuTexture& dst, const char* name, const char* path) noexcept {
+    if (!path || path[0] == '\0') return false;
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    char magic[4]{};
+    int w = 0, h = 0, maxv = 0;
+    if (std::fscanf(f, "%3s %d %d %d", magic, &w, &h, &maxv) != 4 ||
+        magic[0] != 'P' || magic[1] != '6' || w <= 0 || h <= 0 || w > 2048 || h > 2048 || maxv != 255) {
+        std::fclose(f);
+        return false;
+    }
+    (void)std::fgetc(f); // consume single whitespace byte after header
+    const usize rgb_bytes = static_cast<usize>(w) * static_cast<usize>(h) * 3u;
+    std::vector<u8> rgb(rgb_bytes);
+    if (std::fread(rgb.data(), 1, rgb_bytes, f) != rgb_bytes) {
+        std::fclose(f);
+        return false;
+    }
+    std::fclose(f);
+    std::vector<u8> rgba(static_cast<usize>(w) * static_cast<usize>(h) * 4u);
+    for (usize i = 0u, j = 0u; i < rgb_bytes; i += 3u, j += 4u) {
+        rgba[j + 0u] = rgb[i + 0u];
+        rgba[j + 1u] = rgb[i + 1u];
+        rgba[j + 2u] = rgb[i + 2u];
+        rgba[j + 3u] = 255u;
+    }
+    if (!dst.create_2d(ledger, VramCat::UiAtlas, name, TexFmt::RGBA8, static_cast<u32>(w), static_cast<u32>(h), 1u)) {
+        return false;
+    }
+    glTextureParameteri(dst.id(), GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(dst.id(), GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(dst.id(), GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(dst.id(), GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTextureSubImage2D(dst.id(), 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    return true;
+}
+
+bool HudRenderer::load_art_textures(VramLedger& ledger, const char* icons_ppm_path, const char* title_ppm_path) noexcept {
+    bool ok_icons = upload_ppm_to_rgba8(ledger, art_icons_tex_, "HudArtIcons2026", icons_ppm_path);
+    bool ok_title = upload_ppm_to_rgba8(ledger, title_art_tex_, "HudTitleArt2026", title_ppm_path);
+    return ok_icons || ok_title;
+}
+
+void HudRenderer::art_icon(float x, float y, float size, u32 cell_0_to_15, Vec4 tint) noexcept {
+    if (art_icons_tex_.id() == 0u || size <= 0.0f) return;
+    const u32 c = cell_0_to_15 & 15u;
+    const float u0 = static_cast<float>(c % 4u) * 0.25f + 0.004f;
+    const float v0 = static_cast<float>(c / 4u) * 0.25f + 0.004f;
+    const float u1 = u0 + 0.242f;
+    const float v1 = v0 + 0.242f;
+    HudQuad q{};
+    q.rect[0]  = x;          q.rect[1]  = y;          q.rect[2]  = size;       q.rect[3]  = size;
+    q.uv[0]    = 2.0f + u0;  q.uv[1]    = 2.0f + v0;  q.uv[2]    = 2.0f + u1;  q.uv[3]    = 2.0f + v1;
+    q.color[0] = tint.x;     q.color[1] = tint.y;     q.color[2] = tint.z;     q.color[3] = tint.w;
+    push_quad(q);
+}
+
+void HudRenderer::title_backdrop(float x, float y, float w, float h, Vec4 tint) noexcept {
+    if (title_art_tex_.id() == 0u || w <= 0.0f || h <= 0.0f) return;
+    HudQuad q{};
+    q.rect[0]  = x;       q.rect[1]  = y;       q.rect[2]  = w;       q.rect[3]  = h;
+    q.uv[0]    = 4.0f;    q.uv[1]    = 4.0f;    q.uv[2]    = 5.0f;    q.uv[3]    = 5.0f;
+    q.color[0] = tint.x;  q.color[1] = tint.y;  q.color[2] = tint.z;  q.color[3] = tint.w;
+    push_quad(q);
 }
 
 void HudRenderer::begin(int win_w, int win_h) noexcept {
@@ -608,6 +677,12 @@ void HudRenderer::flush(const ShaderLibrary& shaders) noexcept {
         glBindTextureUnit(TEX_MSDF, msdf_tex_id_);
     }
     glBindTextureUnit(TEX_HUD_FONT, font_tex_.id());
+    if (art_icons_tex_.id() != 0u) {
+        glBindTextureUnit(TEX_HUD_ART, art_icons_tex_.id());
+    }
+    if (title_art_tex_.id() != 0u) {
+        glBindTextureUnit(TEX_HUD_TITLE, title_art_tex_.id());
+    }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_HUD_QUADS, quad_ssbo_.id());
 
     glDrawArraysInstanced(GL_TRIANGLES, 0, 6, static_cast<GLsizei>(count_));

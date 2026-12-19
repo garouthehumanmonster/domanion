@@ -19,6 +19,30 @@ inline constexpr float fx32_to_f32(fx32 v) noexcept {
 // Angle16 [0..65535] -> radians in [0, 2*pi)
 float angle16_to_rad(Angle16 a) noexcept;
 
+// Sprint 5: Era-aware visual model & scale mapping (slots 0..103 < MAX_MODELS=128)
+inline constexpr u32 MODEL_ID_SENATE           = 85u;
+inline constexpr u32 MODEL_ID_SCAFFOLD         = 86u;
+inline constexpr u32 MODEL_ID_WONDER_BASE      = 87u; // 87..93 (7 distinct Wonder silhouettes)
+inline constexpr u32 MODEL_ID_MERCHANT         = 94u;
+inline constexpr u32 MODEL_ID_PATRIOT          = 95u;
+inline constexpr u32 MODEL_ID_GENERAL          = 96u;
+inline constexpr u32 MODEL_ID_PIKEMAN          = 97u;
+inline constexpr u32 MODEL_ID_CHARIOT          = 98u;
+inline constexpr u32 MODEL_ID_HOWITZER         = 99u;
+inline constexpr u32 MODEL_ID_FISHING_BOAT     = 100u;
+inline constexpr u32 MODEL_ID_NAVAL_TRANSPORT  = 101u;
+inline constexpr u32 MODEL_ID_ANCIENT_RUINS    = 102u;
+inline constexpr u32 MODEL_ID_RARE_RESOURCE    = 103u;
+inline constexpr u32 CATALOG_MODEL_COUNT       = 104u;
+
+struct VisualModelMapping {
+    u32   model_id;
+    float scale;
+};
+
+// Maps (archetype_id, owner_age, wonder_variant) -> GPU catalog model_id + world scale.
+VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant = 0u) noexcept;
+
 // -------------------------------------------------------------------------
 // Per-Entity Bridge-Side VAT Animation State & Dying Corpse Pool
 // (Lives exclusively in SimBridge arena — zero SimState POD layout impact)
@@ -111,6 +135,12 @@ public:
     static u32 emit_projectile_tracers(
         const RenderSnapshot& snap,
         render::ParticleSpawn* out_spawns,
+        u32 max_out) noexcept;
+
+    // Sprint 5: Emit rising construction scaffolding instances for incomplete buildings (progress < 100%).
+    static u32 emit_construction_scaffolding(
+        const RenderSnapshot& snap,
+        render::EntityInstance* out_scaffolds,
         u32 max_out) noexcept;
 
     // Emit living-world ambient VFX (construction dust/sparks, damaged building smoke/fire, ship wakes).

@@ -77,6 +77,31 @@ const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     { 16u, 5u, 0ull, ResourceBundle::from_units(0, 0, 140, 70, 120, 40), 95u, MovementDomain::Air_High_Sortie, 280, fx32::from_int(24), fx32::from_int(3), 0u, AIRCRAFT_MAX_FUEL },
     // 17: Nation Unique Unit (Legionary / Panzer / Marine / Samurai)
     { 17u, 1u, 0ull, ResourceBundle::from_units(60, 20, 40, 0, 30, 0), 48u, MovementDomain::Land_Infantry, 185, fx32::from_int(9), fx32::one(), 0u, 0 },
+    // 18: Merchant (Age I, trained at Market -> unpacks on Rare Resource into trading post)
+    { 18u, 0u, 0ull, ResourceBundle::from_units(40, 20, 0,  0, 50, 0), 45u, MovementDomain::Land_Infantry, 90,  fx32::from_int(9), fx32::one(), 0u, 0 },
+    // 19: Fishing Boat (Age I, trained at Dock -> gathers Food from coastal fish shoals)
+    { 19u, 0u, 0ull, ResourceBundle::from_units(0,  75, 0,  0, 25, 0), 45u, MovementDomain::Naval_Deep,    140, fx32::from_int(9), fx32::from_int(2), 0u, 0 },
+    // 20: Naval Transport (Age I, trained at Dock -> embarks up to 8 ground units)
+    { 20u, 0u, 0ull, ResourceBundle::from_units(20, 90, 20, 0, 30, 0), 55u, MovementDomain::Naval_Deep,    260, fx32::from_int(10),fx32::from_int(3), 0u, 0 },
+};
+
+// Sprint 6: 14 Authentic Rise-of-Nations National Wonders (Ages II - VIII)
+const WonderSpec K_WONDERS[static_cast<u32>(WonderType::Count)] = {
+    { WonderType::None,            0u, 0u, 0u, 200u, 0u, ResourceBundle::from_units(0,   0,   0,   0,   0,   0),   "None" },
+    { WonderType::Pyramids,        1u, 1u, 0u, 200u, 0u, ResourceBundle::from_units(150, 250, 100, 0,   150, 0),   "Pyramids" },
+    { WonderType::Colossus,        1u, 1u, 1u, 200u, 0u, ResourceBundle::from_units(100, 200, 200, 0,   200, 0),   "Colossus" },
+    { WonderType::HangingGardens,  1u, 1u, 2u, 200u, 0u, ResourceBundle::from_units(200, 200, 100, 0,   150, 50),  "Hanging Gardens" },
+    { WonderType::TerraCottaArmy,  2u, 2u, 0u, 220u, 0u, ResourceBundle::from_units(200, 200, 200, 0,   200, 50),  "Terra Cotta Army" },
+    { WonderType::PorcelainTower,  2u, 2u, 2u, 220u, 0u, ResourceBundle::from_units(150, 250, 150, 0,   250, 100), "Porcelain Tower" },
+    { WonderType::Versailles,      3u, 2u, 3u, 240u, 0u, ResourceBundle::from_units(150, 300, 200, 0,   300, 150), "Versailles" },
+    { WonderType::AngkorWat,       3u, 2u, 1u, 240u, 0u, ResourceBundle::from_units(200, 300, 250, 0,   200, 100), "Angkor Wat" },
+    { WonderType::TajMahal,        4u, 3u, 3u, 260u, 0u, ResourceBundle::from_units(150, 300, 300, 0,   350, 150), "Taj Mahal" },
+    { WonderType::StatueOfLiberty, 5u, 3u, 1u, 280u, 0u, ResourceBundle::from_units(150, 250, 350, 100, 400, 200), "Statue of Liberty" },
+    { WonderType::EiffelTower,     5u, 3u, 4u, 280u, 0u, ResourceBundle::from_units(100, 200, 450, 150, 350, 200), "Eiffel Tower" },
+    { WonderType::Kremlin,         6u, 4u, 5u, 300u, 0u, ResourceBundle::from_units(200, 300, 400, 150, 400, 250), "Kremlin" },
+    { WonderType::Pentagon,        6u, 4u, 5u, 300u, 0u, ResourceBundle::from_units(150, 250, 450, 200, 400, 250), "Pentagon" },
+    { WonderType::SpaceProgram,    7u, 5u, 6u, 320u, 0u, ResourceBundle::from_units(100, 200, 500, 300, 500, 400), "Space Program" },
+    { WonderType::SuperCollider,   7u, 5u, 6u, 320u, 0u, ResourceBundle::from_units(100, 200, 500, 250, 550, 500), "Super Collider" },
 };
 
 const TechSpec K_TECHS[NUM_TECHS] = {
@@ -108,6 +133,30 @@ const TechSpec K_TECHS[NUM_TECHS] = {
 };
 
 } // namespace
+
+const WonderSpec& get_wonder_spec(WonderType type) noexcept {
+    const u32 idx = static_cast<u32>(type);
+    return K_WONDERS[(idx < static_cast<u32>(WonderType::Count)) ? idx : 0u];
+}
+
+bool player_owns_wonder(const BuildingStore& buildings, u8 player_id, WonderType wt) noexcept {
+    const u32 idx = static_cast<u32>(wt);
+    if (idx == 0u || idx >= static_cast<u32>(WonderType::Count) || player_id >= MAX_PLAYERS) return false;
+    return buildings.wonder_owner[idx] == player_id;
+}
+
+bool player_has_government(
+    const BuildingStore& buildings,
+    const PlayerEconState& p,
+    u8 player_id,
+    GovernmentType gov) noexcept
+{
+    const u8 g = static_cast<u8>(gov);
+    if (g < 1u || g > 6u || player_id >= MAX_PLAYERS) return false;
+    const u8 bit = static_cast<u8>(1u << (g - 1u));
+    if ((buildings.gov_tier_mask[player_id] & bit) != 0u) return true;
+    return p.government_type == g;
+}
 
 const AgeSpec& get_age_spec(u8 age_index) noexcept {
     return K_AGES[(age_index < NUM_AGES) ? age_index : (NUM_AGES - 1u)];
@@ -251,6 +300,9 @@ void BuildingStore::init() noexcept {
     active_count = 0u;
     next_uid = 1u;
     territory_dirty = 0u;
+    for (u32 w = 0u; w < 16u; ++w) {
+        wonder_owner[w] = 0xFFu;
+    }
 }
 
 u32 BuildingStore::find_by_uid(u32 building_uid) const noexcept {
@@ -271,8 +323,15 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     }
 
     const u32 last = active_count - 1u;
+    if (type_id[idx] == static_cast<u16>(BuildingType::Wonder) && completed[idx] != 0u) {
+        const u8 wt = wonder_type[idx];
+        if (wt > 0u && wt < 16u && wonder_owner[wt] == player_id[idx]) {
+            wonder_owner[wt] = 0xFFu;
+        }
+    }
     if (idx != last) {
         uid[idx]                  = uid[last];
+        wonder_type[idx]          = wonder_type[last];
         type_id[idx]              = type_id[last];
         player_id[idx]            = player_id[last];
         completed[idx]            = completed[last];
@@ -317,6 +376,7 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     train_ticks_left[last]     = 0u;
     rally_point_xz[last]       = {};
     mirror_entity[last]        = NULL_ENTITY;
+    wonder_type[last]          = 0u;
     garrison_count[last]       = 0u;
     for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
         garrison_archetype[last][g] = 0u;
@@ -372,6 +432,80 @@ u8 compute_city_tier(
     return 0u; // Small City
 }
 
+
+static void apply_wonder_completed(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u32 building_idx) noexcept
+{
+    const u8 pid = buildings.player_id[building_idx];
+    const u8 wt  = buildings.wonder_type[building_idx];
+    if (pid >= MAX_PLAYERS || wt == 0u || wt >= static_cast<u8>(WonderType::Count)) return;
+    if (buildings.wonder_owner[wt] != 0xFFu) return;
+
+    buildings.wonder_owner[wt] = pid;
+    const WonderSpec& wspec = get_wonder_spec(static_cast<WonderType>(wt));
+
+    u32 bi = 0u;
+    while (bi < buildings.active_count) {
+        if (bi != building_idx &&
+            buildings.type_id[bi] == static_cast<u16>(BuildingType::Wonder) &&
+            buildings.completed[bi] == 0u &&
+            buildings.wonder_type[bi] == wt)
+        {
+            const u8 loser = buildings.player_id[bi];
+            if (loser < MAX_PLAYERS && players[loser].alive != 0u) {
+                for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+                    players[loser].stockpile.milli[r] += wspec.cost.milli[r] / 2LL;
+                }
+            }
+            const bool adjust_self = (building_idx == buildings.active_count - 1u);
+            buildings.remove_at_dense(bi, entities);
+            if (adjust_self) building_idx = bi;
+            continue;
+        }
+        ++bi;
+    }
+
+    const auto wtype = static_cast<WonderType>(wt);
+    if (wtype == WonderType::TajMahal) {
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] != pid || buildings.completed[b] == 0u) continue;
+            buildings.max_hp[b] *= 2;
+            buildings.hp[b]     *= 2;
+            const u32 md = buildings.mirror_entity[b].is_null() ? INVALID_DENSE_IDX : entities.resolve_dense(buildings.mirror_entity[b]);
+            if (md != INVALID_DENSE_IDX) {
+                entities.max_hp[md] = buildings.max_hp[b];
+                entities.hp[md]     = buildings.hp[b];
+            }
+        }
+        buildings.territory_dirty = 1u;
+    } else if (wtype == WonderType::StatueOfLiberty) {
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if (entities.player_id[d] != pid || entities.archetype_id[d] >= 100u) continue;
+            const i32 bonus = (entities.max_hp[d] * 20) / 100;
+            entities.max_hp[d] += bonus;
+            entities.hp[d]     += bonus;
+        }
+    } else if (wtype == WonderType::Kremlin) {
+        const UnitTrainSpec& ss = get_unit_train_spec(ARCHETYPE_SPY);
+        SpawnParams sp{};
+        sp.archetype_id  = ARCHETYPE_SPY;
+        sp.player_id     = pid;
+        sp.domain        = ss.domain;
+        sp.pos           = Vec3fx::from_xz(buildings.rally_point_xz[building_idx], fx32::zero());
+        sp.move_speed    = ss.move_speed;
+        sp.radius        = ss.radius_m;
+        sp.max_hp        = ss.max_hp;
+        sp.max_capacitor = ss.max_capacitor;
+        (void)entities.spawn(sp);
+    } else if (wtype == WonderType::EiffelTower) {
+        buildings.territory_dirty = 1u;
+    }
+}
+
 Result<u32> building_place(
     BuildingStore& buildings,
     EntityStore& entities,
@@ -383,7 +517,8 @@ Result<u32> building_place(
     Vec2fx pos_xz,
     bool instant_complete,
     const u8* surface_grid_or_null,
-    const db::GameDb* game_db_or_null) noexcept
+    const db::GameDb* game_db_or_null,
+    WonderType wonder_type) noexcept
 {
     if (player_id >= MAX_PLAYERS) return Result<u32>::err(ErrorCode::InvalidArgument);
     if (buildings.active_count >= MAX_BUILDINGS) return Result<u32>::err(ErrorCode::OutOfMemory);
@@ -392,7 +527,54 @@ Result<u32> building_place(
     const TechState& ts = techs[player_id];
     PlayerEconState& pe = players[player_id];
 
-    if (ts.current_age < spec.min_age) {
+    WonderType resolved_wonder = WonderType::None;
+    if (type == BuildingType::Wonder) {
+        if (wonder_type != WonderType::None && static_cast<u32>(wonder_type) < static_cast<u32>(WonderType::Count)) {
+            resolved_wonder = wonder_type;
+        } else {
+            for (u32 w = 1u; w < static_cast<u32>(WonderType::Count); ++w) {
+                if (buildings.wonder_owner[w] != 0xFFu) continue;
+                if (ts.current_age < K_WONDERS[w].min_age) continue;
+                bool self_building = false;
+                for (u32 bi = 0u; bi < buildings.active_count; ++bi) {
+                    if (buildings.player_id[bi] == player_id &&
+                        buildings.type_id[bi] == static_cast<u16>(BuildingType::Wonder) &&
+                        buildings.wonder_type[bi] == static_cast<u8>(w)) {
+                        self_building = true;
+                        break;
+                    }
+                }
+                if (!self_building) { resolved_wonder = static_cast<WonderType>(w); break; }
+            }
+        }
+        if (resolved_wonder == WonderType::None) {
+            return Result<u32>::err(ErrorCode::InvalidArgument);
+        }
+        const WonderSpec& wspec = get_wonder_spec(resolved_wonder);
+        if (ts.current_age < wspec.min_age) {
+            return Result<u32>::err(ErrorCode::InvalidArgument);
+        }
+        if (buildings.wonder_owner[static_cast<u32>(resolved_wonder)] != 0xFFu) {
+            return Result<u32>::err(ErrorCode::InvalidArgument);
+        }
+        u32 friendly_cities = 0u;
+        u32 friendly_wonders = 0u;
+        for (u32 bi = 0u; bi < buildings.active_count; ++bi) {
+            if (buildings.player_id[bi] != player_id) continue;
+            const auto bt = static_cast<BuildingType>(buildings.type_id[bi]);
+            if (bt == BuildingType::CityCenter) {
+                friendly_cities++;
+            } else if (bt == BuildingType::Wonder) {
+                friendly_wonders++;
+                if (buildings.wonder_type[bi] == static_cast<u8>(resolved_wonder)) {
+                    return Result<u32>::err(ErrorCode::InvalidArgument);
+                }
+            }
+        }
+        if (friendly_cities > 0u && friendly_wonders >= friendly_cities) {
+            return Result<u32>::err(ErrorCode::InvalidArgument);
+        }
+    } else if (ts.current_age < spec.min_age) {
         return Result<u32>::err(ErrorCode::InvalidArgument);
     }
 
@@ -435,7 +617,17 @@ Result<u32> building_place(
     }
 
     if (!instant_complete) {
-        const ResourceBundle eff_cost = compute_escalated_building_cost(buildings, player_id, type, game_db_or_null);
+        ResourceBundle eff_cost = (type == BuildingType::Wonder)
+            ? get_wonder_spec(resolved_wonder).cost
+            : compute_escalated_building_cost(buildings, player_id, type, game_db_or_null);
+        if (type == BuildingType::Barracks && player_has_government(buildings, pe, player_id, GovernmentType::Despotism)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 85LL) / 100LL;
+        } else if ((type == BuildingType::ArmorFactory || type == BuildingType::Airbase || type == BuildingType::Dock) &&
+                   player_has_government(buildings, pe, player_id, GovernmentType::Socialism)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 80LL) / 100LL;
+        } else if (type == BuildingType::ArmorFactory && player_has_government(buildings, pe, player_id, GovernmentType::Monarchy)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 80LL) / 100LL;
+        }
         if (!econ_try_spend(pe, eff_cost)) {
             return Result<u32>::err(ErrorCode::InvalidArgument);
         }
@@ -464,6 +656,7 @@ Result<u32> building_place(
 
     buildings.uid[idx]                  = new_uid;
     buildings.type_id[idx]              = static_cast<u16>(type);
+    buildings.wonder_type[idx]          = static_cast<u8>(resolved_wonder);
     buildings.player_id[idx]            = player_id;
     buildings.completed[idx]            = instant_complete ? 1u : 0u;
     buildings.pos[idx]                  = Vec3fx::from_xz(pos_xz, fx32::zero());
@@ -491,6 +684,22 @@ Result<u32> building_place(
         }
     }
 
+    if (type == BuildingType::Wonder && resolved_wonder != WonderType::None) {
+        buildings.build_total_ticks[idx] = get_wonder_spec(resolved_wonder).build_ticks;
+        if (instant_complete) {
+            buildings.build_progress_ticks[idx] = buildings.build_total_ticks[idx];
+            apply_wonder_completed(buildings, entities, players, idx);
+        }
+    }
+    if (player_owns_wonder(buildings, player_id, WonderType::TajMahal) && type != BuildingType::Wonder) {
+        buildings.max_hp[idx] *= 2;
+        buildings.hp[idx]     *= 2;
+        const u32 md = entities.resolve_dense(buildings.mirror_entity[idx]);
+        if (md != INVALID_DENSE_IDX) {
+            entities.max_hp[md] = buildings.max_hp[idx];
+            entities.hp[md]     = buildings.hp[idx];
+        }
+    }
     if (instant_complete && border_rad.raw > 0) {
         buildings.territory_dirty = 1u;
     }
@@ -530,8 +739,47 @@ Result<void> building_enqueue_train(
     if (pe.population_used >= pe.population_cap) {
         return Result<void>::err(ErrorCode::OutOfMemory);
     }
+    // Sprint 7: Airbase hangar capacity (6 aircraft per completed Airbase)
+    const bool is_air_unit = (unit_archetype_id == ARCHETYPE_FIGHTER ||
+                              unit_archetype_id == ARCHETYPE_BOMBER  ||
+                              unit_archetype_id == ARCHETYPE_UCAV    ||
+                              unit_archetype_id == ARCHETYPE_FPV);
+    if (is_air_unit && static_cast<BuildingType>(buildings.type_id[idx]) == BuildingType::Airbase) {
+        u32 ab_count = 0u;
+        u32 queued_air = 0u;
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] != player_id || buildings.completed[b] == 0u) continue;
+            if (static_cast<BuildingType>(buildings.type_id[b]) == BuildingType::Airbase) {
+                ab_count++;
+                queued_air += buildings.train_queue_count[b];
+            }
+        }
+        if (ab_count > 0u && queued_air >= ab_count * AIRBASE_MAX_AIRCRAFT) {
+            return Result<void>::err(ErrorCode::OutOfMemory);
+        }
+    }
     ResourceBundle ucost = uspec.cost;
-    if (pe.government_type == static_cast<u8>(GovernmentType::Despotism)) {
+    const auto btype_tr = static_cast<BuildingType>(buildings.type_id[idx]);
+    const bool is_military_unit = (unit_archetype_id != ARCHETYPE_CITIZEN &&
+                                   unit_archetype_id != ARCHETYPE_CARAVAN &&
+                                   unit_archetype_id != ARCHETYPE_MERCHANT &&
+                                   unit_archetype_id != ARCHETYPE_FISHING_BOAT);
+    if (player_has_government(buildings, pe, player_id, GovernmentType::Despotism) &&
+        (btype_tr == BuildingType::Barracks || is_military_unit)) {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) ucost.milli[r] = (ucost.milli[r] * 85LL) / 100LL;
+    }
+    if (player_has_government(buildings, pe, player_id, GovernmentType::Monarchy) &&
+        (btype_tr == BuildingType::ArmorFactory || unit_archetype_id == ARCHETYPE_CAVALRY)) {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) ucost.milli[r] = (ucost.milli[r] * 80LL) / 100LL;
+    }
+    if (player_has_government(buildings, pe, player_id, GovernmentType::Socialism) &&
+        (btype_tr == BuildingType::ArmorFactory || btype_tr == BuildingType::Airbase || btype_tr == BuildingType::Dock)) {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) ucost.milli[r] = (ucost.milli[r] * 80LL) / 100LL;
+    }
+    if (is_military_unit && player_owns_wonder(buildings, player_id, WonderType::AngkorWat)) {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) ucost.milli[r] = (ucost.milli[r] * 75LL) / 100LL;
+    }
+    if (btype_tr == BuildingType::Barracks && (pe.rare_res_mask & 4u) != 0u) {
         for (u32 r = 0u; r < NUM_RESOURCES; ++r) ucost.milli[r] = (ucost.milli[r] * 85LL) / 100LL;
     }
     if (!econ_try_spend(pe, ucost)) {
@@ -543,9 +791,13 @@ Result<void> building_enqueue_train(
     if (qpos == 0u) {
         u16 tt = uspec.train_ticks;
         if (ts.has_tech(TechBit::FutureAI)) tt = static_cast<u16>((tt > 4u) ? (tt / 2u) : 2u);
-        else if (pe.government_type == static_cast<u8>(GovernmentType::Socialism) ||
-                 pe.nation_id == static_cast<u8>(NationId::Japanese)) {
+        if (player_has_government(buildings, pe, player_id, GovernmentType::Socialism) ||
+            player_has_government(buildings, pe, player_id, GovernmentType::Monarchy) ||
+            pe.nation_id == static_cast<u8>(NationId::Japanese)) {
             tt = static_cast<u16>((tt * 80u) / 100u);
+        }
+        if (player_owns_wonder(buildings, player_id, WonderType::Pentagon)) {
+            tt = static_cast<u16>((tt * 75u) / 100u);
         }
         buildings.train_ticks_left[idx] = (tt > 0u) ? tt : 1u;
     }
@@ -556,7 +808,9 @@ Result<void> tech_try_research(
     PlayerEconState& player,
     TechState& tech,
     u8 tech_id,
-    const db::GameDb* game_db_or_null) noexcept
+    const db::GameDb* game_db_or_null,
+    const BuildingStore* buildings_or_null,
+    u8 player_id) noexcept
 {
     if (tech_id >= NUM_TECHS) return Result<void>::err(ErrorCode::InvalidArgument);
     if (tech.has_tech(tech_id)) return Result<void>::err(ErrorCode::InvalidArgument);
@@ -566,7 +820,25 @@ Result<void> tech_try_research(
     if ((tech.unlocked_mask & spec.prereq_mask) != spec.prereq_mask) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
-    if (!econ_try_spend(player, spec.cost)) {
+    ResourceBundle tcost = spec.cost;
+    if (buildings_or_null != nullptr && player_id < MAX_PLAYERS) {
+        if (player_owns_wonder(*buildings_or_null, player_id, WonderType::HangingGardens)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) tcost.milli[r] = (tcost.milli[r] * 80LL) / 100LL;
+        }
+        if (spec.track <= 3u && player_owns_wonder(*buildings_or_null, player_id, WonderType::Versailles)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) tcost.milli[r] = (tcost.milli[r] * 50LL) / 100LL;
+        }
+        if (player_owns_wonder(*buildings_or_null, player_id, WonderType::SuperCollider)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) tcost.milli[r] = (tcost.milli[r] * 50LL) / 100LL;
+        }
+        if (spec.track == 1u && player_has_government(*buildings_or_null, player, player_id, GovernmentType::Despotism)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) tcost.milli[r] = (tcost.milli[r] * 85LL) / 100LL;
+        }
+        if (spec.track >= 2u && player_has_government(*buildings_or_null, player, player_id, GovernmentType::Democracy)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) tcost.milli[r] = (tcost.milli[r] * 80LL) / 100LL;
+        }
+    }
+    if (!econ_try_spend(player, tcost)) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
 
@@ -617,6 +889,9 @@ Result<void> tech_try_advance_age(
         }
     }
 
+    if ((player.rare_res_mask & 1u) != 0u) {
+        for (u32 r = 0u; r < NUM_RESOURCES; ++r) adv_cost.milli[r] = (adv_cost.milli[r] * 85LL) / 100LL;
+    }
     if (!econ_try_spend(player, adv_cost)) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
@@ -664,7 +939,7 @@ Result<void> tech_try_advance_age(
 
 Result<void> senate_choose_government(
     PlayerEconState (&players)[MAX_PLAYERS],
-    const BuildingStore& buildings,
+    BuildingStore& buildings,
     EntityStore& entities,
     u8 player_id,
     GovernmentType gov) noexcept
@@ -676,7 +951,6 @@ Result<void> senate_choose_government(
     if (gval < 1u || gval > 6u) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
-    // Require a completed Senate (or Age >= 1 CityCenter fallback for quick-switch)
     Vec2fx spawn_xz{};
     bool found_anchor = false;
     for (u32 b = 0u; b < buildings.active_count; ++b) {
@@ -694,7 +968,17 @@ Result<void> senate_choose_government(
     }
     if (!found_anchor) return Result<void>::err(ErrorCode::InvalidArgument);
 
+    const u8 pair_idx = static_cast<u8>((gval - 1u) / 2u);
+    const u8 pair_mask = static_cast<u8>(0x3u << (pair_idx * 2u));
+    const u8 new_bit   = static_cast<u8>(1u << (gval - 1u));
+    const u8 prev_mask = buildings.gov_tier_mask[player_id];
+    buildings.gov_tier_mask[player_id] = static_cast<u8>((prev_mask & ~pair_mask) | new_bit);
     players[player_id].government_type = gval;
+    buildings.patriot_respawn_sec[player_id] = 0u;
+
+    if (gov == GovernmentType::Capitalism && (prev_mask & new_bit) == 0u) {
+        players[player_id].stockpile.milli[static_cast<u32>(ResourceType::Oil)] += 500LL * ECON_MILLI_UNIT;
+    }
 
     // Spawn Patriot hero if player doesn't already have one alive
     bool has_patriot = false;
@@ -799,6 +1083,7 @@ u32 buildings_step_tick(
         players[pid].cities_owned    = 0u;
         players[pid].wonder_count    = 0u;
         players[pid].patriot_alive   = 0u;
+        buildings.player_wonder_points[pid] = 0u;
         players[pid].attrition_level = static_cast<u8>(2u + techs[pid].civic_level * 2u);
     }
 
@@ -846,6 +1131,9 @@ u32 buildings_step_tick(
                 if (btype == BuildingType::MissileSilo) {
                     buildings.silo_missiles[i] = 1u;
                 }
+                if (btype == BuildingType::Wonder) {
+                    apply_wonder_completed(buildings, entities, players, i);
+                }
                 if (buildings.territory_radius[i].raw > 0) {
                     buildings.territory_dirty = 1u;
                 }
@@ -868,6 +1156,14 @@ u32 buildings_step_tick(
                 }
                 if (btype == BuildingType::Wonder) {
                     players[pid].wonder_count++;
+                    const u8 wt = buildings.wonder_type[i];
+                    if (wt > 0u && wt < static_cast<u8>(WonderType::Count)) {
+                        const WonderSpec& ws = get_wonder_spec(static_cast<WonderType>(wt));
+                        buildings.player_wonder_points[pid] = static_cast<u8>(
+                            buildings.player_wonder_points[pid] + ws.wonder_points);
+                    } else {
+                        buildings.player_wonder_points[pid]++;
+                    }
                 }
                 if (btype == BuildingType::CityCenter) {
                     players[pid].cities_owned++;
@@ -875,6 +1171,8 @@ u32 buildings_step_tick(
                     i32 extra_m = static_cast<i32>(ctier) * 30;
                     if (players[pid].nation_id == static_cast<u8>(NationId::Romans)) extra_m += 30;
                     if (techs[pid].has_tech(TechBit::FutureWorldGovernment)) extra_m += 40;
+                    if (player_owns_wonder(buildings, pid, WonderType::TajMahal))    extra_m += 40;
+                    if (player_owns_wonder(buildings, pid, WonderType::EiffelTower)) extra_m += 48;
                     const fx32 target_rad = bspec.border_radius_m
                         + get_age_spec(techs[pid].current_age).city_border_bonus_m
                         + fx32::from_int(static_cast<i32>(techs[pid].civic_level) * 20 + extra_m);
@@ -922,39 +1220,87 @@ u32 buildings_step_tick(
         ++i;
     }
 
-    // 2b. Apply Government, Nation, Rare Resource, and Future Tech income modifiers
+    // 2b. Apply Stacking Governments, 14 National Wonders, Nation, Rare Resource, and Future Tech modifiers
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         if (players[pid].alive == 0u) continue;
         PlayerEconState& p = players[pid];
-        const auto gov = static_cast<GovernmentType>(p.government_type);
-        if (gov == GovernmentType::Republic) {
+        const u8 upid = static_cast<u8>(pid);
+
+        if (player_has_government(buildings, p, upid, GovernmentType::Republic)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 115LL) / 100LL;
-        } else if (gov == GovernmentType::Monarchy) {
+            const i64 rep_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
+                               + static_cast<i64>(techs[pid].commerce_level) * 100LL + 50LL) * ECON_MILLI_UNIT;
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+                if (p.commerce_cap_per_min.milli[r] < rep_cap) p.commerce_cap_per_min.milli[r] = rep_cap;
+            }
+        }
+        if (player_has_government(buildings, p, upid, GovernmentType::Monarchy)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] * 115LL) / 100LL;
-        } else if (gov == GovernmentType::Democracy) {
+        }
+        if (player_has_government(buildings, p, upid, GovernmentType::Democracy)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] * 125LL) / 100LL;
-        } else if (gov == GovernmentType::Socialism) {
+        }
+        if (player_has_government(buildings, p, upid, GovernmentType::Socialism)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] * 120LL) / 100LL;
             p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] * 120LL) / 100LL;
-        } else if (gov == GovernmentType::Capitalism) {
+        }
+        if (player_has_government(buildings, p, upid, GovernmentType::Capitalism)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 130LL) / 100LL;
-            p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] += 40LL * ECON_MILLI_UNIT;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] += 100LL * ECON_MILLI_UNIT;
         }
+
+        if (player_owns_wonder(buildings, upid, WonderType::Pyramids)) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] * 120LL) / 100LL;
+            const i64 pyr_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
+                               + static_cast<i64>(techs[pid].commerce_level) * 100LL + 50LL) * ECON_MILLI_UNIT;
+            if (p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Food)] < pyr_cap)
+                p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Food)] = pyr_cap;
+            if (p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Timber)] < pyr_cap)
+                p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Timber)] = pyr_cap;
+        }
+        if (player_owns_wonder(buildings, upid, WonderType::Colossus)) {
+            p.population_cap += 50u;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 130LL) / 100LL;
+            const i64 col_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
+                               + static_cast<i64>(techs[pid].commerce_level) * 100LL + 50LL) * ECON_MILLI_UNIT;
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+                if (p.commerce_cap_per_min.milli[r] < col_cap) p.commerce_cap_per_min.milli[r] = col_cap;
+            }
+        }
+        if (player_owns_wonder(buildings, upid, WonderType::HangingGardens)) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] += 50LL * ECON_MILLI_UNIT;
+        }
+        if (player_owns_wonder(buildings, upid, WonderType::AngkorWat)) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] * 150LL) / 100LL;
+        }
+        if (player_owns_wonder(buildings, upid, WonderType::TajMahal)) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] *= 2LL;
+        }
+        if (player_owns_wonder(buildings, upid, WonderType::EiffelTower)) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] *= 3LL;
+        }
+
         if (p.nation_id == static_cast<u8>(NationId::Americans)) {
             p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
                 (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 115LL) / 100LL;
         }
-        // Rare resource passive bonuses (bits 0..3)
-        if ((p.rare_res_mask & 1u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] += 25LL * ECON_MILLI_UNIT;
-        if ((p.rare_res_mask & 2u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] += 25LL * ECON_MILLI_UNIT;
-        if ((p.rare_res_mask & 4u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] += 25LL * ECON_MILLI_UNIT;
-        if ((p.rare_res_mask & 8u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] += 35LL * ECON_MILLI_UNIT;
+        const i64 rare_mult = player_owns_wonder(buildings, upid, WonderType::PorcelainTower) ? 3LL : 1LL;
+        if ((p.rare_res_mask & 1u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)]    += 25LL * rare_mult * ECON_MILLI_UNIT;
+        if ((p.rare_res_mask & 2u) != 0u) {
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] += 25LL * rare_mult * ECON_MILLI_UNIT;
+            p.population_cap += (p.population_cap / 10u);
+        }
+        if ((p.rare_res_mask & 4u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] += 25LL * rare_mult * ECON_MILLI_UNIT;
+        if ((p.rare_res_mask & 8u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)]    += 35LL * rare_mult * ECON_MILLI_UNIT;
         if (techs[pid].has_tech(TechBit::FutureGlobalProsperity)) {
             for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
                 p.income_per_min.milli[r] = (p.income_per_min.milli[r] * 140LL) / 100LL;
@@ -1354,6 +1700,344 @@ CaravanTickResult step_trade_caravans_tick(
         }
     }
     return out;
+}
+
+
+// -------------------------------------------------------------------------
+// Sprint 6: Patriot 45 s Auto-Respawn at Senate & Government-Specific Auras (1 Hz)
+// -------------------------------------------------------------------------
+u32 step_patriot_respawn_and_auras_1hz(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS]) noexcept
+{
+    u32 respawned = 0u;
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        if (players[pid].alive == 0u) continue;
+        const u8 upid = static_cast<u8>(pid);
+        if (buildings.gov_tier_mask[pid] == 0u && players[pid].government_type == 0u) continue;
+
+        bool has_patriot = false;
+        for (u32 d = 0u; d < entities.active_count; ++d) {
+            if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+            if (entities.player_id[d] == upid && entities.archetype_id[d] == ARCHETYPE_PATRIOT) {
+                has_patriot = true;
+                break;
+            }
+        }
+        players[pid].patriot_alive = has_patriot ? 1u : 0u;
+        if (has_patriot) {
+            buildings.patriot_respawn_sec[pid] = 0u;
+            continue;
+        }
+
+        Vec2fx senate_xz{};
+        bool has_senate = false;
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] == upid &&
+                buildings.completed[b] != 0u &&
+                static_cast<BuildingType>(buildings.type_id[b]) == BuildingType::Senate)
+            {
+                senate_xz = buildings.rally_point_xz[b];
+                has_senate = true;
+                break;
+            }
+        }
+        if (!has_senate) continue;
+
+        if (buildings.patriot_respawn_sec[pid] == 0u) {
+            buildings.patriot_respawn_sec[pid] = PATRIOT_RESPAWN_SECONDS;
+        } else {
+            buildings.patriot_respawn_sec[pid]--;
+            if (buildings.patriot_respawn_sec[pid] == 0u) {
+                const UnitTrainSpec& ps = get_unit_train_spec(ARCHETYPE_PATRIOT);
+                SpawnParams sp{};
+                sp.archetype_id  = ARCHETYPE_PATRIOT;
+                sp.player_id     = upid;
+                sp.domain        = ps.domain;
+                sp.pos           = Vec3fx::from_xz(senate_xz, fx32::zero());
+                sp.move_speed    = ps.move_speed;
+                sp.radius        = ps.radius_m;
+                sp.max_hp        = ps.max_hp;
+                sp.max_capacitor = ps.max_capacitor;
+                if (entities.spawn(sp).is_ok()) {
+                    players[pid].patriot_alive = 1u;
+                    respawned++;
+                }
+            }
+        }
+    }
+
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.hp[d] <= 0 || entities.hp[d] >= entities.max_hp[d]) continue;
+        const u8 pid = entities.player_id[d];
+        if (pid >= MAX_PLAYERS || players[pid].alive == 0u) continue;
+
+        if (static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Naval_Deep &&
+            (players[pid].rare_res_mask & 8u) != 0u)
+        {
+            const i32 missing = entities.max_hp[d] - entities.hp[d];
+            entities.hp[d] += (missing < 4) ? missing : 4;
+        }
+
+        if (entities.archetype_id[d] < 100u && entities.archetype_id[d] != ARCHETYPE_PATRIOT &&
+            is_unit_in_patriot_aura(entities, d))
+        {
+            const bool heal_patriot =
+                player_has_government(buildings, players[pid], pid, GovernmentType::Republic) ||
+                player_has_government(buildings, players[pid], pid, GovernmentType::Democracy) ||
+                player_has_government(buildings, players[pid], pid, GovernmentType::Capitalism);
+            if (heal_patriot) {
+                const i32 missing = entities.max_hp[d] - entities.hp[d];
+                entities.hp[d] += (missing < 5) ? missing : 5;
+            }
+        }
+    }
+
+    return respawned;
+}
+
+// -------------------------------------------------------------------------
+// Sprint 6: Periodic National Wonder Effects (1 Hz — Terra Cotta Army 30 s spawn)
+// -------------------------------------------------------------------------
+u32 step_wonders_periodic_1hz(
+    BuildingStore& buildings,
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    u32 current_tick) noexcept
+{
+    u32 spawned = 0u;
+    if (current_tick > 0u && (current_tick % 600u) == 0u) {
+        const u8 tc_owner = buildings.wonder_owner[static_cast<u32>(WonderType::TerraCottaArmy)];
+        if (tc_owner < MAX_PLAYERS && players[tc_owner].alive != 0u &&
+            players[tc_owner].population_used < players[tc_owner].population_cap)
+        {
+            for (u32 b = 0u; b < buildings.active_count; ++b) {
+                if (buildings.player_id[b] == tc_owner &&
+                    buildings.completed[b] != 0u &&
+                    static_cast<BuildingType>(buildings.type_id[b]) == BuildingType::Wonder &&
+                    buildings.wonder_type[b] == static_cast<u8>(WonderType::TerraCottaArmy))
+                {
+                    const UnitTrainSpec& inf = get_unit_train_spec(ARCHETYPE_INFANTRY);
+                    SpawnParams sp{};
+                    sp.archetype_id = ARCHETYPE_INFANTRY;
+                    sp.player_id    = tc_owner;
+                    sp.domain       = inf.domain;
+                    sp.pos          = Vec3fx::from_xz(buildings.rally_point_xz[b], fx32::zero());
+                    sp.move_speed   = inf.move_speed;
+                    sp.radius       = inf.radius_m;
+                    sp.max_hp       = inf.max_hp;
+                    if (entities.spawn(sp).is_ok()) {
+                        spawned++;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    return spawned;
+}
+
+
+// -------------------------------------------------------------------------
+// Sprint 7: Naval Transport Embark/Disembark & Fishing Boat Food Gathering
+// -------------------------------------------------------------------------
+void TransportCargoStore::init() noexcept {
+    std::memset(static_cast<void*>(this), 0, sizeof(TransportCargoStore));
+}
+
+u32 TransportCargoStore::find_slot(EntityHandle transport_h) const noexcept {
+    if (transport_h.is_null()) return MAX_ACTIVE_TRANSPORTS;
+    for (u32 i = 0u; i < active_count; ++i) {
+        if (transport_handle[i].raw == transport_h.raw) return i;
+    }
+    return MAX_ACTIVE_TRANSPORTS;
+}
+
+u8 TransportCargoStore::cargo_count_for(EntityHandle transport_h) const noexcept {
+    const u32 slot = find_slot(transport_h);
+    return (slot < active_count) ? cargo_count[slot] : 0u;
+}
+
+bool transport_embark_unit(
+    TransportCargoStore& transports,
+    EntityStore& entities,
+    EntityHandle transport_h,
+    EntityHandle unit_h) noexcept
+{
+    const u32 td = entities.resolve_dense(transport_h);
+    const u32 ud = entities.resolve_dense(unit_h);
+    if (td == INVALID_DENSE_IDX || ud == INVALID_DENSE_IDX || td == ud) return false;
+    if ((entities.flags[td] & EntityFlags::Alive) == 0u || (entities.flags[ud] & EntityFlags::Alive) == 0u) return false;
+    if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u || (entities.flags[ud] & EntityFlags::PendingDestroy) != 0u) return false;
+    if (entities.archetype_id[td] != ARCHETYPE_NAVAL_TRANSPORT) return false;
+    if (entities.player_id[td] != entities.player_id[ud]) return false;
+
+    const auto udom = static_cast<MovementDomain>(entities.domain[ud]);
+    if (udom != MovementDomain::Land_Infantry && udom != MovementDomain::Land_Heavy) return false;
+
+    // Must be within 44 m shoreline embark range
+    const i64 dx = static_cast<i64>(entities.curr_pos[td].x.raw >> 16) - static_cast<i64>(entities.curr_pos[ud].x.raw >> 16);
+    const i64 dz = static_cast<i64>(entities.curr_pos[td].z.raw >> 16) - static_cast<i64>(entities.curr_pos[ud].z.raw >> 16);
+    if (dx * dx + dz * dz > 44LL * 44LL) return false;
+
+    u32 slot = transports.find_slot(transport_h);
+    if (slot == MAX_ACTIVE_TRANSPORTS) {
+        if (transports.active_count >= MAX_ACTIVE_TRANSPORTS) return false;
+        slot = transports.active_count++;
+        transports.transport_handle[slot] = transport_h;
+        transports.cargo_count[slot] = 0u;
+    }
+    if (transports.cargo_count[slot] >= TRANSPORT_MAX_CARGO) return false;
+
+    const u8 cidx = transports.cargo_count[slot]++;
+    transports.passenger_arch[slot][cidx]   = entities.archetype_id[ud];
+    transports.passenger_hp[slot][cidx]     = entities.hp[ud];
+    transports.passenger_max_hp[slot][cidx] = entities.max_hp[ud];
+
+    entities.hp[ud] = 0;
+    entities.flags[ud] |= EntityFlags::PendingDestroy;
+    return true;
+}
+
+u32 transport_disembark_all(
+    TransportCargoStore& transports,
+    EntityStore& entities,
+    EntityHandle transport_h,
+    Vec2fx beach_xz,
+    const u8* surface_grid_or_null) noexcept
+{
+    const u32 td = entities.resolve_dense(transport_h);
+    if (td == INVALID_DENSE_IDX || (entities.flags[td] & EntityFlags::Alive) == 0u) return 0u;
+    const u32 slot = transports.find_slot(transport_h);
+    if (slot == MAX_ACTIVE_TRANSPORTS || transports.cargo_count[slot] == 0u) return 0u;
+
+    // Transport must be near the beach drop point (within 48 m)
+    const i64 dx = static_cast<i64>(entities.curr_pos[td].x.raw >> 16) - static_cast<i64>(beach_xz.x.raw >> 16);
+    const i64 dz = static_cast<i64>(entities.curr_pos[td].z.raw >> 16) - static_cast<i64>(beach_xz.z.raw >> 16);
+    if (dx * dx + dz * dz > 48LL * 48LL) return 0u;
+
+    // Validate beach cell is land if surface_grid is provided (or search nearest land within 24 m)
+    Vec2fx drop_xz = beach_xz;
+    if (surface_grid_or_null != nullptr) {
+        const i32 cx = static_cast<i32>(flow_coord(beach_xz.x));
+        const i32 cz = static_cast<i32>(flow_coord(beach_xz.z));
+        bool found_land = false;
+        i64 best_dsq = 0x7FFFFFFFFFFFFFFFLL;
+        for (i32 oz = -3; oz <= 3; ++oz) {
+            const i32 nz = cz + oz;
+            if (nz < 0 || nz >= static_cast<i32>(FLOW_GRID_DIM)) continue;
+            for (i32 ox = -3; ox <= 3; ++ox) {
+                const i32 nx = cx + ox;
+                if (nx < 0 || nx >= static_cast<i32>(FLOW_GRID_DIM)) continue;
+                const u8 surf = surface_grid_or_null[flow_cell_index(static_cast<u32>(nx), static_cast<u32>(nz))];
+                if (surf != FLOW_SURF_DEEP_WATER && surf != FLOW_SURF_SHALLOW_WATER) {
+                    const i64 dsq = static_cast<i64>(ox * ox + oz * oz);
+                    if (dsq < best_dsq) {
+                        best_dsq = dsq;
+                        drop_xz = Vec2fx{ fx32::from_int(nx * static_cast<i32>(FLOW_CELL_SIZE_M) + 4),
+                                          fx32::from_int(nz * static_cast<i32>(FLOW_CELL_SIZE_M) + 4) };
+                        found_land = true;
+                    }
+                }
+            }
+        }
+        if (!found_land) return 0u;
+    }
+
+    const u8 pid = entities.player_id[td];
+    const u8 count = transports.cargo_count[slot];
+    u32 disembarked = 0u;
+    for (u8 i = 0u; i < count; ++i) {
+        const u16 arch = transports.passenger_arch[slot][i];
+        const UnitTrainSpec& us = get_unit_train_spec(arch);
+        const i32 off_x = (static_cast<i32>(i % 4u) - 1) * 3;
+        const i32 off_z = (static_cast<i32>(i / 4u) - 1) * 3;
+        SpawnParams sp{};
+        sp.archetype_id    = arch;
+        sp.player_id       = pid;
+        sp.domain          = us.domain;
+        sp.pos             = Vec3fx{ drop_xz.x + fx32::from_int(off_x), fx32::zero(), drop_xz.z + fx32::from_int(off_z) };
+        sp.move_speed      = us.move_speed;
+        sp.radius          = us.radius_m;
+        sp.max_hp          = transports.passenger_max_hp[slot][i] > 0 ? transports.passenger_max_hp[slot][i] : us.max_hp;
+        sp.aps_max_charges = us.aps_charges;
+        sp.max_capacitor   = us.max_capacitor;
+        auto res = entities.spawn(sp);
+        if (res.is_ok()) {
+            const u32 nd = entities.resolve_dense(res.value);
+            if (nd != INVALID_DENSE_IDX && transports.passenger_hp[slot][i] > 0) {
+                entities.hp[nd] = transports.passenger_hp[slot][i];
+            }
+            disembarked++;
+        }
+    }
+    transports.cargo_count[slot] = 0u;
+    return disembarked;
+}
+
+void transport_prune_dead(
+    TransportCargoStore& transports,
+    const EntityStore& entities) noexcept
+{
+    u32 i = 0u;
+    while (i < transports.active_count) {
+        const u32 td = entities.resolve_dense(transports.transport_handle[i]);
+        if (td == INVALID_DENSE_IDX || (entities.flags[td] & EntityFlags::Alive) == 0u) {
+            const u32 last = transports.active_count - 1u;
+            if (i != last) {
+                transports.transport_handle[i] = transports.transport_handle[last];
+                transports.cargo_count[i]      = transports.cargo_count[last];
+                for (u32 c = 0u; c < TRANSPORT_MAX_CARGO; ++c) {
+                    transports.passenger_arch[i][c]   = transports.passenger_arch[last][c];
+                    transports.passenger_hp[i][c]     = transports.passenger_hp[last][c];
+                    transports.passenger_max_hp[i][c] = transports.passenger_max_hp[last][c];
+                }
+            }
+            transports.transport_handle[last] = NULL_ENTITY;
+            transports.cargo_count[last]      = 0u;
+            for (u32 c = 0u; c < TRANSPORT_MAX_CARGO; ++c) {
+                transports.passenger_arch[last][c]   = 0u;
+                transports.passenger_hp[last][c]     = 0;
+                transports.passenger_max_hp[last][c] = 0;
+            }
+            transports.active_count = last;
+            continue;
+        }
+        ++i;
+    }
+}
+
+u32 step_fishing_boats_1hz(
+    EntityStore& entities,
+    PlayerEconState (&players)[MAX_PLAYERS],
+    const u8* surface_grid_or_null) noexcept
+{
+    u32 boats_gathering = 0u;
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.archetype_id[d] != ARCHETYPE_FISHING_BOAT) continue;
+        const u8 pid = entities.player_id[d];
+        if (pid >= MAX_PLAYERS || players[pid].alive == 0u) continue;
+
+        bool on_water = true;
+        if (surface_grid_or_null != nullptr) {
+            const u32 cx = flow_coord(entities.curr_pos[d].x);
+            const u32 cz = flow_coord(entities.curr_pos[d].z);
+            const u8 surf = surface_grid_or_null[flow_cell_index(cx, cz)];
+            on_water = (surf == FLOW_SURF_DEEP_WATER || surf == FLOW_SURF_SHALLOW_WATER);
+        }
+        if (on_water) {
+            players[pid].stockpile.milli[static_cast<u32>(ResourceType::Food)] += 4LL * ECON_MILLI_UNIT;
+            entities.flags[d] |= EntityFlags::Gathering;
+            boats_gathering++;
+        }
+    }
+    return boats_gathering;
 }
 
 } // namespace ron

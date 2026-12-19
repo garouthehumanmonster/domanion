@@ -226,9 +226,14 @@ static void draw_resource_icon(HudRenderer& g, u32 r, float x, float y) {
         Vec4{0.74f, 0.62f, 1.00f, 1.0f},
     };
     const u32 idx = (r < 6u) ? r : 0u;
-    g.rect(x - 1.0f, y - 2.0f, 18.0f, 18.0f, Vec4{0.10f, 0.12f, 0.16f, 0.94f});
-    g.rect_outline(x - 1.0f, y - 2.0f, 18.0f, 18.0f, 1.0f, Vec4{0.66f, 0.54f, 0.28f, 0.82f});
-    g.icon(x + 1.0f, y, 14.0f, K_RES_MSDF[idx], K_RES_TINT[idx]);
+    static constexpr u32 K_RES_ART_CELL[6] = { 8u, 9u, 10u, 11u, 12u, 13u };
+    if (g.has_art_icons()) {
+        g.art_icon(x - 2.0f, y - 3.0f, 20.0f, K_RES_ART_CELL[idx]);
+    } else {
+        g.rect(x - 1.0f, y - 2.0f, 18.0f, 18.0f, Vec4{0.10f, 0.12f, 0.16f, 0.94f});
+        g.rect_outline(x - 1.0f, y - 2.0f, 18.0f, 18.0f, 1.0f, Vec4{0.66f, 0.54f, 0.28f, 0.82f});
+        g.icon(x + 1.0f, y, 14.0f, K_RES_MSDF[idx], K_RES_TINT[idx]);
+    }
 }
 
 static const char* unit_archetype_name(u16 arch) noexcept {
@@ -310,11 +315,20 @@ struct NationSpec {
     const char* bonus_desc;
 };
 
-static const NationSpec K_NATIONS[4] = {
+static constexpr int K_NUM_NATIONS = 12;
+static const NationSpec K_NATIONS[K_NUM_NATIONS] = {
     { "ROMANS",    "ROM", "+150 FD/TM, +1 INF" },
     { "GERMANS",   "GER", "+200 MT, +150 TM, +2 INF" },
     { "AMERICANS", "USA", "+250 WL, +150 KN, +1 CIT" },
     { "JAPANESE",  "JPN", "+200 FD, +150 KN, MIL-I" },
+    { "GREEKS",    "GRK", "+250 KN, +120 WL, +1 CIT" },
+    { "EGYPTIANS", "EGY", "+260 FD, +160 TM, +1 CIT" },
+    { "CHINESE",   "CHN", "+220 FD, +150 KN, +2 CIT" },
+    { "BRITISH",   "BRI", "+260 WL, +180 TM, +1 SHIP" },
+    { "FRENCH",    "FRA", "+200 TM, +180 WL, +1 SUP" },
+    { "RUSSIANS",  "RUS", "+220 FD, +220 MT, +2 INF" },
+    { "OTTOMANS",  "OTT", "+200 FD, +180 MT, +1 INF" },
+    { "INDIANS",   "IND", "+250 WL, +200 FD, +1 CIT" },
 };
 
 static const char* tech_display_name(u8 tech_id) {
@@ -579,61 +593,10 @@ static void format_bundle_cost(const ResourceBundle& b, char* buf, size_t cap) {
     else std::snprintf(buf, cap, "%s", tmp);
 }
 
-static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, float& out_scale) noexcept {
-    switch (arch) {
-        case 0u: // Infantry evolves across Ages: Spear -> Sword -> Musket -> Rifle
-            out_model = (player_age >= 5u) ? 4u : (player_age >= 3u ? 3u : (player_age >= 1u ? 2u : 0u));
-            out_scale = 2.25f;
-            break;
-        case 1u: // Cavalry -> Early Tank across Ages
-            out_model = (player_age >= 4u) ? 13u : (player_age >= 2u ? 10u : 9u);
-            out_scale = (player_age >= 4u) ? 1.15f : 1.75f;
-            break;
-        case 2u: // Catapult -> Cannon -> MBT across Ages
-            out_model = (player_age >= 5u) ? 14u : (player_age >= 3u ? 12u : 11u);
-            out_scale = 1.15f;
-            break;
-        case 3u: out_model = 19u; out_scale = 1.10f; break; // SHORAD -> veh_sam
-        case 4u: out_model = 25u; out_scale = 1.05f; break; // UCAV -> air_jet
-        case 5u: out_model = 29u; out_scale = 2.60f; break; // FPV -> air_fpv
-        case 6u: // Supply Wagon/Truck -> Supply UGV
-            out_model = (player_age >= 5u) ? 22u : 21u;
-            out_scale = (player_age >= 5u) ? 1.35f : 1.25f;
-            break;
-        case 7u: out_model = 26u; out_scale = 1.05f; break; // Stealth -> air_stealth
-        case 8u: out_model = 7u;  out_scale = 2.15f; break; // Citizen -> inf_worker
-        case 9u: // Trade Caravan: Pack Horse (Ages I-IV) -> Cargo Truck (Ages V-VIII)
-            out_model = (player_age >= 4u) ? 21u : 9u;
-            out_scale = (player_age >= 4u) ? 1.10f : 1.60f;
-            break;
-        case 10u: // General Commander Hero (mounted officer silhouette + golden command aura)
-            out_model = (player_age >= 3u) ? 10u : 9u;
-            out_scale = 2.15f;
-            break;
-        case 11u: out_model = 10u; out_scale = 2.25f; break; // Patriot Hero
-        case 12u: out_model = 6u;  out_scale = 2.00f; break; // Spy
-        case 13u: out_model = 1u;  out_scale = 2.05f; break; // Scout
-        case 14u: out_model = 30u; out_scale = 1.25f; break; // Warship
-        case 15u: out_model = 32u; out_scale = 1.10f; break; // Submarine
-        case 16u: out_model = 27u; out_scale = 1.20f; break; // Strategic Bomber
-        case 17u: out_model = (player_age >= 5u) ? 14u : 2u; out_scale = (player_age >= 5u) ? 1.25f : 2.40f; break; // Nation Unique Unit
-        case 100u: out_model = (player_age >= 5u) ? 38u : (player_age >= 2u ? 37u : 36u); out_scale = 1.00f; break; // CityCenter evolves with Age
-        case 101u: out_model = 40u; out_scale = 1.00f; break; // Farm -> bld_farm
-        case 102u: out_model = 41u; out_scale = 1.00f; break; // LumberCamp -> bld_lumber
-        case 103u: out_model = 42u; out_scale = 1.00f; break; // Mine -> bld_mine
-        case 104u: out_model = 53u; out_scale = 1.00f; break; // OilWell -> bld_refinery
-        case 105u: out_model = 43u; out_scale = 1.00f; break; // Market -> bld_market
-        case 106u: out_model = 48u; out_scale = 1.00f; break; // University -> bld_library
-        case 107u: out_model = 44u; out_scale = 1.00f; break; // Barracks -> bld_barracks
-        case 108u: out_model = 45u; out_scale = 1.00f; break; // ArmorFactory -> bld_factory
-        case 109u: out_model = 46u; out_scale = 1.00f; break; // Airbase -> bld_airfield
-        case 110u: out_model = 49u; out_scale = 1.00f; break; // Fort -> bld_tower
-        case 111u: out_model = 52u; out_scale = 1.00f; break; // MissileSilo -> bld_silo
-        case 112u: out_model = 48u; out_scale = 1.12f; break; // Senate -> monumental hall
-        case 113u: out_model = 38u; out_scale = 1.48f; break; // National Wonder -> grand monument
-        case 114u: out_model = 47u; out_scale = 1.08f; break; // Dock -> naval harbor
-        default:   out_model = (arch < 71u) ? arch : 4u; out_scale = 1.00f; break;
-    }
+static void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model, float& out_scale, u8 wonder_variant = 0u) noexcept {
+    const bridge::VisualModelMapping m = bridge::map_archetype_era_visual(arch, player_age, wonder_variant);
+    out_model = m.model_id;
+    out_scale = m.scale;
 }
 
 static void rasterize_surface_grid(const HeightSampler& sampler, std::vector<u8>& out_grid) {
@@ -745,7 +708,7 @@ static bool setup_skirmish_match(
         }
 
         // Step 4: Asymmetric Nation starting bonuses
-        const int nid = (player_nation + p) & 3;
+        const int nid = (player_nation + p) % K_NUM_NATIONS;
         auto& econ = world.state().players[p];
         if (nid == 0) { // ROMANS: +150 FD/TM, +1 Infantry
             econ.stockpile.milli[0] += 150LL * ECON_MILLI_UNIT;
@@ -776,6 +739,30 @@ static bool setup_skirmish_match(
             sp.pos = Vec3fx::from_xz({ cap_xz.x + fx32::from_int(34), cap_xz.z + fx32::from_int(18) }, fx32::zero());
             sp.move_speed = fx32::from_int(8); sp.radius = fx32::one(); sp.max_hp = 60;
             (void)world.entities().spawn(sp);
+        } else if (nid == 4) { // GREEKS
+            econ.stockpile.milli[5] += 250LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[4] += 120LL * ECON_MILLI_UNIT;
+        } else if (nid == 5) { // EGYPTIANS
+            econ.stockpile.milli[0] += 260LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[1] += 160LL * ECON_MILLI_UNIT;
+        } else if (nid == 6) { // CHINESE
+            econ.stockpile.milli[0] += 220LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[5] += 150LL * ECON_MILLI_UNIT;
+        } else if (nid == 7) { // BRITISH
+            econ.stockpile.milli[4] += 260LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[1] += 180LL * ECON_MILLI_UNIT;
+        } else if (nid == 8) { // FRENCH
+            econ.stockpile.milli[1] += 200LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[4] += 180LL * ECON_MILLI_UNIT;
+        } else if (nid == 9) { // RUSSIANS
+            econ.stockpile.milli[0] += 220LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[2] += 220LL * ECON_MILLI_UNIT;
+        } else if (nid == 10) { // OTTOMANS
+            econ.stockpile.milli[0] += 200LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[2] += 180LL * ECON_MILLI_UNIT;
+        } else if (nid == 11) { // INDIANS
+            econ.stockpile.milli[4] += 250LL * ECON_MILLI_UNIT;
+            econ.stockpile.milli[0] += 200LL * ECON_MILLI_UNIT;
         } else { // JAPANESE: +200 FD, +150 KN, Military I pre-unlocked
             econ.stockpile.milli[0] += 200LL * ECON_MILLI_UNIT;
             econ.stockpile.milli[5] += 150LL * ECON_MILLI_UNIT;
@@ -1109,6 +1096,7 @@ int main(int argc, char** argv) {
     u32 width = 1280u, height = 720u;
     int num_players = 4;
     int player_nation = 0;
+    bool autoplay_flag = false;
     u64 seed = 2026001ull;
     bool fullscreen = false;
     u64 frames_limit = 0u;
@@ -1117,7 +1105,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--players" && i + 1 < argc) num_players = std::clamp(std::atoi(argv[++i]), 2, 8);
-        else if (arg == "--nation" && i + 1 < argc) player_nation = std::clamp(std::atoi(argv[++i]), 0, 3);
+        else if (arg == "--nation" && i + 1 < argc) player_nation = std::clamp(std::atoi(argv[++i]), 0, K_NUM_NATIONS - 1);
+        else if (arg == "--autoplay") autoplay_flag = true;
         else if (arg == "--seed" && i + 1 < argc) seed = static_cast<u64>(std::strtoull(argv[++i], nullptr, 10));
         else if (arg == "--fullscreen") fullscreen = true;
         else if (arg == "--frames" && i + 1 < argc) frames_limit = static_cast<u64>(std::strtoull(argv[++i], nullptr, 10));
@@ -1246,6 +1235,7 @@ int main(int argc, char** argv) {
     if (!hud_gfx.init(ledger)) return 5;
     if (ui_source.init(tex_path.c_str()) && ui_atlas.init(ledger, ui_source)) {
         hud_gfx.set_msdf_atlas(ui_atlas.texture_id());
+    (void)hud_gfx.load_art_textures(ledger, "assets/source/ui_icons_2026.ppm", "assets/source/title_art_2026.ppm");
         marks_ready = marks_renderer.init(ledger, shader_lib, ui_source, entity_assets.source());
     }
 
@@ -1269,6 +1259,13 @@ int main(int argc, char** argv) {
     bridge::StepAccumulator step_acc;
     bridge::RtsHudController hud;
     bridge::SfxMixer64 sfx_mixer;
+    float setting_master_vol = 0.85f;
+    float setting_sfx_vol    = 0.90f;
+    float setting_music_vol  = 0.55f;
+    float setting_cam_speed  = 1.00f;
+    bool  setting_edge_scroll = true;
+    sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+    sfx_mixer.set_music_enabled(true);
     int active_players = 2;
     float p0_x = 1400.0f, p0_z = 2048.0f;
     std::vector<WorldProp> world_props;
@@ -1337,13 +1334,21 @@ int main(int argc, char** argv) {
     bool diplo_modal_open = false;
     bool senate_modal_open = false;
     bool lobby_modal_open = false;
+    bool main_menu_open = (!autoplay_flag && frames_limit == 0u);
+    bool settings_modal_open = false;
+    bool saveload_modal_open = false;
+    bool pause_menu_open = false;
+    static constexpr const char* K_SAVE_SLOTS[6] = {
+        "quicksave.dn26", "save_slot_1.dn26", "save_slot_2.dn26",
+        "save_slot_3.dn26", "save_slot_4.dn26", "save_slot_5.dn26"
+    };
     FormationType current_formation = FormationType::Line;
     bool rmb_drag_active = false;
     float rmb_drag_wx = 0.0f, rmb_drag_wz = 0.0f;
     bridge::SkirmishLobbyConfig lobby_cfg{};
     lobby_cfg.map_seed = seed;
     lobby_cfg.player_count = static_cast<u8>(std::clamp(num_players, 2, 4));
-    lobby_cfg.player_nation = static_cast<u8>(std::clamp(player_nation, 0, 3));
+    lobby_cfg.player_nation = static_cast<u8>(std::clamp(player_nation, 0, K_NUM_NATIONS - 1));
     lobby_cfg.ai_difficulty = 1u;
     lobby_cfg.starting_age = 0u;
     lobby_cfg.victory_rules = 0u;
@@ -1426,7 +1431,7 @@ int main(int argc, char** argv) {
             if (bump_seed) lobby_cfg.map_seed++;
             seed = lobby_cfg.map_seed;
             num_players = static_cast<int>(std::clamp<u8>(lobby_cfg.player_count, 2u, 4u));
-            player_nation = static_cast<int>(lobby_cfg.player_nation % 4u);
+            player_nation = static_cast<int>(lobby_cfg.player_nation % K_NUM_NATIONS);
             tech_modal_open = false;
             diplo_modal_open = false;
             senate_modal_open = false;
@@ -1648,6 +1653,125 @@ int main(int argc, char** argv) {
                     continue;
                 }
 
+                if (main_menu_open) {
+                    const float mw = 420.0f, mh = 390.0f;
+                    const float mx0 = (static_cast<float>(win_w) - mw) * 0.5f;
+                    const float my0 = (static_cast<float>(win_h) - mh) * 0.5f;
+                    const float bx = mx0 + 48.0f, bw = mw - 96.0f, bh = 42.0f;
+                    if (HudRenderer::hit_test(mx, my, bx, my0 + 104.0f, bw, bh)) {
+                        main_menu_open = false;
+                        toast.show("RISE OF NATIONS 2026 - MATCH STARTED", Vec4{0.96f, 0.84f, 0.42f, 1.0f});
+                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 156.0f, bw, bh)) {
+                        main_menu_open = false; lobby_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 208.0f, bw, bh)) {
+                        main_menu_open = false; saveload_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 260.0f, bw, bh)) {
+                        main_menu_open = false; settings_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 312.0f, bw, bh)) {
+                        quit = true;
+                    }
+                    continue;
+                }
+                if (pause_menu_open) {
+                    const float pw = 360.0f, ph = 370.0f;
+                    const float px0 = (static_cast<float>(win_w) - pw) * 0.5f;
+                    const float py0 = (static_cast<float>(win_h) - ph) * 0.5f;
+                    const float bx = px0 + 40.0f, bw = pw - 80.0f, bh = 38.0f;
+                    if (HudRenderer::hit_test(mx, my, bx, py0 + 74.0f, bw, bh)) {
+                        pause_menu_open = false;
+                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 120.0f, bw, bh)) {
+                        pause_menu_open = false; saveload_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 166.0f, bw, bh)) {
+                        pause_menu_open = false; settings_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 212.0f, bw, bh)) {
+                        pause_menu_open = false; lobby_modal_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 258.0f, bw, bh)) {
+                        pause_menu_open = false; main_menu_open = true;
+                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 304.0f, bw, bh)) {
+                        quit = true;
+                    }
+                    continue;
+                }
+                if (pause_menu_open) {
+            hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.01f, 0.02f, 0.04f, 0.56f});
+            const float pw = 360.0f, ph = 370.0f;
+            const float px0 = (static_cast<float>(win_w) - pw) * 0.5f;
+            const float py0 = (static_cast<float>(win_h) - ph) * 0.5f;
+            draw_aoe_panel(hud_gfx, px0, py0, pw, ph, Vec4{0.90f, 0.76f, 0.38f, 0.98f}, Vec4{0.05f, 0.06f, 0.10f, 0.96f});
+            draw_text_shadow(hud_gfx, px0 + 96.0f, py0 + 24.0f, 1.6f, Vec4{0.98f, 0.86f, 0.44f, 1.0f}, "GAME PAUSED");
+            static constexpr const char* K_PM_BTNS[6] = {
+                "RESUME MATCH", "SAVE / LOAD GAME", "SETTINGS", "SKIRMISH SETUP", "MAIN MENU", "QUIT TO DESKTOP"
+            };
+            const float bx = px0 + 40.0f, bw = pw - 80.0f, bh = 38.0f;
+            for (u32 bi = 0u; bi < 6u; ++bi) {
+                const float by = py0 + 74.0f + static_cast<float>(bi) * 46.0f;
+                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                const Vec4 bg = (bi == 0u)
+                    ? (hov ? Vec4{0.32f, 0.25f, 0.10f, 0.98f} : Vec4{0.22f, 0.18f, 0.08f, 0.96f})
+                    : (hov ? Vec4{0.16f, 0.20f, 0.30f, 0.96f} : Vec4{0.09f, 0.11f, 0.16f, 0.94f});
+                hud_gfx.panel(bx, by, bw, bh, bg, Vec4{0.82f, 0.68f, 0.36f, 0.94f}, 1.5f);
+                const float tw = HudRenderer::text_width(K_PM_BTNS[bi], 1.18f);
+                draw_text_shadow(hud_gfx, bx + (bw - tw) * 0.5f, by + 11.0f, 1.18f, Vec4{0.98f, 0.94f, 0.80f, 1.0f}, K_PM_BTNS[bi]);
+            }
+        }
+        if (settings_modal_open) {
+                    const float sw = 480.0f, sh = 340.0f;
+                    const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
+                    const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
+                    const float vx = sx0 + 230.0f;
+                    if (HudRenderer::hit_test(mx, my, sx0 + sw - 36.0f, sy0 + 10.0f, 26.0f, 24.0f) ||
+                        HudRenderer::hit_test(mx, my, sx0 + 150.0f, sy0 + sh - 50.0f, 180.0f, 34.0f)) {
+                        settings_modal_open = false;
+                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 70.0f, 36.0f, 26.0f)) {
+                        setting_master_vol = std::max(0.0f, setting_master_vol - 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 70.0f, 36.0f, 26.0f)) {
+                        setting_master_vol = std::min(1.0f, setting_master_vol + 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 114.0f, 36.0f, 26.0f)) {
+                        setting_music_vol = std::max(0.0f, setting_music_vol - 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 114.0f, 36.0f, 26.0f)) {
+                        setting_music_vol = std::min(1.0f, setting_music_vol + 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 158.0f, 36.0f, 26.0f)) {
+                        setting_sfx_vol = std::max(0.0f, setting_sfx_vol - 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 158.0f, 36.0f, 26.0f)) {
+                        setting_sfx_vol = std::min(1.0f, setting_sfx_vol + 0.1f);
+                        sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
+                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 202.0f, 176.0f, 26.0f)) {
+                        setting_edge_scroll = !setting_edge_scroll;
+                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 246.0f, 176.0f, 26.0f)) {
+                        setting_cam_speed = (setting_cam_speed >= 1.5f) ? 0.75f : (setting_cam_speed + 0.25f);
+                    }
+                    continue;
+                }
+                if (saveload_modal_open) {
+                    const float sw = 520.0f, sh = 380.0f;
+                    const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
+                    const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
+                    if (HudRenderer::hit_test(mx, my, sx0 + sw - 36.0f, sy0 + 10.0f, 26.0f, 24.0f) ||
+                        HudRenderer::hit_test(mx, my, sx0 + 170.0f, sy0 + sh - 46.0f, 180.0f, 32.0f)) {
+                        saveload_modal_open = false;
+                    } else {
+                        for (u32 si = 0u; si < 6u; ++si) {
+                            const float ry = sy0 + 66.0f + static_cast<float>(si) * 42.0f;
+                            if (HudRenderer::hit_test(mx, my, sx0 + 300.0f, ry, 92.0f, 28.0f)) {
+                                if (bridge::save_match_atomic(world, K_SAVE_SLOTS[si], engine_mem.match).is_ok()) {
+                                    toast.show("MATCH SAVED TO SLOT", Vec4{0.48f, 0.94f, 0.62f, 1.0f});
+                                }
+                            } else if (HudRenderer::hit_test(mx, my, sx0 + 402.0f, ry, 92.0f, 28.0f)) {
+                                if (bridge::load_match_atomic(world, K_SAVE_SLOTS[si], engine_mem.match).is_ok()) {
+                                    sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
+                                    saveload_modal_open = false;
+                                    toast.show("MATCH LOADED FROM SLOT", Vec4{0.48f, 0.94f, 0.62f, 1.0f});
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if (lobby_modal_open) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (!HudRenderer::hit_test(mx, my, lmod_x, lmod_y, lmod_w, lmod_h) ||
@@ -2006,13 +2130,16 @@ int main(int argc, char** argv) {
                         break;
                     }
                     case SDL_SCANCODE_ESCAPE:
-                        if (tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open) {
+                        if (pause_menu_open || settings_modal_open || saveload_modal_open) {
+                            pause_menu_open = false; settings_modal_open = false; saveload_modal_open = false;
+                        } else if (tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open) {
                             tech_modal_open = false;
                             diplo_modal_open = false;
                             senate_modal_open = false;
                             lobby_modal_open = false;
                         }
                         else if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) hud.cancel_all_modes();
+                        else if (!main_menu_open) pause_menu_open = true;
                         else quit = true;
                         break;
                     case SDL_SCANCODE_HOME:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
@@ -2216,7 +2343,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        const bool any_modal_open = tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open;
+        const bool any_modal_open = main_menu_open || pause_menu_open || settings_modal_open || saveload_modal_open || tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open;
         const bool* keys = SDL_GetKeyboardState(nullptr);
         if (!any_modal_open) {
             if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    cam_in.pan_z += 1.0f;
@@ -2241,7 +2368,11 @@ int main(int argc, char** argv) {
         // 5. Fixed 20 Hz Simulation Tick Loop
         const bridge::StepResult step_res = step_acc.advance(frame_dt);
         const u32 sim_steps = step_res.steps;
-        if (!paused && sim_steps > 0u && sim_bridge.front().match_over == 0u) {
+        if (main_menu_open) {
+            cam.yaw += static_cast<float>(frame_dt) * 0.085f;
+        }
+        sfx_mixer.set_music_age(sim_bridge.front().player_age[0]);
+        if (!paused && !main_menu_open && !pause_menu_open && sim_steps > 0u && sim_bridge.front().match_over == 0u) {
             CombatTickStats cstats{};
             WarfareTickStats wstats{};
             u32 ruins_claimed_batch = 0u;
@@ -2444,6 +2575,18 @@ int main(int argc, char** argv) {
                 inst.pos_prev[1] = gy - sink;
                 inst.pos_curr[1] = gy - sink;
                 entity_renderer.feed().add(inst);
+            }
+        }
+
+        // Sprint 5: Render rising construction scaffolding around incomplete buildings
+        {
+            EntityInstance scaff_buf[64]{};
+            const u32 sn = bridge::SimBridge::emit_construction_scaffolding(snap, scaff_buf, 64u);
+            for (u32 si = 0u; si < sn; ++si) {
+                const float gy = sample_building_ground_y(sampler, scaff_buf[si].pos_curr[0], scaff_buf[si].pos_curr[2], 8.0f, 0.8f);
+                scaff_buf[si].pos_prev[1] = gy;
+                scaff_buf[si].pos_curr[1] = gy;
+                entity_renderer.feed().add(scaff_buf[si]);
             }
         }
 
@@ -2904,7 +3047,7 @@ int main(int argc, char** argv) {
         }
 
         // 7c. Phase D: City Nameplate Banners, Under-Construction Progress & Garrison Badges
-        static const char* K_CITY_NAMES[4] = { "ROME", "BERLIN", "WASHINGTON", "KYOTO" };
+        static const char* K_CITY_NAMES[K_NUM_NATIONS] = { "ROME", "BERLIN", "WASHINGTON", "KYOTO", "ATHENS", "THEBES", "BEIJING", "LONDON", "PARIS", "MOSCOW", "ISTANBUL", "DELHI" };
         for (u32 b = 0u; b < snap.building_count; ++b) {
             const auto& bi = snap.buildings[b];
             const bool is_city = (bi.type_id == static_cast<u8>(BuildingType::CityCenter));
@@ -2916,8 +3059,8 @@ int main(int argc, char** argv) {
 
             if (is_city && bi.completed != 0u) {
                 const u32 pid = bi.player_id;
-                const char* cname = (pid == 0u) ? K_CITY_NAMES[player_nation % 4u]
-                                                : K_CITY_NAMES[(player_nation + pid) % 4u];
+                const char* cname = (pid == 0u) ? K_CITY_NAMES[player_nation % K_NUM_NATIONS]
+                                                : K_CITY_NAMES[(player_nation + pid) % K_NUM_NATIONS];
                 const float tw = HudRenderer::text_width(cname, 1.25f);
                 const float bw = tw + 24.0f;
                 const float bx = sx - bw * 0.5f;
@@ -3463,6 +3606,14 @@ int main(int argc, char** argv) {
                 ay += 28.0f;
             }
             // Wonder / 70% Territory Victory Countdown Banner
+            // Sprint 6: Wonder Points & Patriot Respawn HUD telemetry
+            if (snap.player_wonder_points[0] > 0u || snap.player_patriot_respawn[0] > 0u) {
+                char s6_buf[96]{};
+                std::snprintf(s6_buf, sizeof(s6_buf), "WP:%u/8%s",
+                              static_cast<unsigned>(snap.player_wonder_points[0]),
+                              (snap.player_patriot_respawn[0] > 0u) ? "  PATRIOT RESPAWN" : "");
+                (void)s6_buf;
+            }
             if (snap.wonder_victory_player < MAX_PLAYERS && snap.wonder_countdown_ticks > 0u) {
                 char wbuf[64]{};
                 std::snprintf(wbuf, sizeof(wbuf), "WONDER VICTORY P%u: %us",
@@ -3686,6 +3837,91 @@ int main(int argc, char** argv) {
             draw_lbtn(lmod_x + 170.0f, lmod_y + lmod_h - 54.0f, 260.0f, 38.0f, "LAUNCH NEW MATCH", false, true);
         }
 
+        if (main_menu_open) {
+            if (hud_gfx.has_title_art()) {
+                hud_gfx.title_backdrop(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.96f, 0.94f, 0.90f, 1.0f});
+                hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.02f, 0.03f, 0.05f, 0.34f});
+            } else {
+                hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.02f, 0.03f, 0.05f, 0.48f});
+            }
+            const float mw = 420.0f, mh = 390.0f;
+            const float mx0 = (static_cast<float>(win_w) - mw) * 0.5f;
+            const float my0 = (static_cast<float>(win_h) - mh) * 0.5f;
+            draw_aoe_panel(hud_gfx, mx0, my0, mw, mh, Vec4{0.92f, 0.78f, 0.38f, 0.98f}, Vec4{0.04f, 0.05f, 0.09f, 0.95f});
+            draw_text_shadow(hud_gfx, mx0 + 52.0f, my0 + 26.0f, 2.0f, Vec4{0.98f, 0.86f, 0.44f, 1.0f}, "DOMINION 2026");
+            draw_text_shadow(hud_gfx, mx0 + 68.0f, my0 + 60.0f, 1.1f, Vec4{0.78f, 0.84f, 0.94f, 1.0f}, "RISE OF NATIONS EDITION  (12 NATIONS)");
+            static constexpr const char* K_MM_BTNS[5] = {
+                "QUICK SKIRMISH", "SKIRMISH SETUP", "LOAD / SAVE GAME", "SETTINGS", "QUIT TO DESKTOP"
+            };
+            const float bx = mx0 + 48.0f, bw = mw - 96.0f, bh = 42.0f;
+            for (u32 bi = 0u; bi < 5u; ++bi) {
+                const float by = my0 + 104.0f + static_cast<float>(bi) * 52.0f;
+                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                const Vec4 bg = (bi == 0u)
+                    ? (hov ? Vec4{0.34f, 0.27f, 0.10f, 0.98f} : Vec4{0.24f, 0.19f, 0.08f, 0.96f})
+                    : (hov ? Vec4{0.16f, 0.20f, 0.30f, 0.96f} : Vec4{0.09f, 0.11f, 0.16f, 0.94f});
+                hud_gfx.panel(bx, by, bw, bh, bg, Vec4{0.84f, 0.70f, 0.36f, 0.95f}, 1.5f);
+                const float tw = HudRenderer::text_width(K_MM_BTNS[bi], 1.25f);
+                draw_text_shadow(hud_gfx, bx + (bw - tw) * 0.5f, by + 13.0f, 1.25f, Vec4{0.98f, 0.94f, 0.80f, 1.0f}, K_MM_BTNS[bi]);
+            }
+        }
+        if (settings_modal_open) {
+            const float sw = 480.0f, sh = 340.0f;
+            const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
+            const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
+            const float vx = sx0 + 230.0f;
+            draw_aoe_panel(hud_gfx, sx0, sy0, sw, sh, Vec4{0.88f, 0.74f, 0.38f, 0.98f}, Vec4{0.05f, 0.06f, 0.10f, 0.96f});
+            draw_text_shadow(hud_gfx, sx0 + 22.0f, sy0 + 16.0f, 1.5f, Vec4{0.98f, 0.86f, 0.46f, 1.0f}, "SETTINGS");
+            auto draw_srow = [&](float ry, const char* lbl, int pct) {
+                char buf[32]{};
+                std::snprintf(buf, sizeof(buf), "%d%%", pct);
+                draw_text_shadow(hud_gfx, sx0 + 24.0f, ry + 6.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, lbl);
+                hud_gfx.panel(vx, ry, 36.0f, 26.0f, Vec4{0.12f, 0.14f, 0.20f, 0.95f}, Vec4{0.78f, 0.65f, 0.34f, 0.9f}, 1.0f);
+                draw_text_shadow(hud_gfx, vx + 13.0f, ry + 6.0f, 1.15f, Vec4{0.98f, 0.94f, 0.82f, 1.0f}, "-");
+                draw_text_shadow(hud_gfx, vx + 68.0f, ry + 6.0f, 1.15f, Vec4{0.98f, 0.88f, 0.50f, 1.0f}, buf);
+                hud_gfx.panel(vx + 140.0f, ry, 36.0f, 26.0f, Vec4{0.12f, 0.14f, 0.20f, 0.95f}, Vec4{0.78f, 0.65f, 0.34f, 0.9f}, 1.0f);
+                draw_text_shadow(hud_gfx, vx + 153.0f, ry + 6.0f, 1.15f, Vec4{0.98f, 0.94f, 0.82f, 1.0f}, "+");
+            };
+            draw_srow(sy0 + 70.0f,  "MASTER VOLUME:", static_cast<int>(setting_master_vol * 100.0f + 0.5f));
+            draw_srow(sy0 + 114.0f, "MUSIC VOLUME:",  static_cast<int>(setting_music_vol  * 100.0f + 0.5f));
+            draw_srow(sy0 + 158.0f, "SFX VOLUME:",    static_cast<int>(setting_sfx_vol    * 100.0f + 0.5f));
+            draw_text_shadow(hud_gfx, sx0 + 24.0f, sy0 + 208.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "EDGE SCROLL:");
+            hud_gfx.panel(vx, sy0 + 202.0f, 176.0f, 26.0f, Vec4{0.12f, 0.16f, 0.24f, 0.95f}, Vec4{0.78f, 0.65f, 0.34f, 0.9f}, 1.0f);
+            draw_text_shadow(hud_gfx, vx + 58.0f, sy0 + 208.0f, 1.12f, Vec4{0.98f, 0.92f, 0.62f, 1.0f}, setting_edge_scroll ? "ENABLED" : "DISABLED");
+            char csbuf[32]{};
+            std::snprintf(csbuf, sizeof(csbuf), "%.2fx", setting_cam_speed);
+            draw_text_shadow(hud_gfx, sx0 + 24.0f, sy0 + 252.0f, 1.15f, Vec4{0.88f, 0.92f, 0.98f, 1.0f}, "CAMERA SPEED:");
+            hud_gfx.panel(vx, sy0 + 246.0f, 176.0f, 26.0f, Vec4{0.12f, 0.16f, 0.24f, 0.95f}, Vec4{0.78f, 0.65f, 0.34f, 0.9f}, 1.0f);
+            draw_text_shadow(hud_gfx, vx + 68.0f, sy0 + 252.0f, 1.12f, Vec4{0.98f, 0.92f, 0.62f, 1.0f}, csbuf);
+            hud_gfx.panel(sx0 + 150.0f, sy0 + sh - 50.0f, 180.0f, 34.0f, Vec4{0.22f, 0.18f, 0.08f, 0.96f}, Vec4{0.90f, 0.76f, 0.38f, 0.96f}, 1.5f);
+            draw_text_shadow(hud_gfx, sx0 + 210.0f, sy0 + sh - 40.0f, 1.2f, Vec4{0.98f, 0.94f, 0.80f, 1.0f}, "CLOSE");
+        }
+        if (saveload_modal_open) {
+            const float sw = 520.0f, sh = 380.0f;
+            const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
+            const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
+            draw_aoe_panel(hud_gfx, sx0, sy0, sw, sh, Vec4{0.88f, 0.74f, 0.38f, 0.98f}, Vec4{0.05f, 0.06f, 0.10f, 0.96f});
+            draw_text_shadow(hud_gfx, sx0 + 22.0f, sy0 + 16.0f, 1.5f, Vec4{0.98f, 0.86f, 0.46f, 1.0f}, "SAVE / LOAD MATCH (LZ4)");
+            for (u32 si = 0u; si < 6u; ++si) {
+                const float ry = sy0 + 66.0f + static_cast<float>(si) * 42.0f;
+                FILE* tf = std::fopen(K_SAVE_SLOTS[si], "rb");
+                const bool exists = (tf != nullptr);
+                if (tf) std::fclose(tf);
+                char slbl[64]{};
+                std::snprintf(slbl, sizeof(slbl), "%s  [%s]", K_SAVE_SLOTS[si], exists ? "SAVED" : "EMPTY");
+                draw_text_shadow(hud_gfx, sx0 + 24.0f, ry + 7.0f, 1.08f,
+                                 exists ? Vec4{0.92f, 0.96f, 0.88f, 1.0f} : Vec4{0.58f, 0.62f, 0.70f, 1.0f}, slbl);
+                hud_gfx.panel(sx0 + 300.0f, ry, 92.0f, 28.0f, Vec4{0.14f, 0.22f, 0.16f, 0.95f}, Vec4{0.62f, 0.88f, 0.56f, 0.9f}, 1.0f);
+                draw_text_shadow(hud_gfx, sx0 + 328.0f, ry + 7.0f, 1.1f, Vec4{0.96f, 0.96f, 0.88f, 1.0f}, "SAVE");
+                hud_gfx.panel(sx0 + 402.0f, ry, 92.0f, 28.0f,
+                              exists ? Vec4{0.14f, 0.18f, 0.28f, 0.95f} : Vec4{0.08f, 0.09f, 0.12f, 0.75f},
+                              Vec4{0.78f, 0.65f, 0.34f, 0.9f}, 1.0f);
+                draw_text_shadow(hud_gfx, sx0 + 430.0f, ry + 7.0f, 1.1f,
+                                 exists ? Vec4{0.96f, 0.94f, 0.82f, 1.0f} : Vec4{0.45f, 0.48f, 0.54f, 1.0f}, "LOAD");
+            }
+            hud_gfx.panel(sx0 + 170.0f, sy0 + sh - 46.0f, 180.0f, 32.0f, Vec4{0.22f, 0.18f, 0.08f, 0.96f}, Vec4{0.90f, 0.76f, 0.38f, 0.96f}, 1.5f);
+            draw_text_shadow(hud_gfx, sx0 + 230.0f, sy0 + sh - 37.0f, 1.18f, Vec4{0.98f, 0.94f, 0.80f, 1.0f}, "CLOSE");
+        }
         hud_gfx.flush(shader_lib);
 
         frame_ring.end_frame();

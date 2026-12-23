@@ -336,6 +336,9 @@ InputFrameResult process_input_frame(InputFrameContext& c) {
             }
 
             switch (ev.key.scancode) {
+                case SDL_SCANCODE_F1:
+                    res.toggle_debug_overlay = true;
+                    break;
                 case SDL_SCANCODE_TAB:
                     if (!c.ui_state.is_modal(OverlayModal::Tech) &&
                         c.hud.primary_selection_context(c.sim_bridge.front(), 0u) == bridge::SelectionContext::Citizen) {
@@ -542,7 +545,9 @@ InputFrameResult process_input_frame(InputFrameContext& c) {
                     }
                     break;
                 case SDL_SCANCODE_R:
-                    if (shift_held) {
+                    if (ctrl_held && shift_held) {
+                        res.force_shader_reload = true;
+                    } else if (shift_held) {
                         if (c.hud.issue_set_stance(c.world, 0u, StanceType::Raid) > 0u)
                             c.toast.show("STANCE: RAID ECONOMY [SHIFT+R]", Vec4{1.0f, 0.72f, 0.25f, 1.0f}, 1.8f);
                     } else if (c.hud.issue_guard_vip(c.world, 0u) > 0u) {
@@ -573,7 +578,9 @@ InputFrameResult process_input_frame(InputFrameContext& c) {
                     break;
                 }
                 case SDL_SCANCODE_F5:
-                    if (bridge::save_match_atomic(c.world, "quicksave.dn26", c.match_arena).is_ok()) {
+                    if (ctrl_held) {
+                        res.reset_scenario = true;
+                    } else if (bridge::save_match_atomic(c.world, "quicksave.dn26", c.match_arena).is_ok()) {
                         RON_LOG_INFO("Saved match to quicksave.dn26");
                         c.toast.show("SAVED TO QUICKSAVE.DN26", Vec4{0.40f, 0.95f, 0.55f, 1.0f});
                     }

@@ -48,6 +48,7 @@
 #include "app/in_game_hud.hpp"
 #include "app/scene_submitter.hpp"
 #include "app/input_controller.hpp"
+#include "app/dev_tools.hpp"
 #include "bridge/hud_audio.hpp"
 #include "bridge/replay_save.hpp"
 #include "bridge/campaign_ctw.hpp"
@@ -87,76 +88,6 @@ static const char* find_asset_path(const char* rel_path) {
     return buf;
 }
 
-static void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& snap) {
-    // Cobblestone plazas under CityCenters/Markets, golden furrowed wheat fields under Farms,
-    // packed-dirt trade/approach roads to mines/camps/resource nodes, and dark oil seep pads
-    for (u32 b = 0u; b < snap.building_count; ++b) {
-        const auto& rb = snap.buildings[b];
-        const auto bt = static_cast<BuildingType>(rb.type_id);
-        if (bt == BuildingType::CityCenter) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 30.0f, 0.94f);
-        } else if (bt == BuildingType::Market) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 18.0f, 0.88f);
-        } else if (bt == BuildingType::Farm) {
-            overlays.stamp_farm_plot(rb.x, rb.z, 18.0f, 0.94f);
-        } else if (bt == BuildingType::Barracks || bt == BuildingType::Fort) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 14.0f, 0.80f);
-        } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 10.5f, 0.52f);
-        }
-    }
-    u32 oil_seq = 9000u;
-    for (u32 r = 0u; r < snap.resource_node_count; ++r) {
-        const auto& rn = snap.resource_nodes[r];
-        if (rn.amount == 0u) continue;
-        if (rn.kind == static_cast<u8>(ResourceNodeKind::OilField)) {
-            overlays.stamp_city_plaza(rn.x, rn.z, 10.5f, 0.44f);
-            (void)overlays.craters().enqueue(CraterSplat{
-                rn.x, rn.z, 8.0f, 0.35f, 0.92f, 1.10f, oil_seq++, 0u });
-        }
-    }
-    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
-        float cx = 0.0f, cz = 0.0f;
-        bool has_city = false;
-        for (u32 b = 0u; b < snap.building_count; ++b) {
-            if (snap.buildings[b].player_id == pid && static_cast<BuildingType>(snap.buildings[b].type_id) == BuildingType::CityCenter) {
-                cx = snap.buildings[b].x;
-                cz = snap.buildings[b].z;
-                has_city = true;
-                break;
-            }
-        }
-        if (!has_city) continue;
-        for (u32 b = 0u; b < snap.building_count; ++b) {
-            if (snap.buildings[b].player_id != pid) continue;
-            const auto bt = static_cast<BuildingType>(snap.buildings[b].type_id);
-            const float bx = snap.buildings[b].x;
-            const float bz = snap.buildings[b].z;
-            if (bt == BuildingType::Market || bt == BuildingType::Barracks || bt == BuildingType::University) {
-                overlays.stamp_road_segment(cx, cz, bx, bz, 6.5f, 0.84f);
-            } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
-                overlays.stamp_road_segment(cx, cz, bx, bz, 5.2f, 0.54f);
-            }
-        }
-        for (u32 r = 0u; r < snap.resource_node_count; ++r) {
-            if (snap.resource_nodes[r].amount == 0u) continue;
-            const float dx = snap.resource_nodes[r].x - cx;
-            const float dz = snap.resource_nodes[r].z - cz;
-            if (dx * dx + dz * dz <= 185.0f * 185.0f) {
-                overlays.stamp_road_segment(cx, cz, snap.resource_nodes[r].x, snap.resource_nodes[r].z, 4.8f, 0.52f);
-            }
-        }
-    }
-}
-
-static void reveal_initial_capital(WorldOverlays& overlays, float cx, float cz) {
-    // Generous T=0:00 scouting reveal around Player 0's Capital so minimap is immediately readable on frame 1
-    overlays.fog().begin_frame();
-    overlays.fog().reveal_circle(cx, cz, 460.0f);
-    overlays.fog().commit();
-    overlays.fog_gpu().snap();
-}
-
 int main(int argc, char** argv) {
     u32 width = 1280u, height = 720u;
     int num_players = 4;
@@ -166,6 +97,7 @@ int main(int argc, char** argv) {
     bool fullscreen = false;
     u64 frames_limit = 0u;
     std::string record_replay_path;
+    std::string scenario_name;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -176,6 +108,7 @@ int main(int argc, char** argv) {
         else if (arg == "--fullscreen") fullscreen = true;
         else if (arg == "--frames" && i + 1 < argc) frames_limit = static_cast<u64>(std::strtoull(argv[++i], nullptr, 10));
         else if (arg == "--record-replay" && i + 1 < argc) record_replay_path = argv[++i];
+        else if (arg == "--scenario" && i + 1 < argc) scenario_name = argv[++i];
     }
 
     EngineMemory engine_mem;
@@ -401,7 +334,16 @@ int main(int argc, char** argv) {
     u32  market_commodity = 0u; // 0=Food, 1=Timber, 2=Metal, 3=Oil
     u32  last_decal_bldg_count = world.state().buildings.active_count;
     app::AppUiState ui_state{};
-    ui_state.screen = (!autoplay_flag && frames_limit == 0u) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
+    const bool scenario_20v20 = (scenario_name == "skirmish_20v20");
+    bool debug_overlay_enabled = scenario_20v20;
+    app::ShaderHotReloader shader_reloader{};
+    shader_reloader.init(shaders_dir);
+    if (scenario_20v20) {
+        app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
+        camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
+        camera_snap(cam, &sampler);
+    }
+    ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
     bridge::CtwCampaignState ctw_state{};
     bridge::ctw_init(ctw_state, static_cast<u8>(player_nation));
     TacticalAlertFeed alert_feed{};
@@ -439,13 +381,8 @@ int main(int argc, char** argv) {
         int win_w = static_cast<int>(width), win_h = static_cast<int>(height);
         SDL_GetWindowSizeInPixels(ctx.window(), &win_w, &win_h);
 
-        constexpr float TOP_BAR_H = app::TOP_BAR_HEIGHT;
         const app::TopBarLayout top_lay = app::compute_top_bar_layout(win_w, win_h);
         const PxRect minimap_rect{ top_lay.minimap.x, top_lay.minimap.y, top_lay.minimap.w, top_lay.minimap.h };
-        const float CARD_W = top_lay.command_card.w;
-        const float CARD_H = top_lay.command_card.h;
-        const float card_x = top_lay.command_card.x;
-        const float card_y = top_lay.command_card.y;
 
         const app::TechModalLayout     tech_lay     = app::compute_tech_modal_layout(win_w, win_h);
         const app::DiploModalLayout    diplo_lay    = app::compute_diplo_modal_layout(win_w, win_h);
@@ -528,6 +465,20 @@ int main(int argc, char** argv) {
                               bridge::ctw_territory_spec(ui_state.ctw_selected_terr).name);
                 toast.show(inv_msg, ui_theme::ACCENT, 3.2f);
             }
+        }
+        if (in_res.toggle_debug_overlay) {
+            debug_overlay_enabled = !debug_overlay_enabled;
+        }
+        if (in_res.reset_scenario) {
+            launch_configured_match(false);
+            app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
+            camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
+            camera_snap(cam, &sampler);
+            toast.show("20v20 SCENARIO RESET [CTRL+F5]", ui_theme::CYAN, 2.0f);
+        }
+        if (shader_reloader.poll_and_reload(static_cast<float>(frame_dt), shader_lib, in_res.force_shader_reload, shader_log)) {
+            toast.show(shader_reloader.last_ok ? "SHADERS HOT-RELOADED" : "SHADER RELOAD FAILED (KEPT OLD)",
+                       shader_reloader.last_ok ? ui_theme::EMERALD : ui_theme::CRIMSON, 2.4f);
         }
         const bool any_modal_open = ui_state.has_blocking_ui();
         const CameraInput& cam_in = in_res.cam_in;
@@ -762,49 +713,34 @@ int main(int argc, char** argv) {
         app::draw_in_game_hud_chrome(hud_gfx, hud_ctx);
         app::draw_rmb_formation_preview(hud_gfx, hud_ctx);
 
-        // 7j-2. Library Tech Tree Modal ([TAB])
-        if (ui_state.is_modal(app::OverlayModal::Tech) && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Tech) && snap.match_over == 0u)
             draw_tech_modal(hud_gfx, snap, tech_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-
-        // 7k. Post-Match Empire Scoreboard Modal (Victory / Defeat / Armageddon)
-        if (snap.match_over != 0u) {
+        if (snap.match_over != 0u)
             draw_post_match_modal(hud_gfx, snap, ui_state, post_lay, active_players, win_w, win_h, mouse_x, mouse_y);
-        }
-
-        // 7n. F2 Interactive Diplomacy & Empire Scoreboard Modal
-        if (ui_state.is_modal(app::OverlayModal::Diplomacy) && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Diplomacy) && snap.match_over == 0u)
             draw_diplo_modal(hud_gfx, snap, diplo_lay, active_players, win_w, win_h, mouse_x, mouse_y);
-        }
-
-        // 7n-2. F4 Interactive Senate Government Modal
-        if (ui_state.is_modal(app::OverlayModal::Senate) && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Senate) && snap.match_over == 0u)
             draw_senate_modal(hud_gfx, snap, senate_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-
-        // 7n-3. F10 Skirmish Setup Lobby Modal (12 Nations 2x6 Grid + Live Nation Power Preview)
-        if (ui_state.is_modal(app::OverlayModal::Lobby) && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Lobby) && snap.match_over == 0u)
             draw_lobby_modal(hud_gfx, lobby_cfg, lobby_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-
-        if (ui_state.is_main_menu()) {
+        if (ui_state.is_main_menu())
             draw_main_menu_screen(hud_gfx, main_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-        if (ui_state.is_modal(app::OverlayModal::Wonders) && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Wonders) && snap.match_over == 0u)
             draw_wonders_modal(hud_gfx, snap, wonders_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-        if (ui_state.is_ctw_map()) {
+        if (ui_state.is_ctw_map())
             draw_ctw_map_screen(hud_gfx, ctw_state, ui_state, ctw_lay, win_w, win_h, mouse_x, mouse_y);
-        }
-        if (ui_state.is_modal(app::OverlayModal::Pause)) {
+        if (ui_state.is_modal(app::OverlayModal::Pause))
             draw_pause_modal(hud_gfx, snap, pause_lay, player_nation, win_w, win_h, mouse_x, mouse_y);
-        }
-        if (ui_state.is_modal(app::OverlayModal::Settings)) {
+        if (ui_state.is_modal(app::OverlayModal::Settings))
             draw_settings_modal(hud_gfx, settings_lay, setting_master_vol, setting_music_vol, setting_sfx_vol,
                                 setting_edge_scroll, setting_cam_speed, win_w, win_h, mouse_x, mouse_y);
-        }
-        if (ui_state.is_modal(app::OverlayModal::SaveLoad)) {
+        if (ui_state.is_modal(app::OverlayModal::SaveLoad))
             draw_saveload_modal(hud_gfx, saveload_lay, win_w, win_h, mouse_x, mouse_y);
+        if (debug_overlay_enabled) {
+            app::draw_debug_overlay(hud_gfx, app::DebugOverlayContext{
+                snap, hud, sampler, last_vp, win_w, win_h, static_cast<float>(frame_dt),
+                shader_reloader.reload_count, shader_reloader.last_ok, scenario_20v20
+            });
         }
         hud_gfx.flush(shader_lib);
 

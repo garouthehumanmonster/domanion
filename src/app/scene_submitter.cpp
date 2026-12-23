@@ -15,8 +15,76 @@ using render::EntityFeed;
 using render::EntityInstance;
 using render::HeightSampler;
 using render::Vec4;
+using render::WorldOverlays;
 using render::entity_pack_ids;
 using render::overlay_palette;
+
+void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& snap) {
+    for (u32 b = 0u; b < snap.building_count; ++b) {
+        const auto& rb = snap.buildings[b];
+        const auto bt = static_cast<BuildingType>(rb.type_id);
+        if (bt == BuildingType::CityCenter) {
+            overlays.stamp_city_plaza(rb.x, rb.z, 30.0f, 0.94f);
+        } else if (bt == BuildingType::Market) {
+            overlays.stamp_city_plaza(rb.x, rb.z, 18.0f, 0.88f);
+        } else if (bt == BuildingType::Farm) {
+            overlays.stamp_farm_plot(rb.x, rb.z, 18.0f, 0.94f);
+        } else if (bt == BuildingType::Barracks || bt == BuildingType::Fort) {
+            overlays.stamp_city_plaza(rb.x, rb.z, 14.0f, 0.80f);
+        } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
+            overlays.stamp_city_plaza(rb.x, rb.z, 10.5f, 0.52f);
+        }
+    }
+    u32 oil_seq = 9000u;
+    for (u32 r = 0u; r < snap.resource_node_count; ++r) {
+        const auto& rn = snap.resource_nodes[r];
+        if (rn.amount == 0u) continue;
+        if (rn.kind == static_cast<u8>(ResourceNodeKind::OilField)) {
+            overlays.stamp_city_plaza(rn.x, rn.z, 10.5f, 0.44f);
+            (void)overlays.craters().enqueue(render::CraterSplat{
+                rn.x, rn.z, 8.0f, 0.35f, 0.92f, 1.10f, oil_seq++, 0u });
+        }
+    }
+    for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
+        float cx = 0.0f, cz = 0.0f;
+        bool has_city = false;
+        for (u32 b = 0u; b < snap.building_count; ++b) {
+            if (snap.buildings[b].player_id == pid && static_cast<BuildingType>(snap.buildings[b].type_id) == BuildingType::CityCenter) {
+                cx = snap.buildings[b].x;
+                cz = snap.buildings[b].z;
+                has_city = true;
+                break;
+            }
+        }
+        if (!has_city) continue;
+        for (u32 b = 0u; b < snap.building_count; ++b) {
+            if (snap.buildings[b].player_id != pid) continue;
+            const auto bt = static_cast<BuildingType>(snap.buildings[b].type_id);
+            const float bx = snap.buildings[b].x;
+            const float bz = snap.buildings[b].z;
+            if (bt == BuildingType::Market || bt == BuildingType::Barracks || bt == BuildingType::University) {
+                overlays.stamp_road_segment(cx, cz, bx, bz, 6.5f, 0.84f);
+            } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
+                overlays.stamp_road_segment(cx, cz, bx, bz, 5.2f, 0.54f);
+            }
+        }
+        for (u32 r = 0u; r < snap.resource_node_count; ++r) {
+            if (snap.resource_nodes[r].amount == 0u) continue;
+            const float dx = snap.resource_nodes[r].x - cx;
+            const float dz = snap.resource_nodes[r].z - cz;
+            if (dx * dx + dz * dz <= 185.0f * 185.0f) {
+                overlays.stamp_road_segment(cx, cz, snap.resource_nodes[r].x, snap.resource_nodes[r].z, 4.8f, 0.52f);
+            }
+        }
+    }
+}
+
+void reveal_initial_capital(WorldOverlays& overlays, float cx, float cz) {
+    overlays.fog().begin_frame();
+    overlays.fog().reveal_circle(cx, cz, 460.0f);
+    overlays.fog().commit();
+    overlays.fog_gpu().snap();
+}
 
 void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model,
                              float& out_scale, u8 wonder_variant) noexcept {

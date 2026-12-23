@@ -98,6 +98,9 @@ struct InputFrameResult {
     bool restart_to_lobby{false};
     bool launch_configured{false};
     bool launch_ctw_invasion{false};
+    bool toggle_debug_overlay{false};
+    bool force_shader_reload{false};
+    bool reset_scenario{false};
 };
 
 InputFrameResult process_input_frame(InputFrameContext& c);

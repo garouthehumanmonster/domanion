@@ -8,10 +8,14 @@
 #include "render/entity_feed.hpp"
 #include "render/height_sampler.hpp"
 #include "render/minimap_renderer.hpp"
+#include "render/world_overlays.hpp"
 
 #include <vector>
 
 namespace ron::app {
+
+void stamp_world_decals(render::WorldOverlays& overlays, const bridge::RenderSnapshot& snap);
+void reveal_initial_capital(render::WorldOverlays& overlays, float cx, float cz);
 
 void map_archetype_to_visual(u32 arch, u8 player_age, u32& out_model,
                              float& out_scale, u8 wonder_variant = 0u) noexcept;

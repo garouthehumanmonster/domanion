@@ -194,6 +194,7 @@ set(RON_TEST_SOURCES
     tests/test_gate21_22_combat.cpp
     tests/test_gate23_24_warfare_ai.cpp
     tests/test_gate25_29_game_systems.cpp
+    tests/test_vertical_slice.cpp
 )
 
 add_executable(ron_tests ${RON_TEST_SOURCES})

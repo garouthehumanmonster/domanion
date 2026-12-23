@@ -3,6 +3,7 @@
 #include "core/types.hpp"
 #include "core/clock.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <string_view>
 
 namespace ron::test {
@@ -14,7 +15,7 @@ struct TestCase {
     TestFn fn;
 };
 
-inline constexpr usize MAX_TESTS = 128;
+inline constexpr usize MAX_TESTS = 512;
 inline TestCase g_tests[MAX_TESTS];
 inline usize g_test_count = 0;
 inline const char* g_current_test = nullptr;
@@ -31,9 +32,11 @@ struct ScopedNoHeapAlloc {
 };
 
 inline void register_test(const char* name, TestFn fn) noexcept {
-    if (g_test_count < MAX_TESTS) {
-        g_tests[g_test_count++] = TestCase{name, fn};
+    if (g_test_count >= MAX_TESTS) {
+        std::fprintf(stderr, "[FATAL] MAX_TESTS (%zu) exceeded registering '%s'\n", MAX_TESTS, name);
+        std::abort();
     }
+    g_tests[g_test_count++] = TestCase{name, fn};
 }
 
 struct AutoRegister {

@@ -55,7 +55,6 @@ IMG_UNIT_CAP = 8
 FILE_LOC_DEFAULT_CAP = 800
 FILE_LOC_RATCHET: dict[str, int] = {
     "src/app/dominion_main.cpp":    842,
-    "src/sim/buildings_tech.cpp": 2386,
     "src/bridge/sim_bridge.cpp": 945,
     "src/sim/economy_territory.cpp": 862,
     "src/sim/sim_world.cpp": 842,

@@ -81,7 +81,10 @@ set(RON_SIM_SOURCES
     src/sim/flowfield.cpp
     src/sim/orca_steering.cpp
     src/sim/economy_territory.cpp
-    src/sim/buildings_tech.cpp
+    src/sim/building_specs.cpp
+    src/sim/building_production.cpp
+    src/sim/buildings_step.cpp
+    src/sim/grand_systems.cpp
     src/sim/combat_projectiles.cpp
     src/sim/warfare_fow.cpp
     src/sim/strategic_ai.cpp

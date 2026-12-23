@@ -433,12 +433,14 @@ if(MINGW)
     target_link_options(ron_soak PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
 endif()
 
-# Tickets T0.4 + T0.5 (VS-03/VS-04): App State, UI Modals, HUD Catalog, Command Executor & Match Setup (ron_app)
+# Tickets T0.4–T0.6 (VS-03..VS-05): App State, UI Modals, HUD Catalog, Input Router & Sim Session (ron_app)
 add_library(ron_app STATIC
     src/app/ui_modals.cpp
     src/app/hud_catalog.cpp
     src/app/command_executor.cpp
     src/app/match_setup.cpp
+    src/app/ui_modal_input.cpp
+    src/app/sim_session.cpp
 )
 target_include_directories(ron_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(ron_app PRIVATE

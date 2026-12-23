@@ -37,6 +37,8 @@
 #include "sim/warfare_fow.hpp"
 #include "bridge/sim_bridge.hpp"
 #include "bridge/step_accumulator.hpp"
+#include "app/app_state.hpp"
+#include "app/ui_modals.hpp"
 #include "bridge/hud_audio.hpp"
 #include "bridge/replay_save.hpp"
 #include "bridge/campaign_ctw.hpp"
@@ -920,11 +922,7 @@ struct CommandExecContext {
     FormationType&            current_formation;
     CameraRts&                cam;
     u32&                      idle_cit_cursor;
-    bool&                     tech_modal_open;
-    bool&                     diplo_modal_open;
-    bool&                     senate_modal_open;
-    bool&                     lobby_modal_open;
-    bool&                     wonders_modal_open;
+    app::AppUiState&          ui_state;
 };
 
 struct TacticalAlertItem {
@@ -1041,8 +1039,7 @@ static void execute_command_action(bridge::CommandCardAction act, CommandExecCon
         case Act::TrainScholar:      train_unit(ARCHETYPE_SCHOLAR,         "TRAINING SCHOLAR (+10 KNOW/MIN)", "UNIVERSITY FULL (7/7) OR LOW RES"); break;
         case Act::BuildWonder:
         case Act::OpenWondersModal:
-            ex.wonders_modal_open = !ex.wonders_modal_open;
-            if (ex.wonders_modal_open) { ex.tech_modal_open = false; ex.diplo_modal_open = false; ex.senate_modal_open = false; ex.lobby_modal_open = false; }
+            ex.ui_state.toggle_modal(app::OverlayModal::Wonders);
             break;
         case Act::BuildBarracks:     start_bld(BuildingType::Barracks,     "PLACE BARRACKS [LMB]"); break;
         case Act::BuildArmorFactory: start_bld(BuildingType::ArmorFactory, "PLACE ARMOR FACTORY [LMB]"); break;
@@ -1247,16 +1244,13 @@ static void execute_command_action(bridge::CommandCardAction act, CommandExecCon
             break;
         }
         case Act::OpenTechTree:
-            ex.tech_modal_open = !ex.tech_modal_open;
-            if (ex.tech_modal_open) { ex.diplo_modal_open = false; ex.senate_modal_open = false; ex.lobby_modal_open = false; }
+            ex.ui_state.toggle_modal(app::OverlayModal::Tech);
             break;
         case Act::OpenDiplomacy:
-            ex.diplo_modal_open = !ex.diplo_modal_open;
-            if (ex.diplo_modal_open) { ex.tech_modal_open = false; ex.senate_modal_open = false; ex.lobby_modal_open = false; }
+            ex.ui_state.toggle_modal(app::OverlayModal::Diplomacy);
             break;
         case Act::OpenSenateModal:
-            ex.senate_modal_open = !ex.senate_modal_open;
-            if (ex.senate_modal_open) { ex.tech_modal_open = false; ex.diplo_modal_open = false; ex.lobby_modal_open = false; }
+            ex.ui_state.toggle_modal(app::OverlayModal::Senate);
             break;
 
         case Act::None:
@@ -1536,23 +1530,11 @@ int main(int argc, char** argv) {
     bool territory_enabled = true;
     u32  market_commodity = 0u; // 0=Food, 1=Timber, 2=Metal, 3=Oil
     u32  last_decal_bldg_count = world.state().buildings.active_count;
-    bool tech_modal_open = false;
-    bool diplo_modal_open = false;
-    bool senate_modal_open = false;
-    bool lobby_modal_open = false;
-    bool main_menu_open = (!autoplay_flag && frames_limit == 0u);
-    bool settings_modal_open = false;
-    bool saveload_modal_open = false;
-    bool wonders_modal_open  = false;
-    bool ctw_modal_open      = false;
-    bool in_ctw_battle       = false;
-    bool ctw_battle_resolved = false;
+    app::AppUiState ui_state{};
+    ui_state.screen = (!autoplay_flag && frames_limit == 0u) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
     bridge::CtwCampaignState ctw_state{};
     bridge::ctw_init(ctw_state, static_cast<u8>(player_nation));
-    u8 ctw_selected_terr = 0xFFu;
-    bool ctw_raze_mode = false;
     TacticalAlertFeed alert_feed{};
-    bool pause_menu_open = false;
     static constexpr const char* K_SAVE_SLOTS[6] = {
         "quicksave.dn26", "save_slot_1.dn26", "save_slot_2.dn26",
         "save_slot_3.dn26", "save_slot_4.dn26", "save_slot_5.dn26"
@@ -1571,7 +1553,6 @@ int main(int argc, char** argv) {
     u8 last_p0_age = 0u;
     u8 last_p0_wonders = 0u;
     u32 last_p0_attack_tick = 0u;
-    bool paused = false;
     u8   last_player0_age = 0u;
     u32  idle_cit_cursor = 0u;
     float mouse_x = 0.0f, mouse_y = 0.0f;
@@ -1592,60 +1573,31 @@ int main(int argc, char** argv) {
         int win_w = static_cast<int>(width), win_h = static_cast<int>(height);
         SDL_GetWindowSizeInPixels(ctx.window(), &win_w, &win_h);
 
-        constexpr float TOP_BAR_H = 40.0f;
-        const PxRect minimap_rect{ 8.0f, static_cast<float>(win_h) - 8.0f - 256.0f, 256.0f, 256.0f };
-        constexpr float CARD_W = 340.0f;
-        constexpr float CARD_H = 192.0f;
-        const float card_x = static_cast<float>(win_w) - CARD_W - 8.0f;
-        const float card_y = static_cast<float>(win_h) - CARD_H - 8.0f;
-        const float top_btn_y    = 7.0f;
-        const float menu_btn_w   = 48.0f, menu_btn_h   = 26.0f;
-        const float menu_btn_x   = static_cast<float>(win_w) - 214.0f, menu_btn_y   = top_btn_y;
-        const float age_btn_w    = 106.0f, age_btn_h   = 26.0f;
-        const float age_btn_x    = menu_btn_x - age_btn_w - 4.0f,      age_btn_y    = top_btn_y;
-        const float tech_btn_w   = 90.0f, tech_btn_h   = 26.0f;
-        const float tech_btn_x   = age_btn_x - tech_btn_w - 4.0f,      tech_btn_y   = top_btn_y;
-        const float diplo_btn_w  = 38.0f, diplo_btn_h  = 26.0f;
-        const float diplo_btn_x  = tech_btn_x - diplo_btn_w - 4.0f,    diplo_btn_y  = top_btn_y;
-        const float senate_btn_w = 38.0f, senate_btn_h = 26.0f;
-        const float senate_btn_x = diplo_btn_x - senate_btn_w - 4.0f,  senate_btn_y = top_btn_y;
-        const float wnd_btn_w    = 44.0f, wnd_btn_h    = 26.0f;
-        const float wnd_btn_x    = senate_btn_x - wnd_btn_w - 4.0f,    wnd_btn_y    = top_btn_y;
+        constexpr float TOP_BAR_H = app::TOP_BAR_HEIGHT;
+        const app::TopBarLayout top_lay = app::compute_top_bar_layout(win_w, win_h);
+        const PxRect minimap_rect{ top_lay.minimap.x, top_lay.minimap.y, top_lay.minimap.w, top_lay.minimap.h };
+        const float CARD_W = top_lay.command_card.w;
+        const float CARD_H = top_lay.command_card.h;
+        const float card_x = top_lay.command_card.x;
+        const float card_y = top_lay.command_card.y;
 
-        // Library Tech Tree modal geometry (4 tracks x 4 tiers + Row 5 Age VIII Future Techs 16..19)
-        const float tmod_w = 740.0f, tmod_h = 592.0f;
-        const float tmod_x = (static_cast<float>(win_w) - tmod_w) * 0.5f;
-        const float tmod_y = (static_cast<float>(win_h) - tmod_h) * 0.5f;
-
-        // F2 Diplomacy modal geometry
-        const float dmod_w = 740.0f, dmod_h = 340.0f;
-        const float dmod_x = (static_cast<float>(win_w) - dmod_w) * 0.5f;
-        const float dmod_y = (static_cast<float>(win_h) - dmod_h) * 0.5f;
-
-        // F4 Senate Government modal geometry
-        const float smod_w = 680.0f, smod_h = 390.0f;
-        const float smod_x = (static_cast<float>(win_w) - smod_w) * 0.5f;
-        const float smod_y = (static_cast<float>(win_h) - smod_h) * 0.5f;
-
-        // F10 Skirmish Lobby modal geometry (12 Nations 2x6 grid + live Nation Power preview)
-        const float lmod_w = 620.0f, lmod_h = 460.0f;
-        const float lmod_x = (static_cast<float>(win_w) - lmod_w) * 0.5f;
-        const float lmod_y = (static_cast<float>(win_h) - lmod_h) * 0.5f;
-
-        // Victory/Defeat Post-Match Scoreboard modal geometry
-        const float modal_w = 580.0f, modal_h = 390.0f;
-        const float modal_x = (static_cast<float>(win_w) - modal_w) * 0.5f;
-        const float modal_y = (static_cast<float>(win_h) - modal_h) * 0.5f;
-        const float play_btn_x  = modal_x + 24.0f,  play_btn_y  = modal_y + modal_h - 54.0f, play_btn_w  = 170.0f, play_btn_h  = 36.0f;
-        const float setup_btn_x = modal_x + 205.0f, setup_btn_y = modal_y + modal_h - 54.0f, setup_btn_w = 170.0f, setup_btn_h = 36.0f;
-        const float quit_btn_x  = modal_x + 386.0f, quit_btn_y  = modal_y + modal_h - 54.0f, quit_btn_w  = 170.0f, quit_btn_h  = 36.0f;
+        const app::TechModalLayout     tech_lay     = app::compute_tech_modal_layout(win_w, win_h);
+        const app::DiploModalLayout    diplo_lay    = app::compute_diplo_modal_layout(win_w, win_h);
+        const app::SenateModalLayout   senate_lay   = app::compute_senate_modal_layout(win_w, win_h);
+        const app::LobbyModalLayout    lobby_lay    = app::compute_lobby_modal_layout(win_w, win_h);
+        const app::PostMatchLayout     post_lay     = app::compute_post_match_layout(win_w, win_h);
+        const app::MainMenuLayout      main_lay     = app::compute_main_menu_layout(win_w, win_h);
+        const app::CtwModalLayout      ctw_lay      = app::compute_ctw_modal_layout(win_w, win_h);
+        const app::WondersModalLayout  wonders_lay  = app::compute_wonders_modal_layout(win_w, win_h);
+        const app::PauseMenuLayout     pause_lay    = app::compute_pause_menu_layout(win_w, win_h);
+        const app::SettingsModalLayout settings_lay = app::compute_settings_modal_layout(win_w, win_h);
+        const app::SaveLoadModalLayout saveload_lay = app::compute_saveload_modal_layout(win_w, win_h);
 
         bridge::CommandCardSlot cmd_slots[bridge::HUD_COMMAND_CARD_SLOTS]{};
         hud.build_command_card(sim_bridge.front(), 0u, cmd_slots);
 
         CommandExecContext exec_ctx{
-            hud, world, sim_bridge, 0u, toast, current_formation, cam, idle_cit_cursor,
-            tech_modal_open, diplo_modal_open, senate_modal_open, lobby_modal_open, wonders_modal_open
+            hud, world, sim_bridge, 0u, toast, current_formation, cam, idle_cit_cursor, ui_state
         };
 
         auto launch_configured_match = [&](bool bump_seed) {
@@ -1653,13 +1605,8 @@ int main(int argc, char** argv) {
             seed = lobby_cfg.map_seed;
             num_players = static_cast<int>(std::clamp<u8>(lobby_cfg.player_count, 2u, 4u));
             player_nation = static_cast<int>(lobby_cfg.player_nation % K_NUM_NATIONS);
-            tech_modal_open = false;
-            diplo_modal_open = false;
-            senate_modal_open = false;
-            lobby_modal_open = false;
-            wonders_modal_open = false;
-            ctw_modal_open = false;
-            ctw_battle_resolved = false;
+            ui_state.close_all_overlays();
+            ui_state.ctw_battle_resolved = false;
             overlays.craters().clear();
             overlays.fog().reset();
             rasterize_surface_grid(sampler, surface_grid);
@@ -1667,7 +1614,7 @@ int main(int argc, char** argv) {
                                      sampler, surface_grid, game_db_ptr, num_players, seed, player_nation, world_props,
                                      active_players, p0_x, p0_z)) {
                 bridge::apply_skirmish_lobby_config(world, lobby_cfg, static_cast<u32>(num_players));
-                if (in_ctw_battle && ctw_state.active_target_territory < bridge::CTW_NUM_TERRITORIES) {
+                if (ui_state.in_ctw_battle && ctw_state.active_target_territory < bridge::CTW_NUM_TERRITORIES) {
                     bridge::ctw_apply_battle_bonuses(ctw_state, ctw_state.active_target_territory, world);
                 }
                 overlays.set_territory_owner(world.state().territory_owner);
@@ -1718,17 +1665,17 @@ int main(int argc, char** argv) {
                     if (ev.button.button == SDL_BUTTON_MIDDLE) {
                     mmb_panning = true;
                 } else if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (pt_in_rect(mx, my, play_btn_x, play_btn_y, play_btn_w, play_btn_h)) {
-                            if (in_ctw_battle) {
-                                in_ctw_battle = false;
-                                ctw_modal_open = true;
+                        if (post_lay.play_btn.contains(mx, my)) {
+                            if (ui_state.in_ctw_battle) {
+                                ui_state.in_ctw_battle = false;
+                                ui_state.open_screen(app::ScreenState::CtwMap);
                             } else {
                                 restart_match();
                             }
-                        } else if (pt_in_rect(mx, my, setup_btn_x, setup_btn_y, setup_btn_w, setup_btn_h)) {
+                        } else if (post_lay.setup_btn.contains(mx, my)) {
                             restart_match();
-                            lobby_modal_open = true;
-                        } else if (pt_in_rect(mx, my, quit_btn_x, quit_btn_y, quit_btn_w, quit_btn_h)) {
+                            ui_state.open_modal(app::OverlayModal::Lobby);
+                        } else if (post_lay.quit_btn.contains(mx, my)) {
                             quit = true;
                         }
                     }
@@ -1738,73 +1685,42 @@ int main(int argc, char** argv) {
                 const SDL_Keymod mods = SDL_GetModState();
                 const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
 
-                if (tech_modal_open) {
+                if (ui_state.is_modal(app::OverlayModal::Tech)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (!HudRenderer::hit_test(mx, my, tmod_x, tmod_y, tmod_w, tmod_h) ||
-                            HudRenderer::hit_test(mx, my, tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, 26.0f, 24.0f)) {
-                            tech_modal_open = false;
-                        } else {
-                            const float col_w = (tmod_w - 40.0f) / 4.0f;
-                            const float row_h = 70.0f;
-                            auto try_click_tech = [&](u8 tid) {
-                                const TechSpec& ts = get_tech_spec(tid);
-                                const u64 pmask = sim_bridge.front().player_tech_mask[0];
-                                const bool already = ((pmask & (1ull << tid)) != 0ull);
-                                const bool can_do = !already &&
-                                    ((pmask & ts.prereq_mask) == ts.prereq_mask) &&
-                                    (sim_bridge.front().player_age[0] >= ts.min_age) &&
-                                    econ_can_afford(world.state().players[0], ts.cost);
-                                if (can_do && hud.issue_research_tech(world, 0u, tid).is_ok()) {
-                                    char tmsg[96]{};
-                                    std::snprintf(tmsg, sizeof(tmsg), "RESEARCHED %s!", tech_display_name(tid));
-                                    toast.show(tmsg, Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.8f);
-                                } else if (already) {
-                                    toast.show("ALREADY RESEARCHED", Vec4{0.55f, 0.85f, 1.0f, 1.0f}, 1.8f);
-                                } else {
-                                    toast.show("TECH LOCKED OR INSUFFICIENT RESOURCES", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
-                                }
-                            };
-                            for (u32 tr = 0u; tr < 4u; ++tr) {
-                                for (u32 tier = 0u; tier < 4u; ++tier) {
-                                    const float cx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
-                                    const float cy = tmod_y + 76.0f + static_cast<float>(tier) * (row_h + 7.0f);
-                                    if (HudRenderer::hit_test(mx, my, cx, cy, col_w - 6.0f, row_h)) {
-                                        try_click_tech(static_cast<u8>(tr * 4u + tier));
-                                    }
-                                }
-                                // Row 5: Age VIII Future Techs (16..19)
-                                const float fx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
-                                const float fy = tmod_y + 412.0f;
-                                if (HudRenderer::hit_test(mx, my, fx, fy, col_w - 6.0f, row_h)) {
-                                    try_click_tech(static_cast<u8>(16u + tr));
-                                }
-                                // Row 6: Building Internal Economic Upgrades (20..23)
-                                const float by_int = tmod_y + 506.0f;
-                                if (HudRenderer::hit_test(mx, my, fx, by_int, col_w - 6.0f, row_h)) {
-                                    try_click_tech(static_cast<u8>(20u + tr));
-                                }
+                        if (!tech_lay.panel.contains(mx, my) || tech_lay.close_x.contains(mx, my)) {
+                            ui_state.close_modal();
+                        } else if (const int hit_tid = app::hit_test_tech_modal(tech_lay, mx, my); hit_tid >= 0) {
+                            const u8 tid = static_cast<u8>(hit_tid);
+                            const TechSpec& ts = get_tech_spec(tid);
+                            const u64 pmask = sim_bridge.front().player_tech_mask[0];
+                            const bool already = ((pmask & (1ull << tid)) != 0ull);
+                            const bool can_do = !already &&
+                                ((pmask & ts.prereq_mask) == ts.prereq_mask) &&
+                                (sim_bridge.front().player_age[0] >= ts.min_age) &&
+                                econ_can_afford(world.state().players[0], ts.cost);
+                            if (can_do && hud.issue_research_tech(world, 0u, tid).is_ok()) {
+                                char tmsg[96]{};
+                                std::snprintf(tmsg, sizeof(tmsg), "RESEARCHED %s!", tech_display_name(tid));
+                                toast.show(tmsg, Vec4{0.40f, 0.95f, 0.55f, 1.0f}, 2.8f);
+                            } else if (already) {
+                                toast.show("ALREADY RESEARCHED", Vec4{0.55f, 0.85f, 1.0f, 1.0f}, 1.8f);
+                            } else {
+                                toast.show("TECH LOCKED OR INSUFFICIENT RESOURCES", Vec4{1.0f, 0.45f, 0.30f, 1.0f}, 2.0f);
                             }
                         }
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                        tech_modal_open = false;
+                        ui_state.close_modal();
                     }
                     continue;
                 }
 
-                if (diplo_modal_open) {
+                if (ui_state.is_modal(app::OverlayModal::Diplomacy)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (!HudRenderer::hit_test(mx, my, dmod_x, dmod_y, dmod_w, dmod_h) ||
-                            HudRenderer::hit_test(mx, my, dmod_x + dmod_w - 34.0f, dmod_y + 8.0f, 26.0f, 24.0f)) {
-                            diplo_modal_open = false;
+                        if (!diplo_lay.panel.contains(mx, my) || diplo_lay.close_x.contains(mx, my)) {
+                            ui_state.close_modal();
                         } else {
                             for (u32 p = 1u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
-                                const float ry = dmod_y + 60.0f + static_cast<float>(p) * 52.0f;
-                                const float btn_y = ry + 4.0f;
-                                const float btn_h = 26.0f;
-                                const float x_ally  = dmod_x + 412.0f;
-                                const float x_peace = dmod_x + 474.0f;
-                                const float x_war   = dmod_x + 542.0f;
-                                const float x_trib  = dmod_x + 604.0f;
+                                const auto& dr = diplo_lay.rows[p];
                                 auto emit_diplo_sfx = [&]() {
                                     bridge::SimEvent dev{};
                                     dev.tick = world.state().current_tick;
@@ -1812,28 +1728,28 @@ int main(int argc, char** argv) {
                                     dev.type = bridge::SimEventType::DiplomacyChanged;
                                     sim_bridge.emit_event(dev);
                                 };
-                                if (HudRenderer::hit_test(mx, my, x_ally, btn_y, 56.0f, btn_h)) {
+                                if (dr.ally_btn.contains(mx, my)) {
                                     if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::Alliance).is_ok()) {
                                         emit_diplo_sfx();
                                         char dm[64]{};
                                         std::snprintf(dm, sizeof(dm), "ALLIANCE FORMED WITH P%u!", p + 1u);
                                         toast.show(dm, Vec4{0.42f, 0.96f, 0.56f, 1.0f}, 2.2f);
                                     }
-                                } else if (HudRenderer::hit_test(mx, my, x_peace, btn_y, 62.0f, btn_h)) {
+                                } else if (dr.peace_btn.contains(mx, my)) {
                                     if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::Peace).is_ok()) {
                                         emit_diplo_sfx();
                                         char dm[64]{};
                                         std::snprintf(dm, sizeof(dm), "PEACE TREATY SIGNED WITH P%u!", p + 1u);
                                         toast.show(dm, Vec4{0.55f, 0.88f, 1.0f, 1.0f}, 2.2f);
                                     }
-                                } else if (HudRenderer::hit_test(mx, my, x_war, btn_y, 56.0f, btn_h)) {
+                                } else if (dr.war_btn.contains(mx, my)) {
                                     if (hud.issue_diplomacy_set(world, 0u, static_cast<u8>(p), DiplomacyStatus::War).is_ok()) {
                                         emit_diplo_sfx();
                                         char dm[64]{};
                                         std::snprintf(dm, sizeof(dm), "DECLARED WAR ON P%u!", p + 1u);
                                         toast.show(dm, Vec4{1.0f, 0.36f, 0.28f, 1.0f}, 2.4f);
                                     }
-                                } else if (HudRenderer::hit_test(mx, my, x_trib, btn_y, 118.0f, btn_h)) {
+                                } else if (dr.tribute_btn.contains(mx, my)) {
                                     if (hud.issue_send_tribute(world, 0u, static_cast<u8>(p), ResourceType::Wealth).is_ok()) {
                                         emit_diplo_sfx();
                                         char dm[64]{};
@@ -1846,18 +1762,17 @@ int main(int argc, char** argv) {
                             }
                         }
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                        diplo_modal_open = false;
+                        ui_state.close_modal();
                     }
                     continue;
                 }
 
-                if (senate_modal_open) {
+                if (ui_state.is_modal(app::OverlayModal::Senate)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (!HudRenderer::hit_test(mx, my, smod_x, smod_y, smod_w, smod_h) ||
-                            HudRenderer::hit_test(mx, my, smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f)) {
-                            senate_modal_open = false;
-                        } else if (HudRenderer::hit_test(mx, my, smod_x + smod_w - 180.0f, smod_y + smod_h - 44.0f, 160.0f, 28.0f)) {
-                            senate_modal_open = false;
+                        if (!senate_lay.panel.contains(mx, my) || senate_lay.close_x.contains(mx, my)) {
+                            ui_state.close_modal();
+                        } else if (senate_lay.build_senate_btn.contains(mx, my)) {
+                            ui_state.close_modal();
                             hud.start_build_mode(BuildingType::Senate);
                             toast.show("PLACE SENATE [LMB]", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.0f);
                         } else {
@@ -1869,13 +1784,9 @@ int main(int argc, char** argv) {
                             static const char* K_GOV_LABELS[7] = {
                                 "NONE", "DESPOTISM", "REPUBLIC", "MONARCHY", "DEMOCRACY", "SOCIALISM", "CAPITALISM"
                             };
-                            const float col_w = (smod_w - 52.0f) * 0.5f;
-                            const float row_h = 74.0f;
                             for (u32 era = 0u; era < 3u; ++era) {
                                 for (u32 side = 0u; side < 2u; ++side) {
-                                    const float gx = smod_x + 18.0f + static_cast<float>(side) * (col_w + 16.0f);
-                                    const float gy = smod_y + 74.0f + static_cast<float>(era) * (row_h + 10.0f);
-                                    if (HudRenderer::hit_test(mx, my, gx, gy, col_w, row_h)) {
+                                    if (senate_lay.gov_cards[era][side].contains(mx, my)) {
                                         const GovernmentType gov = K_GOV_PAIRS[era][side];
                                         if (hud.issue_choose_government(world, 0u, gov).is_ok()) {
                                             char gm[80]{};
@@ -1888,94 +1799,79 @@ int main(int argc, char** argv) {
                             }
                         }
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                        senate_modal_open = false;
+                        ui_state.close_modal();
                     }
                     continue;
                 }
 
-                if (main_menu_open) {
-                    const float mw = 430.0f, mh = 438.0f;
-                    const float mx0 = (static_cast<float>(win_w) - mw) * 0.5f;
-                    const float my0 = (static_cast<float>(win_h) - mh) * 0.5f;
-                    const float bx = mx0 + 48.0f, bw = mw - 96.0f, bh = 40.0f;
-                    if (HudRenderer::hit_test(mx, my, bx, my0 + 102.0f, bw, bh)) {
-                        main_menu_open = false; ctw_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 150.0f, bw, bh)) {
-                        main_menu_open = false; in_ctw_battle = false;
-                        toast.show("RISE OF NATIONS 2026 - MATCH STARTED", Vec4{0.96f, 0.84f, 0.42f, 1.0f});
-                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 198.0f, bw, bh)) {
-                        main_menu_open = false; in_ctw_battle = false; lobby_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 246.0f, bw, bh)) {
-                        main_menu_open = false; saveload_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 294.0f, bw, bh)) {
-                        main_menu_open = false; settings_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, my0 + 342.0f, bw, bh)) {
-                        quit = true;
+                if (ui_state.is_main_menu()) {
+                    switch (app::hit_test_main_menu(main_lay, mx, my)) {
+                        case 0: ui_state.open_screen(app::ScreenState::CtwMap); break;
+                        case 1:
+                            ui_state.open_screen(app::ScreenState::InMatch);
+                            ui_state.in_ctw_battle = false;
+                            toast.show("RISE OF NATIONS 2026 - MATCH STARTED", Vec4{0.96f, 0.84f, 0.42f, 1.0f});
+                            break;
+                        case 2: ui_state.in_ctw_battle = false; ui_state.open_modal(app::OverlayModal::Lobby); break;
+                        case 3: ui_state.open_modal(app::OverlayModal::SaveLoad); break;
+                        case 4: ui_state.open_modal(app::OverlayModal::Settings); break;
+                        case 5: quit = true; break;
+                        default: break;
                     }
                     continue;
                 }
-                if (ctw_modal_open) {
-                    const float cw = 840.0f, ch = 560.0f;
-                    const float cx0 = (static_cast<float>(win_w) - cw) * 0.5f;
-                    const float cy0 = (static_cast<float>(win_h) - ch) * 0.5f;
-                    if (ev.button.button == SDL_BUTTON_RIGHT ||
-                        HudRenderer::hit_test(mx, my, cx0 + cw - 34.0f, cy0 + 10.0f, 24.0f, 24.0f)) {
-                        ctw_modal_open = false; main_menu_open = true;
+                if (ui_state.is_ctw_map()) {
+                    if (ev.button.button == SDL_BUTTON_RIGHT || ctw_lay.close_x.contains(mx, my)) {
+                        ui_state.open_screen(app::ScreenState::MainMenu);
                         continue;
                     }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        const float map_x = cx0 + 20.0f, map_y = cy0 + 62.0f, map_w = cw - 40.0f, map_h = 336.0f;
-                        for (u8 ti = 0u; ti < bridge::CTW_NUM_TERRITORIES; ++ti) {
-                            const auto& ts = bridge::ctw_territory_spec(ti);
-                            const float nx = map_x + ts.map_x * map_w;
-                            const float ny = map_y + ts.map_y * map_h;
-                            if (HudRenderer::hit_test(mx, my, nx - 52.0f, ny - 18.0f, 104.0f, 36.0f)) {
-                                ctw_selected_terr = ti;
-                            }
+                        if (const int hit_t = app::hit_test_ctw_territory(ctw_lay, mx, my); hit_t >= 0) {
+                            ui_state.ctw_selected_terr = static_cast<u8>(hit_t);
                         }
                         if (ctw_state.turn_number == 1u && ctw_state.battles_won == 0u && ctw_state.battles_lost == 0u) {
-                            if (HudRenderer::hit_test(mx, my, cx0 + 20.0f, cy0 + ch - 46.0f, 150.0f, 30.0f)) {
+                            if (ctw_lay.cycle_nation_btn.contains(mx, my)) {
                                 bridge::ctw_init(ctw_state, static_cast<u8>((ctw_state.player_nation + 1u) % bridge::CTW_NUM_TERRITORIES));
-                                ctw_selected_terr = 0xFFu;
+                                ui_state.ctw_selected_terr = 0xFFu;
                             }
                         }
-                        if (HudRenderer::hit_test(mx, my, cx0 + 180.0f, cy0 + ch - 46.0f, 110.0f, 30.0f)) {
+                        if (ctw_lay.save_btn.contains(mx, my)) {
                             if (bridge::ctw_save_atomic(ctw_state, "ctw_campaign.dat").is_ok())
                                 toast.show("CAMPAIGN SAVED (ctw_campaign.dat)", ui_theme::EMERALD, 2.2f);
-                        } else if (HudRenderer::hit_test(mx, my, cx0 + 298.0f, cy0 + ch - 46.0f, 110.0f, 30.0f)) {
+                        } else if (ctw_lay.load_btn.contains(mx, my)) {
                             if (bridge::ctw_load_atomic(ctw_state, "ctw_campaign.dat").is_ok())
                                 toast.show("CAMPAIGN LOADED!", ui_theme::CYAN, 2.2f);
                             else
                                 toast.show("NO SAVED CAMPAIGN FOUND", ui_theme::CRIMSON, 2.2f);
-                        } else if (HudRenderer::hit_test(mx, my, cx0 + 416.0f, cy0 + ch - 46.0f, 120.0f, 30.0f)) {
+                        } else if (ctw_lay.new_campaign_btn.contains(mx, my)) {
                             bridge::ctw_init(ctw_state, ctw_state.player_nation, ctw_state.rng_state + 17ull);
-                            ctw_selected_terr = 0xFFu;
+                            ui_state.ctw_selected_terr = 0xFFu;
                             toast.show("NEW CAMPAIGN STARTED", ui_theme::ACCENT, 2.0f);
-                        } else if (ctw_selected_terr < bridge::CTW_NUM_TERRITORIES &&
-                                   HudRenderer::hit_test(mx, my, map_x + map_w - 310.0f, map_y + map_h + 18.0f, 96.0f, 28.0f)) {
-                            if (bridge::ctw_spy_sabotage(ctw_state, ctw_selected_terr)) {
+                        } else if (ui_state.ctw_selected_terr < bridge::CTW_NUM_TERRITORIES &&
+                                   ctw_lay.sabotage_btn.contains(mx, my)) {
+                            if (bridge::ctw_spy_sabotage(ctw_state, ui_state.ctw_selected_terr)) {
                                 toast.show("SPY SABOTAGE: ENEMY GARRISON WEAKENED!", ui_theme::AMBER, 2.5f);
                             } else {
                                 toast.show("CANNOT SABOTAGE (ENEMY STRENGTH MUST BE > 1)", ui_theme::CRIMSON, 2.2f);
                             }
-                        } else if (ctw_selected_terr < bridge::CTW_NUM_TERRITORIES &&
-                                   HudRenderer::hit_test(mx, my, map_x + map_w - 208.0f, map_y + map_h + 18.0f, 100.0f, 28.0f)) {
-                            if (bridge::ctw_strategic_nuke(ctw_state, ctw_selected_terr)) {
+                        } else if (ui_state.ctw_selected_terr < bridge::CTW_NUM_TERRITORIES &&
+                                   ctw_lay.nuke_btn.contains(mx, my)) {
+                            if (bridge::ctw_strategic_nuke(ctw_state, ui_state.ctw_selected_terr)) {
                                 toast.show("STRATEGIC NUKE LAUNCHED! GARRISON DECIMATED", ui_theme::CRIMSON, 3.0f);
                             } else {
                                 toast.show("NUKE LOCKED (REQ TURN >= 4, NO COOLDOWN, ENEMY)", ui_theme::CRIMSON, 2.2f);
                             }
-                        } else if (HudRenderer::hit_test(mx, my, map_x + map_w - 102.0f, map_y + map_h + 18.0f, 92.0f, 28.0f)) {
-                            ctw_raze_mode = !ctw_raze_mode;
-                            toast.show(ctw_raze_mode ? "CONQUEST MODE: RAZE TERRITORY" : "CONQUEST MODE: ANNEX TERRITORY", ui_theme::ACCENT, 2.0f);
-                        } else if (HudRenderer::hit_test(mx, my, cx0 + cw - 230.0f, cy0 + ch - 48.0f, 210.0f, 34.0f)) {
-                            if (ctw_selected_terr < bridge::CTW_NUM_TERRITORIES && bridge::ctw_can_invade(ctw_state, ctw_selected_terr)) {
-                                ctw_state.active_target_territory = ctw_selected_terr;
-                                bridge::ctw_prepare_battle_config(ctw_state, ctw_selected_terr, lobby_cfg);
-                                in_ctw_battle = true;
+                        } else if (ctw_lay.raze_btn.contains(mx, my)) {
+                            ui_state.ctw_raze_mode = !ui_state.ctw_raze_mode;
+                            toast.show(ui_state.ctw_raze_mode ? "CONQUEST MODE: RAZE TERRITORY" : "CONQUEST MODE: ANNEX TERRITORY", ui_theme::ACCENT, 2.0f);
+                        } else if (ctw_lay.invade_btn.contains(mx, my)) {
+                            if (ui_state.ctw_selected_terr < bridge::CTW_NUM_TERRITORIES && bridge::ctw_can_invade(ctw_state, ui_state.ctw_selected_terr)) {
+                                ctw_state.active_target_territory = ui_state.ctw_selected_terr;
+                                bridge::ctw_prepare_battle_config(ctw_state, ui_state.ctw_selected_terr, lobby_cfg);
+                                ui_state.in_ctw_battle = true;
                                 launch_configured_match(false);
                                 char inv_msg[80]{};
-                                std::snprintf(inv_msg, sizeof(inv_msg), "INVADING %s!", bridge::ctw_territory_spec(ctw_selected_terr).name);
+                                std::snprintf(inv_msg, sizeof(inv_msg), "INVADING %s!", bridge::ctw_territory_spec(ui_state.ctw_selected_terr).name);
                                 toast.show(inv_msg, ui_theme::ACCENT, 3.2f);
                             } else {
                                 toast.show("SELECT AN ADJACENT ENEMY TERRITORY TO INVADE", ui_theme::CRIMSON, 2.2f);
@@ -1984,120 +1880,89 @@ int main(int argc, char** argv) {
                     }
                     continue;
                 }
-                if (wonders_modal_open) {
-                    const float ww = 760.0f, wh = 530.0f;
-                    const float wx0 = (static_cast<float>(win_w) - ww) * 0.5f;
-                    const float wy0 = (static_cast<float>(win_h) - wh) * 0.5f;
-                    if (ev.button.button == SDL_BUTTON_RIGHT ||
-                        HudRenderer::hit_test(mx, my, wx0 + ww - 34.0f, wy0 + 10.0f, 24.0f, 24.0f)) {
-                        wonders_modal_open = false;
+                if (ui_state.is_modal(app::OverlayModal::Wonders)) {
+                    if (ev.button.button == SDL_BUTTON_RIGHT || wonders_lay.close_x.contains(mx, my)) {
+                        ui_state.close_modal();
                         continue;
                     }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        const auto& sn = sim_bridge.front();
-                        const float col_w = (ww - 48.0f) * 0.5f;
-                        const float row_h = 60.0f;
-                        for (u32 wi = 1u; wi <= NUM_WONDER_TYPES; ++wi) {
-                            const u32 idx0 = wi - 1u;
-                            const u32 col = idx0 % 2u;
-                            const u32 row = idx0 / 2u;
-                            const float bx = wx0 + 18.0f + static_cast<float>(col) * (col_w + 12.0f);
-                            const float by = wy0 + 60.0f + static_cast<float>(row) * (row_h + 6.0f);
-                            if (HudRenderer::hit_test(mx, my, bx, by, col_w, row_h)) {
-                                const auto wt = static_cast<WonderType>(wi);
-                                const auto& ws = get_wonder_spec(wt);
-                                const bool taken = (sn.wonder_owner[wi] != 0xFFu);
-                                const bool age_ok = (sn.player_age[0] >= ws.min_age);
-                                if (!taken && age_ok) {
-                                    hud.start_wonder_build_mode(wt);
-                                    wonders_modal_open = false;
-                                    char wmsg[80]{};
-                                    std::snprintf(wmsg, sizeof(wmsg), "PLACE %s (+%u WP) [LMB]", ws.name, static_cast<unsigned>(ws.wonder_points));
-                                    toast.show(wmsg, ui_theme::ACCENT, 3.0f);
-                                } else if (taken) {
-                                    toast.show("WONDER ALREADY CLAIMED", ui_theme::CRIMSON, 2.0f);
-                                } else {
-                                    char lmsg[64]{};
-                                    std::snprintf(lmsg, sizeof(lmsg), "REQUIRES AGE %u", static_cast<unsigned>(ws.min_age + 1u));
-                                    toast.show(lmsg, ui_theme::CRIMSON, 2.0f);
-                                }
-                                break;
+                        if (const int hit_w = app::hit_test_wonders_modal(wonders_lay, mx, my); hit_w > 0) {
+                            const auto& sn = sim_bridge.front();
+                            const u32 wi = static_cast<u32>(hit_w);
+                            const auto wt = static_cast<WonderType>(wi);
+                            const auto& ws = get_wonder_spec(wt);
+                            const bool taken = (sn.wonder_owner[wi] != 0xFFu);
+                            const bool age_ok = (sn.player_age[0] >= ws.min_age);
+                            if (!taken && age_ok) {
+                                hud.start_wonder_build_mode(wt);
+                                ui_state.close_modal();
+                                char wmsg[80]{};
+                                std::snprintf(wmsg, sizeof(wmsg), "PLACE %s (+%u WP) [LMB]", ws.name, static_cast<unsigned>(ws.wonder_points));
+                                toast.show(wmsg, ui_theme::ACCENT, 3.0f);
+                            } else if (taken) {
+                                toast.show("WONDER ALREADY CLAIMED", ui_theme::CRIMSON, 2.0f);
+                            } else {
+                                char lmsg[64]{};
+                                std::snprintf(lmsg, sizeof(lmsg), "REQUIRES AGE %u", static_cast<unsigned>(ws.min_age + 1u));
+                                toast.show(lmsg, ui_theme::CRIMSON, 2.0f);
                             }
                         }
                     }
                     continue;
                 }
-                if (pause_menu_open) {
-                    const float pw = 360.0f, ph = 370.0f;
-                    const float px0 = (static_cast<float>(win_w) - pw) * 0.5f;
-                    const float py0 = (static_cast<float>(win_h) - ph) * 0.5f;
-                    const float bx = px0 + 40.0f, bw = pw - 80.0f, bh = 38.0f;
-                    if (HudRenderer::hit_test(mx, my, bx, py0 + 74.0f, bw, bh)) {
-                        pause_menu_open = false;
-                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 120.0f, bw, bh)) {
-                        pause_menu_open = false; saveload_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 166.0f, bw, bh)) {
-                        pause_menu_open = false; settings_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 212.0f, bw, bh)) {
-                        pause_menu_open = false; lobby_modal_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 258.0f, bw, bh)) {
-                        pause_menu_open = false; main_menu_open = true;
-                    } else if (HudRenderer::hit_test(mx, my, bx, py0 + 304.0f, bw, bh)) {
-                        quit = true;
+                if (ui_state.is_modal(app::OverlayModal::Pause)) {
+                    switch (app::hit_test_pause_menu(pause_lay, mx, my)) {
+                        case 0: ui_state.close_modal(); break;
+                        case 1: ui_state.open_modal(app::OverlayModal::SaveLoad); break;
+                        case 2: ui_state.open_modal(app::OverlayModal::Settings); break;
+                        case 3: ui_state.open_modal(app::OverlayModal::Lobby); break;
+                        case 4: ui_state.open_screen(app::ScreenState::MainMenu); break;
+                        case 5: quit = true; break;
+                        default: break;
                     }
                     continue;
                 }
-        if (settings_modal_open) {
-                    const float sw = 480.0f, sh = 340.0f;
-                    const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
-                    const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
-                    const float vx = sx0 + 230.0f;
-                    if (HudRenderer::hit_test(mx, my, sx0 + sw - 36.0f, sy0 + 10.0f, 26.0f, 24.0f) ||
-                        HudRenderer::hit_test(mx, my, sx0 + 150.0f, sy0 + sh - 50.0f, 180.0f, 34.0f)) {
-                        settings_modal_open = false;
-                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 70.0f, 36.0f, 26.0f)) {
+                if (ui_state.is_modal(app::OverlayModal::Settings)) {
+                    if (settings_lay.close_x.contains(mx, my) || settings_lay.close_btn.contains(mx, my)) {
+                        ui_state.close_modal();
+                    } else if (settings_lay.vol_rows[0].minus_btn.contains(mx, my)) {
                         setting_master_vol = std::max(0.0f, setting_master_vol - 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 70.0f, 36.0f, 26.0f)) {
+                    } else if (settings_lay.vol_rows[0].plus_btn.contains(mx, my)) {
                         setting_master_vol = std::min(1.0f, setting_master_vol + 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 114.0f, 36.0f, 26.0f)) {
+                    } else if (settings_lay.vol_rows[1].minus_btn.contains(mx, my)) {
                         setting_music_vol = std::max(0.0f, setting_music_vol - 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 114.0f, 36.0f, 26.0f)) {
+                    } else if (settings_lay.vol_rows[1].plus_btn.contains(mx, my)) {
                         setting_music_vol = std::min(1.0f, setting_music_vol + 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 158.0f, 36.0f, 26.0f)) {
+                    } else if (settings_lay.vol_rows[2].minus_btn.contains(mx, my)) {
                         setting_sfx_vol = std::max(0.0f, setting_sfx_vol - 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx + 140.0f, sy0 + 158.0f, 36.0f, 26.0f)) {
+                    } else if (settings_lay.vol_rows[2].plus_btn.contains(mx, my)) {
                         setting_sfx_vol = std::min(1.0f, setting_sfx_vol + 0.1f);
                         sfx_mixer.set_volumes(setting_master_vol, setting_sfx_vol, setting_music_vol);
-                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 202.0f, 176.0f, 26.0f)) {
+                    } else if (settings_lay.edge_scroll_btn.contains(mx, my)) {
                         setting_edge_scroll = !setting_edge_scroll;
-                    } else if (HudRenderer::hit_test(mx, my, vx, sy0 + 246.0f, 176.0f, 26.0f)) {
+                    } else if (settings_lay.cam_speed_btn.contains(mx, my)) {
                         setting_cam_speed = (setting_cam_speed >= 1.5f) ? 0.75f : (setting_cam_speed + 0.25f);
                     }
                     continue;
                 }
-                if (saveload_modal_open) {
-                    const float sw = 520.0f, sh = 380.0f;
-                    const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
-                    const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
-                    if (HudRenderer::hit_test(mx, my, sx0 + sw - 36.0f, sy0 + 10.0f, 26.0f, 24.0f) ||
-                        HudRenderer::hit_test(mx, my, sx0 + 170.0f, sy0 + sh - 46.0f, 180.0f, 32.0f)) {
-                        saveload_modal_open = false;
+                if (ui_state.is_modal(app::OverlayModal::SaveLoad)) {
+                    if (saveload_lay.close_x.contains(mx, my) || saveload_lay.close_btn.contains(mx, my)) {
+                        ui_state.close_modal();
                     } else {
                         for (u32 si = 0u; si < 6u; ++si) {
-                            const float ry = sy0 + 66.0f + static_cast<float>(si) * 42.0f;
-                            if (HudRenderer::hit_test(mx, my, sx0 + 300.0f, ry, 92.0f, 28.0f)) {
+                            if (saveload_lay.slots[si].save_btn.contains(mx, my)) {
                                 if (bridge::save_match_atomic(world, K_SAVE_SLOTS[si], engine_mem.match).is_ok()) {
                                     toast.show("MATCH SAVED TO SLOT", Vec4{0.48f, 0.94f, 0.62f, 1.0f});
                                 }
-                            } else if (HudRenderer::hit_test(mx, my, sx0 + 402.0f, ry, 92.0f, 28.0f)) {
+                            } else if (saveload_lay.slots[si].load_btn.contains(mx, my)) {
                                 if (bridge::load_match_atomic(world, K_SAVE_SLOTS[si], engine_mem.match).is_ok()) {
                                     sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
-                                    saveload_modal_open = false;
+                                    ui_state.close_modal();
                                     toast.show("MATCH LOADED FROM SLOT", Vec4{0.48f, 0.94f, 0.62f, 1.0f});
                                 }
                             }
@@ -2105,85 +1970,67 @@ int main(int argc, char** argv) {
                     }
                     continue;
                 }
-                if (lobby_modal_open) {
+                if (ui_state.is_modal(app::OverlayModal::Lobby)) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (!HudRenderer::hit_test(mx, my, lmod_x, lmod_y, lmod_w, lmod_h) ||
-                            HudRenderer::hit_test(mx, my, lmod_x + lmod_w - 34.0f, lmod_y + 8.0f, 26.0f, 24.0f)) {
-                            lobby_modal_open = false;
+                        if (!lobby_lay.panel.contains(mx, my) || lobby_lay.close_x.contains(mx, my)) {
+                            ui_state.close_modal();
                         } else {
-                            const float vx = lmod_x + 190.0f;
-                            // Row 0: Map Seed & Map Type
-                            if (HudRenderer::hit_test(mx, my, vx, lmod_y + 56.0f, 36.0f, 26.0f)) {
+                            if (lobby_lay.seed_minus_btn.contains(mx, my)) {
                                 if (lobby_cfg.map_seed > 1ull) lobby_cfg.map_seed--;
-                            } else if (HudRenderer::hit_test(mx, my, vx + 150.0f, lmod_y + 56.0f, 36.0f, 26.0f)) {
+                            } else if (lobby_lay.seed_plus_btn.contains(mx, my)) {
                                 lobby_cfg.map_seed++;
-                            } else if (HudRenderer::hit_test(mx, my, vx + 196.0f, lmod_y + 56.0f, 190.0f, 26.0f)) {
+                            } else if (lobby_lay.map_type_btn.contains(mx, my)) {
                                 lobby_cfg.map_type = static_cast<u8>((lobby_cfg.map_type + 1u) % 4u);
                             }
-                            // Row 1: Player Count (2..4)
-                            for (u32 pc = 2u; pc <= 4u; ++pc) {
-                                const float px = vx + static_cast<float>(pc - 2u) * 70.0f;
-                                if (HudRenderer::hit_test(mx, my, px, lmod_y + 96.0f, 62.0f, 26.0f)) {
-                                    lobby_cfg.player_count = static_cast<u8>(pc);
+                            for (u32 i = 0u; i < 3u; ++i) {
+                                if (lobby_lay.player_count_btns[i].contains(mx, my)) {
+                                    lobby_cfg.player_count = static_cast<u8>(i + 2u);
                                 }
                             }
-                            // Row 2: 12 Nations (2 rows x 6 cols)
                             for (u32 ni = 0u; ni < static_cast<u32>(K_NUM_NATIONS); ++ni) {
-                                const float nx = vx + static_cast<float>(ni % 6u) * 66.0f;
-                                const float ny = lmod_y + 134.0f + static_cast<float>(ni / 6u) * 30.0f;
-                                if (HudRenderer::hit_test(mx, my, nx, ny, 60.0f, 24.0f)) {
+                                if (lobby_lay.nation_btns[ni].contains(mx, my)) {
                                     lobby_cfg.player_nation = static_cast<u8>(ni);
                                 }
                             }
-                            // Row 3: AI Difficulty (Easy/Moderate/Tough/Tougher)
                             for (u32 di = 0u; di < 4u; ++di) {
-                                const float dx = vx + static_cast<float>(di) * 98.0f;
-                                if (HudRenderer::hit_test(mx, my, dx, lmod_y + 242.0f, 92.0f, 26.0f)) {
+                                if (lobby_lay.ai_diff_btns[di].contains(mx, my)) {
                                     lobby_cfg.ai_difficulty = static_cast<u8>(di);
                                 }
                             }
-                            // Row 4: Starting Age (I..VIII)
-                            if (HudRenderer::hit_test(mx, my, vx, lmod_y + 282.0f, 40.0f, 26.0f)) {
+                            if (lobby_lay.age_minus_btn.contains(mx, my)) {
                                 lobby_cfg.starting_age = (lobby_cfg.starting_age > 0u) ? static_cast<u8>(lobby_cfg.starting_age - 1u) : 7u;
-                            } else if (HudRenderer::hit_test(mx, my, vx + 220.0f, lmod_y + 282.0f, 40.0f, 26.0f)) {
+                            } else if (lobby_lay.age_plus_btn.contains(mx, my)) {
                                 lobby_cfg.starting_age = static_cast<u8>((lobby_cfg.starting_age + 1u) % 8u);
                             }
-                            // Row 5: Victory Rules
                             for (u32 vi = 0u; vi < 3u; ++vi) {
-                                const float vrx = vx + static_cast<float>(vi) * 130.0f;
-                                if (HudRenderer::hit_test(mx, my, vrx, lmod_y + 322.0f, 124.0f, 26.0f)) {
+                                if (lobby_lay.victory_btns[vi].contains(mx, my)) {
                                     lobby_cfg.victory_rules = static_cast<u8>(vi);
                                 }
                             }
-                            // Launch New Match button
-                            if (HudRenderer::hit_test(mx, my, lmod_x + 170.0f, lmod_y + lmod_h - 54.0f, 260.0f, 38.0f)) {
+                            if (lobby_lay.launch_btn.contains(mx, my)) {
                                 launch_configured_match(false);
                             }
                         }
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                        lobby_modal_open = false;
+                        ui_state.close_modal();
                     }
                     continue;
                 }
 
                 if (my <= TOP_BAR_H) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
-                        if (pt_in_rect(mx, my, wnd_btn_x, wnd_btn_y, wnd_btn_w, wnd_btn_h)) {
-                            wonders_modal_open = !wonders_modal_open;
-                            if (wonders_modal_open) { tech_modal_open = false; diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
-                        } else if (pt_in_rect(mx, my, senate_btn_x, senate_btn_y, senate_btn_w, senate_btn_h)) {
-                            senate_modal_open = !senate_modal_open;
-                            if (senate_modal_open) { tech_modal_open = false; diplo_modal_open = false; lobby_modal_open = false; }
-                        } else if (pt_in_rect(mx, my, diplo_btn_x, diplo_btn_y, diplo_btn_w, diplo_btn_h)) {
-                            diplo_modal_open = !diplo_modal_open;
-                            if (diplo_modal_open) { tech_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
-                        } else if (pt_in_rect(mx, my, tech_btn_x, tech_btn_y, tech_btn_w, tech_btn_h)) {
-                            tech_modal_open = !tech_modal_open;
-                            if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
-                        } else if (pt_in_rect(mx, my, age_btn_x, age_btn_y, age_btn_w, age_btn_h)) {
+                        if (top_lay.wonders_btn.contains(mx, my)) {
+                            ui_state.toggle_modal(app::OverlayModal::Wonders);
+                        } else if (top_lay.senate_btn.contains(mx, my)) {
+                            ui_state.toggle_modal(app::OverlayModal::Senate);
+                        } else if (top_lay.diplo_btn.contains(mx, my)) {
+                            ui_state.toggle_modal(app::OverlayModal::Diplomacy);
+                        } else if (top_lay.tech_btn.contains(mx, my)) {
+                            ui_state.toggle_modal(app::OverlayModal::Tech);
+                        } else if (top_lay.age_btn.contains(mx, my)) {
                             execute_command_action(bridge::CommandCardAction::AdvanceAge, exec_ctx);
-                        } else if (pt_in_rect(mx, my, menu_btn_x, menu_btn_y, menu_btn_w, menu_btn_h)) {
-                            pause_menu_open = !pause_menu_open;
+                        } else if (top_lay.menu_btn.contains(mx, my)) {
+                            ui_state.toggle_modal(app::OverlayModal::Pause);
                         }
                     }
                     continue;
@@ -2329,10 +2176,10 @@ int main(int argc, char** argv) {
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) {
                         hud.cancel_all_modes();
-                    } else if (diplo_modal_open || senate_modal_open || lobby_modal_open) {
-                        diplo_modal_open = false;
-                        senate_modal_open = false;
-                        lobby_modal_open = false;
+                    } else if (ui_state.is_modal(app::OverlayModal::Diplomacy) ||
+                               ui_state.is_modal(app::OverlayModal::Senate) ||
+                               ui_state.is_modal(app::OverlayModal::Lobby)) {
+                        ui_state.close_modal();
                     } else {
                         float wx = cam.x, wz = cam.z;
                         const Vec3 eye_now = camera_eye(cam, &sampler);
@@ -2421,7 +2268,7 @@ int main(int argc, char** argv) {
                 const bool ctrl_held  = (mods & SDL_KMOD_CTRL) != 0;
                 const bool shift_held = (mods & SDL_KMOD_SHIFT) != 0;
 
-                if (senate_modal_open && ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_6) {
+                if (ui_state.is_modal(app::OverlayModal::Senate) && ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_6) {
                     const u8 gov_id = static_cast<u8>((ev.key.scancode - SDL_SCANCODE_1) + 1);
                     if (hud.issue_choose_government(world, 0u, static_cast<GovernmentType>(gov_id)).is_ok()) {
                         toast.show("SENATE GOVERNMENT ENACTED!", Vec4{0.98f, 0.86f, 0.34f, 1.0f}, 2.4f);
@@ -2450,7 +2297,7 @@ int main(int argc, char** argv) {
                 }
 
                 // Context-sensitive Command Card hotkey dispatch (never steals plain WASD camera pan or modals)
-                if (!tech_modal_open && !diplo_modal_open && !senate_modal_open && !lobby_modal_open && !ctrl_held &&
+                if (!ui_state.has_blocking_ui() && !ctrl_held &&
                     ev.key.scancode != SDL_SCANCODE_TAB && ev.key.scancode != SDL_SCANCODE_F2 &&
                     ev.key.scancode != SDL_SCANCODE_F4 && ev.key.scancode != SDL_SCANCODE_F10) {
                     bool handled_ctx = false;
@@ -2467,36 +2314,32 @@ int main(int argc, char** argv) {
 
                 switch (ev.key.scancode) {
                     case SDL_SCANCODE_TAB:
-                        if (!tech_modal_open &&
+                        if (!ui_state.is_modal(app::OverlayModal::Tech) &&
                             hud.primary_selection_context(sim_bridge.front(), 0u) == bridge::SelectionContext::Citizen) {
                             hud.toggle_citizen_build_page();
                             toast.show(hud.citizen_build_page() == 0u ? "CITIZEN PAGE 1: ECONOMY / CIVIC" : "CITIZEN PAGE 2: MILITARY",
                                        Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
-                        } else if (hud.selection().count > 1u && !tech_modal_open) {
+                        } else if (hud.selection().count > 1u && !ui_state.is_modal(app::OverlayModal::Tech)) {
                             const u16 sub = hud.cycle_subgroup(sim_bridge.front());
                             char sbuf[48]{};
                             std::snprintf(sbuf, sizeof(sbuf), "SUBGROUP FOCUS: TYPE #%u [TAB]", static_cast<unsigned>(sub));
                             toast.show(sbuf, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 1.4f);
                         } else {
-                            tech_modal_open = !tech_modal_open;
-                            if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
+                            ui_state.toggle_modal(app::OverlayModal::Tech);
                         }
                         break;
                     case SDL_SCANCODE_F2:
-                        diplo_modal_open = !diplo_modal_open;
-                        if (diplo_modal_open) { tech_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
+                        ui_state.toggle_modal(app::OverlayModal::Diplomacy);
                         break;
                     case SDL_SCANCODE_F3:
-                        tech_modal_open = !tech_modal_open;
-                        if (tech_modal_open) { diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
+                        ui_state.toggle_modal(app::OverlayModal::Tech);
                         break;
                     case SDL_SCANCODE_F4:
                         if (shift_held) {
                             hud.start_build_mode(BuildingType::Senate);
                             toast.show("BUILD SENATE [SHIFT+F4] - UNLOCKS 6 GOVERNMENTS + PATRIOT", Vec4{0.96f, 0.84f, 0.36f, 1.0f}, 2.2f);
                         } else {
-                            senate_modal_open = !senate_modal_open;
-                            if (senate_modal_open) { tech_modal_open = false; diplo_modal_open = false; lobby_modal_open = false; }
+                            ui_state.toggle_modal(app::OverlayModal::Senate);
                         }
                         break;
                     case SDL_SCANCODE_F11:
@@ -2516,12 +2359,10 @@ int main(int argc, char** argv) {
                             toast.show("GENERAL AMBUSH! (CLOAK ACTIVATED)", Vec4{0.68f, 0.56f, 1.0f, 1.0f}, 2.2f);
                         break;
                     case SDL_SCANCODE_F10:
-                        lobby_modal_open = !lobby_modal_open;
-                        if (lobby_modal_open) { tech_modal_open = false; diplo_modal_open = false; senate_modal_open = false; wonders_modal_open = false; }
+                        ui_state.toggle_modal(app::OverlayModal::Lobby);
                         break;
                     case SDL_SCANCODE_F12:
-                        wonders_modal_open = !wonders_modal_open;
-                        if (wonders_modal_open) { tech_modal_open = false; diplo_modal_open = false; senate_modal_open = false; lobby_modal_open = false; }
+                        ui_state.toggle_modal(app::OverlayModal::Wonders);
                         break;
                     case SDL_SCANCODE_BACKSPACE: {
                         const auto& sn = sim_bridge.front();
@@ -2533,18 +2374,15 @@ int main(int argc, char** argv) {
                         break;
                     }
                     case SDL_SCANCODE_ESCAPE:
-                        if (pause_menu_open || settings_modal_open || saveload_modal_open) {
-                            pause_menu_open = false; settings_modal_open = false; saveload_modal_open = false;
-                        } else if (tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open || wonders_modal_open || ctw_modal_open) {
-                            wonders_modal_open = false; ctw_modal_open = false;
-                            tech_modal_open = false;
-                            diplo_modal_open = false;
-                            senate_modal_open = false;
-                            lobby_modal_open = false;
+                        if (ui_state.modal != app::OverlayModal::None || ui_state.is_ctw_map()) {
+                            ui_state.close_all_overlays();
+                        } else if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) {
+                            hud.cancel_all_modes();
+                        } else if (!ui_state.is_main_menu()) {
+                            ui_state.open_modal(app::OverlayModal::Pause);
+                        } else {
+                            quit = true;
                         }
-                        else if (hud.has_pending_build() || hud.is_nuke_mode() || hud.is_rally_mode() || hud.is_attack_move_mode()) hud.cancel_all_modes();
-                        else if (!main_menu_open) pause_menu_open = true;
-                        else quit = true;
                         break;
                     case SDL_SCANCODE_HOME:  camera_init(cam, p0_x, p0_z, cam.yaw, cam.dist); break;
                     case SDL_SCANCODE_H:
@@ -2617,8 +2455,8 @@ int main(int argc, char** argv) {
                         }
                         break;
                     case SDL_SCANCODE_SPACE:
-                        paused = !paused;
-                        toast.show(paused ? "GAME PAUSED [SPACE TO RESUME]" : "GAME RESUMED",
+                        ui_state.paused = !ui_state.paused;
+                        toast.show(ui_state.paused ? "GAME PAUSED [SPACE TO RESUME]" : "GAME RESUMED",
                                    Vec4{0.96f, 0.86f, 0.36f, 1.0f}, 1.8f);
                         break;
                     case SDL_SCANCODE_PERIOD: {
@@ -2747,7 +2585,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        const bool any_modal_open = main_menu_open || pause_menu_open || settings_modal_open || saveload_modal_open || tech_modal_open || diplo_modal_open || senate_modal_open || lobby_modal_open || wonders_modal_open || ctw_modal_open;
+        const bool any_modal_open = ui_state.has_blocking_ui();
         const bool* keys = SDL_GetKeyboardState(nullptr);
         if (!any_modal_open) {
             if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    cam_in.pan_z += 1.0f;
@@ -2772,11 +2610,11 @@ int main(int argc, char** argv) {
         // 5. Fixed 20 Hz Simulation Tick Loop
         const bridge::StepResult step_res = step_acc.advance(frame_dt);
         const u32 sim_steps = step_res.steps;
-        if (main_menu_open) {
+        if (ui_state.is_main_menu()) {
             cam.yaw += static_cast<float>(frame_dt) * 0.085f;
         }
         sfx_mixer.set_music_age(sim_bridge.front().player_age[0]);
-        if (!paused && !main_menu_open && !pause_menu_open && sim_steps > 0u && sim_bridge.front().match_over == 0u) {
+        if (!ui_state.sim_paused_by_ui() && sim_steps > 0u && sim_bridge.front().match_over == 0u) {
             MatchTickConfig tick_cfg{};
             tick_cfg.ruleset = MatchRuleset::Full_RoN2026;
             tick_cfg.active_players = static_cast<u8>(active_players);
@@ -3282,10 +3120,10 @@ int main(int argc, char** argv) {
         }
         // Audio cues & Click-to-Jump Tactical Event Feed on Age-Up, Wonder Built, Under-Attack, and CTW Resolve
         alert_feed.update(static_cast<float>(frame_dt));
-        if (snap.match_over != 0u && in_ctw_battle && !ctw_battle_resolved) {
-            ctw_battle_resolved = true;
+        if (snap.match_over != 0u && ui_state.in_ctw_battle && !ui_state.ctw_battle_resolved) {
+            ui_state.ctw_battle_resolved = true;
             if (ctw_state.active_target_territory < bridge::CTW_NUM_TERRITORIES) {
-                bridge::ctw_resolve_battle_mode(ctw_state, ctw_state.active_target_territory, snap.winner_player_id == 0u, ctw_raze_mode);
+                bridge::ctw_resolve_battle_mode(ctw_state, ctw_state.active_target_territory, snap.winner_player_id == 0u, ui_state.ctw_raze_mode);
             }
         }
         if (snap.player_age[0] > last_p0_age) {
@@ -3675,7 +3513,7 @@ int main(int argc, char** argv) {
         // Responsive resource pitch: guaranteed zero overlap with Pop/CIT & WND at both 1280x720 and 1920x1080
         const float pop_block_w = 96.0f;
         const float res_start_x = 54.0f;
-        const float res_pitch = std::clamp((wnd_btn_x - res_start_x - pop_block_w - 8.0f) / 6.0f, 84.0f, 118.0f);
+        const float res_pitch = std::clamp((top_lay.wonders_btn.x - res_start_x - pop_block_w - 8.0f) / 6.0f, 84.0f, 118.0f);
         float rx = res_start_x;
         for (u32 r = 0u; r < 6u; ++r) {
             draw_resource_icon(hud_gfx, r, rx, 10.0f);
@@ -3720,19 +3558,19 @@ int main(int argc, char** argv) {
             tb.hovered = pt_in_rect(mouse_x, mouse_y, bx, by, bw, bh);
             hud_gfx.draw_button(tb);
         };
-        draw_top_pill(wnd_btn_x,    wnd_btn_y,    wnd_btn_w,    wnd_btn_h,    "WND", wonders_modal_open, false, ui_theme::ACCENT);
-        draw_top_pill(senate_btn_x, senate_btn_y, senate_btn_w, senate_btn_h, "F4", senate_modal_open, false, ui_theme::ACCENT);
-        draw_top_pill(diplo_btn_x,  diplo_btn_y,  diplo_btn_w,  diplo_btn_h,  "F2", diplo_modal_open,  false, ui_theme::ACCENT);
-        draw_top_pill(tech_btn_x,   tech_btn_y,   tech_btn_w,   tech_btn_h,   "TECH [TAB]", tech_modal_open, false, ui_theme::ACCENT);
+        draw_top_pill(top_lay.wonders_btn.x, top_lay.wonders_btn.y, top_lay.wonders_btn.w, top_lay.wonders_btn.h, "WND", ui_state.is_modal(app::OverlayModal::Wonders), false, ui_theme::ACCENT);
+        draw_top_pill(top_lay.senate_btn.x,  top_lay.senate_btn.y,  top_lay.senate_btn.w,  top_lay.senate_btn.h,  "F4",  ui_state.is_modal(app::OverlayModal::Senate),  false, ui_theme::ACCENT);
+        draw_top_pill(top_lay.diplo_btn.x,   top_lay.diplo_btn.y,   top_lay.diplo_btn.w,   top_lay.diplo_btn.h,   "F2",  ui_state.is_modal(app::OverlayModal::Diplomacy), false, ui_theme::ACCENT);
+        draw_top_pill(top_lay.tech_btn.x,    top_lay.tech_btn.y,    top_lay.tech_btn.w,    top_lay.tech_btn.h,    "TECH [TAB]", ui_state.is_modal(app::OverlayModal::Tech), false, ui_theme::ACCENT);
         const bool age_ready = cmd_slots[7].enabled;
         {
             char abuf[32]{};
             std::snprintf(abuf, sizeof(abuf), "AGE %u [G]", static_cast<unsigned>(snap.player_age[0]) + 1u);
-            draw_top_pill(age_btn_x, age_btn_y, age_btn_w, age_btn_h, abuf, age_ready, age_ready,
+            draw_top_pill(top_lay.age_btn.x, top_lay.age_btn.y, top_lay.age_btn.w, top_lay.age_btn.h, abuf, age_ready, age_ready,
                           era_accent_color(snap.player_age[0]),
                           render::HudArtCell::AgeAncient + (snap.player_age[0] & 7u));
         }
-        draw_top_pill(menu_btn_x, menu_btn_y, menu_btn_w, menu_btn_h, "MENU", pause_menu_open, false, ui_theme::ACCENT);
+        draw_top_pill(top_lay.menu_btn.x, top_lay.menu_btn.y, top_lay.menu_btn.w, top_lay.menu_btn.h, "MENU", ui_state.is_modal(app::OverlayModal::Pause), false, ui_theme::ACCENT);
 
         {
             const float info_x = static_cast<float>(win_w) - 160.0f;
@@ -4069,12 +3907,12 @@ int main(int argc, char** argv) {
         }
 
         // 7j-2. Library Tech Tree Modal ([TAB]) - Atmospheric Elevation Cards + Tier Connectors + Status Badges
-        if (tech_modal_open && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Tech) && snap.match_over == 0u) {
             hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, ui_theme::SCRIM);
-            draw_aoe_panel(hud_gfx, tmod_x, tmod_y, tmod_w, tmod_h, ui_theme::ACCENT, ui_theme::SURFACE);
-            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
+            draw_aoe_panel(hud_gfx, tech_lay.panel.x, tech_lay.panel.y, tech_lay.panel.w, tech_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                              "LIBRARY TECH TREE  [CLICK TO RESEARCH - TAB/ESC CLOSE]");
-            draw_close_x_btn(hud_gfx, tmod_x + tmod_w - 34.0f, tmod_y + 8.0f, mouse_x, mouse_y);
+            draw_close_x_btn(hud_gfx, tech_lay.close_x.x, tech_lay.close_x.y, mouse_x, mouse_y);
 
             static const char* K_TRACK_NAMES[4] = { "CIVIC (+BORDERS)", "MILITARY (+POP)", "COMMERCE (+CAP)", "SCIENCE (-COST)" };
             static const Vec4  K_TRACK_COLS[4]  = {
@@ -4083,15 +3921,13 @@ int main(int argc, char** argv) {
                 ui_theme::ACCENT,
                 Vec4{0.78f, 0.66f, 1.00f, 1.0f},
             };
-            const float col_w = (tmod_w - 40.0f) / 4.0f;
-            const float row_h = 70.0f;
             const u64 pmask = snap.player_tech_mask[0];
 
-            auto draw_tech_tile = [&](u8 tid, float cx, float cy, bool is_future) {
+            auto draw_tech_tile = [&](u8 tid, const app::UiRect& r, bool is_future) {
                 const TechSpec& ts = get_tech_spec(tid);
                 const bool unlocked = ((pmask & (1ull << tid)) != 0ull);
                 const bool prereq_ok = ((pmask & ts.prereq_mask) == ts.prereq_mask) && (snap.player_age[0] >= ts.min_age);
-                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, cx, cy, col_w - 6.0f, row_h);
+                const bool hov = r.contains(mouse_x, mouse_y);
 
                 const Vec4 bg = unlocked ? Vec4{0.07f, 0.19f, 0.13f, 0.96f}
                               : (prereq_ok ? (hov ? ui_theme::HOVER : ui_theme::ELEVATED)
@@ -4099,29 +3935,28 @@ int main(int argc, char** argv) {
                 const Vec4 bd = unlocked ? ui_theme::EMERALD
                               : (prereq_ok ? (hov ? ui_theme::ACCENT : ui_theme::BORDER_HI)
                                            : ui_theme::BORDER);
-                hud_gfx.rect(cx, cy, col_w - 6.0f, row_h, bg);
-                hud_gfx.rect_outline(cx, cy, col_w - 6.0f, row_h, (hov || unlocked) ? 1.5f : 1.0f, bd);
+                hud_gfx.rect(r.x, r.y, r.w, r.h, bg);
+                hud_gfx.rect_outline(r.x, r.y, r.w, r.h, (hov || unlocked) ? 1.5f : 1.0f, bd);
 
-                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 7.0f, 1.12f,
+                draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 7.0f, 1.12f,
                                  unlocked ? Vec4{0.72f, 1.0f, 0.80f, 1.0f} : (prereq_ok ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED),
                                  tech_display_name(tid));
 
                 char cbuf[96]{};
                 if (unlocked) std::snprintf(cbuf, sizeof(cbuf), "RESEARCHED");
                 else format_bundle_cost(ts.cost, cbuf, sizeof(cbuf));
-                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 28.0f, 1.00f,
+                draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 28.0f, 1.00f,
                                  unlocked ? ui_theme::EMERALD : (prereq_ok ? ui_theme::ACCENT : ui_theme::TEXT_MUTED), cbuf);
 
                 char abuf[32]{};
                 std::snprintf(abuf, sizeof(abuf), "AGE %u+", static_cast<unsigned>(ts.min_age) + 1u);
-                draw_text_shadow(hud_gfx, cx + 8.0f, cy + 48.0f, 0.94f,
+                draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 48.0f, 0.94f,
                                  is_future ? Vec4{0.82f, 0.72f, 1.0f, 1.0f} : ui_theme::TEXT_SEC, abuf);
 
-                // Explicit text status badge (no color-only status)
                 const char* badge = unlocked ? "DONE" : (prereq_ok ? "READY" : "LOCKED");
                 const Vec4 bcol   = unlocked ? ui_theme::EMERALD : (prereq_ok ? ui_theme::ACCENT : ui_theme::TEXT_MUTED);
                 const float bw = HudRenderer::text_width(badge, 0.88f);
-                draw_text_shadow(hud_gfx, cx + (col_w - 6.0f) - bw - 8.0f, cy + 49.0f, 0.88f, bcol, badge);
+                draw_text_shadow(hud_gfx, r.x + r.w - bw - 8.0f, r.y + 49.0f, 0.88f, bcol, badge);
             };
 
             static constexpr u32 K_TRACK_CELLS[4] = {
@@ -4129,35 +3964,33 @@ int main(int argc, char** argv) {
                 render::HudArtCell::TechCommerce, render::HudArtCell::TechScience
             };
             for (u32 tr = 0u; tr < 4u; ++tr) {
-                const float hx = tmod_x + 16.0f + static_cast<float>(tr) * (col_w + 4.0f);
+                const float hx = tech_lay.track_cells[tr][0].x;
                 float htx = hx + 4.0f;
                 if (hud_gfx.has_art_icons()) {
-                    hud_gfx.art_icon(hx + 2.0f, tmod_y + 44.0f, 18.0f, K_TRACK_CELLS[tr]);
+                    hud_gfx.art_icon(hx + 2.0f, tech_lay.panel.y + 44.0f, 18.0f, K_TRACK_CELLS[tr]);
                     htx += 22.0f;
                 }
-                draw_text_shadow(hud_gfx, htx, tmod_y + 48.0f, 1.12f, K_TRACK_COLS[tr], K_TRACK_NAMES[tr]);
+                draw_text_shadow(hud_gfx, htx, tech_lay.panel.y + 48.0f, 1.12f, K_TRACK_COLS[tr], K_TRACK_NAMES[tr]);
                 for (u32 tier = 0u; tier < 4u; ++tier) {
-                    const float ty = tmod_y + 76.0f + static_cast<float>(tier) * (row_h + 7.0f);
+                    const app::UiRect& cr = tech_lay.track_cells[tr][tier];
                     if (tier > 0u) {
                         const bool prev_done = ((pmask & (1ull << (tr * 4u + tier - 1u))) != 0ull);
-                        hud_gfx.rect(hx + (col_w - 6.0f) * 0.5f, ty - 7.0f, 2.0f, 7.0f,
+                        hud_gfx.rect(cr.x + cr.w * 0.5f, cr.y - 7.0f, 2.0f, 7.0f,
                                      prev_done ? ui_theme::EMERALD : ui_theme::BORDER_HI);
                     }
-                    draw_tech_tile(static_cast<u8>(tr * 4u + tier), hx, ty, false);
+                    draw_tech_tile(static_cast<u8>(tr * 4u + tier), cr, false);
                 }
             }
-            hud_gfx.rect(tmod_x + 16.0f, tmod_y + 382.0f, tmod_w - 32.0f, 1.0f, ui_theme::BORDER);
-            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 390.0f, 1.16f, Vec4{0.84f, 0.72f, 1.0f, 1.0f},
+            hud_gfx.rect(tech_lay.panel.x + 16.0f, tech_lay.panel.y + 382.0f, tech_lay.panel.w - 32.0f, 1.0f, ui_theme::BORDER);
+            draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 390.0f, 1.16f, Vec4{0.84f, 0.72f, 1.0f, 1.0f},
                              "AGE VIII FUTURE TECHNOLOGIES (INFORMATION AGE)");
             for (u32 ft = 0u; ft < 4u; ++ft) {
-                const float fx = tmod_x + 16.0f + static_cast<float>(ft) * (col_w + 4.0f);
-                draw_tech_tile(static_cast<u8>(16u + ft), fx, tmod_y + 412.0f, true);
+                draw_tech_tile(static_cast<u8>(16u + ft), tech_lay.future_cells[ft], true);
             }
-            draw_text_shadow(hud_gfx, tmod_x + 18.0f, tmod_y + 488.0f, 1.06f, ui_theme::ACCENT,
+            draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 488.0f, 1.06f, ui_theme::ACCENT,
                              "BUILDING INTERNAL UPGRADES (GRANARY / LUMBER MILL / SMELTER / REFINERY)");
             for (u32 bt = 0u; bt < 4u; ++bt) {
-                const float bx_int = tmod_x + 16.0f + static_cast<float>(bt) * (col_w + 4.0f);
-                draw_tech_tile(static_cast<u8>(20u + bt), bx_int, tmod_y + 506.0f, false);
+                draw_tech_tile(static_cast<u8>(20u + bt), tech_lay.internal_cells[bt], false);
             }
         }
 
@@ -4180,7 +4013,7 @@ int main(int argc, char** argv) {
         }
 
         // 7k-0. Pause Banner ([SPACE])
-        if (paused && snap.match_over == 0u) {
+        if (ui_state.paused && snap.match_over == 0u) {
             const float pw = 360.0f, ph = 42.0f;
             const float px = (static_cast<float>(win_w) - pw) * 0.5f;
             const float py = TOP_BAR_H + 18.0f;
@@ -4195,9 +4028,9 @@ int main(int argc, char** argv) {
             const bool is_arm = (snap.winner_player_id == 0xFEu);
             const Vec4 title_col = is_win ? ui_theme::EMERALD : (is_arm ? ui_theme::AMBER : ui_theme::CRIMSON);
             const char* title = is_win ? "VICTORY" : (is_arm ? "ARMAGEDDON DRAW" : "DEFEAT");
-            draw_aoe_panel(hud_gfx, modal_x, modal_y, modal_w, modal_h, title_col, ui_theme::SURFACE);
+            draw_aoe_panel(hud_gfx, post_lay.panel.x, post_lay.panel.y, post_lay.panel.w, post_lay.panel.h, title_col, ui_theme::SURFACE);
             const float tw = HudRenderer::text_width(title, 2.6f);
-            draw_text_shadow(hud_gfx, modal_x + (modal_w - tw) * 0.5f, modal_y + 20.0f, 2.6f, title_col, title);
+            draw_text_shadow(hud_gfx, post_lay.panel.x + (post_lay.panel.w - tw) * 0.5f, post_lay.panel.y + 20.0f, 2.6f, title_col, title);
 
             char meta[96]{};
             const u32 total_sec = snap.tick / 20u;
@@ -4206,17 +4039,17 @@ int main(int argc, char** argv) {
                           static_cast<unsigned>(snap.armageddon_clock),
                           get_age_spec(snap.player_age[0]).name);
             const float mw_txt = HudRenderer::text_width(meta, 1.08f);
-            draw_text_shadow(hud_gfx, modal_x + (modal_w - mw_txt) * 0.5f, modal_y + 62.0f, 1.08f, ui_theme::TEXT_SEC, meta);
-            hud_gfx.rect(modal_x + 20.0f, modal_y + 84.0f, modal_w - 40.0f, 1.0f, ui_theme::BORDER);
+            draw_text_shadow(hud_gfx, post_lay.panel.x + (post_lay.panel.w - mw_txt) * 0.5f, post_lay.panel.y + 62.0f, 1.08f, ui_theme::TEXT_SEC, meta);
+            hud_gfx.rect(post_lay.panel.x + 20.0f, post_lay.panel.y + 84.0f, post_lay.panel.w - 40.0f, 1.0f, ui_theme::BORDER);
 
-            draw_text_shadow(hud_gfx, modal_x + 28.0f, modal_y + 96.0f, 1.00f, ui_theme::TEXT_MUTED,
+            draw_text_shadow(hud_gfx, post_lay.panel.x + 28.0f, post_lay.panel.y + 96.0f, 1.00f, ui_theme::TEXT_MUTED,
                              "EMPIRE               AGE     SCORE    TERR    CITIES   WP");
             for (u32 p = 0u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
-                const float ry = modal_y + 118.0f + static_cast<float>(p) * 46.0f;
+                const float ry = post_lay.panel.y + 118.0f + static_cast<float>(p) * 46.0f;
                 const bool p_won = (snap.winner_player_id == p);
-                hud_gfx.rect(modal_x + 22.0f, ry, modal_w - 44.0f, 38.0f,
+                hud_gfx.rect(post_lay.panel.x + 22.0f, ry, post_lay.panel.w - 44.0f, 38.0f,
                              p_won ? Vec4{0.07f, 0.18f, 0.12f, 0.94f} : ui_theme::ELEVATED);
-                hud_gfx.rect_outline(modal_x + 22.0f, ry, modal_w - 44.0f, 38.0f, 1.0f,
+                hud_gfx.rect_outline(post_lay.panel.x + 22.0f, ry, post_lay.panel.w - 44.0f, 38.0f, 1.0f,
                                      p_won ? ui_theme::EMERALD : ui_theme::BORDER);
                 const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
                 char erow[128]{};
@@ -4230,20 +4063,20 @@ int main(int argc, char** argv) {
                               static_cast<unsigned>(snap.player_cities_owned[p]),
                               static_cast<unsigned>(snap.player_city_limit[p]),
                               static_cast<unsigned>(snap.player_wonder_points[p]));
-                draw_text_shadow(hud_gfx, modal_x + 30.0f, ry + 12.0f, 1.06f,
+                draw_text_shadow(hud_gfx, post_lay.panel.x + 30.0f, ry + 12.0f, 1.06f,
                                  p_won ? ui_theme::EMERALD : (p == 0u ? ui_theme::TEXT_PRI : ui_theme::TEXT_SEC), erow);
             }
 
-            auto draw_vbtn = [&](float bx, float by, float bw, float bh, const char* lbl, bool acc, Vec4 acol) {
+            auto draw_vbtn = [&](const app::UiRect& r, const char* lbl, bool acc, Vec4 acol) {
                 HudButtonDesc vb{};
-                vb.x = bx; vb.y = by; vb.w = bw; vb.h = bh;
+                vb.x = r.x; vb.y = r.y; vb.w = r.w; vb.h = r.h;
                 vb.label = lbl; vb.enabled = true; vb.accent = acc; vb.accent_color = acol;
-                vb.hovered = pt_in_rect(mouse_x, mouse_y, bx, by, bw, bh);
+                vb.hovered = r.contains(mouse_x, mouse_y);
                 hud_gfx.draw_button(vb);
             };
-            draw_vbtn(play_btn_x,  play_btn_y,  play_btn_w,  play_btn_h,  in_ctw_battle ? "WORLD MAP [CTW]" : "[R] PLAY AGAIN", true,  ui_theme::EMERALD);
-            draw_vbtn(setup_btn_x, setup_btn_y, setup_btn_w, setup_btn_h, "SKIRMISH SETUP",  false, ui_theme::ACCENT);
-            draw_vbtn(quit_btn_x,  quit_btn_y,  quit_btn_w,  quit_btn_h,  "[ESC] QUIT",      true,  ui_theme::CRIMSON);
+            draw_vbtn(post_lay.play_btn,  ui_state.in_ctw_battle ? "WORLD MAP [CTW]" : "[R] PLAY AGAIN", true,  ui_theme::EMERALD);
+            draw_vbtn(post_lay.setup_btn, "SKIRMISH SETUP",  false, ui_theme::ACCENT);
+            draw_vbtn(post_lay.quit_btn,  "[ESC] QUIT",      true,  ui_theme::CRIMSON);
         }
 
         // 7l. RoN 2026 v5: Live Hold-RMB Formation Drag Preview Rings
@@ -4351,22 +4184,22 @@ int main(int argc, char** argv) {
         }
 
         // 7n. F2 Interactive Diplomacy & Empire Scoreboard Modal
-        if (diplo_modal_open && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Diplomacy) && snap.match_over == 0u) {
             hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, ui_theme::SCRIM);
-            draw_aoe_panel(hud_gfx, dmod_x, dmod_y, dmod_w, dmod_h, ui_theme::ACCENT, ui_theme::SURFACE);
-            draw_text_shadow(hud_gfx, dmod_x + 18.0f, dmod_y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
+            draw_aoe_panel(hud_gfx, diplo_lay.panel.x, diplo_lay.panel.y, diplo_lay.panel.w, diplo_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_text_shadow(hud_gfx, diplo_lay.panel.x + 18.0f, diplo_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                              "DIPLOMACY & EMPIRE SCOREBOARD  [F2 / ESC CLOSE]");
-            draw_close_x_btn(hud_gfx, dmod_x + dmod_w - 34.0f, dmod_y + 8.0f, mouse_x, mouse_y);
+            draw_close_x_btn(hud_gfx, diplo_lay.close_x.x, diplo_lay.close_x.y, mouse_x, mouse_y);
 
             static const char* K_GOV_NAMES[7] = { "NONE", "DESPOTISM", "REPUBLIC", "MONARCHY", "DEMOCRACY", "SOCIALISM", "CAPITALISM" };
             static const char* K_DIP_NAMES[3] = { "[WAR]", "[PEACE]", "[ALLY]" };
             const bool can_trib = (snap.player_resources[0][4] >= 100);
             for (u32 p = 0u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
-                const float ry = dmod_y + 60.0f + static_cast<float>(p) * 52.0f;
+                const auto& dr = diplo_lay.rows[p];
                 const u8 dip = static_cast<u8>((snap.diplomacy_row[0] >> (p * 2u)) & 3u);
                 const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
-                hud_gfx.rect(dmod_x + 14.0f, ry - 4.0f, dmod_w - 28.0f, 44.0f, ui_theme::ELEVATED);
-                hud_gfx.rect_outline(dmod_x + 14.0f, ry - 4.0f, dmod_w - 28.0f, 44.0f, 1.0f, ui_theme::BORDER);
+                hud_gfx.rect(dr.row_bg.x, dr.row_bg.y, dr.row_bg.w, dr.row_bg.h, ui_theme::ELEVATED);
+                hud_gfx.rect_outline(dr.row_bg.x, dr.row_bg.y, dr.row_bg.w, dr.row_bg.h, 1.0f, ui_theme::BORDER);
 
                 char row1[96]{}, row2[96]{};
                 std::snprintf(row1, sizeof(row1), "P%u %-9s  |  AGE %u  |  SCORE %4u  |  %s",
@@ -4380,46 +4213,44 @@ int main(int argc, char** argv) {
                               K_GOV_NAMES[snap.player_government[p] % 7u]);
                 const Vec4 rcol = (p == 0u) ? Vec4{0.48f, 0.95f, 0.56f, 1.0f}
                                 : (dip == 0u ? Vec4{1.0f, 0.48f, 0.42f, 1.0f} : Vec4{0.55f, 0.88f, 1.0f, 1.0f});
-                float dtx = dmod_x + 22.0f;
+                float dtx = diplo_lay.panel.x + 22.0f;
                 if (p > 0u && hud_gfx.has_art_icons()) {
                     const u32 dcell = (dip == 2u) ? render::HudArtCell::DiploAlliance
                                     : (dip == 1u ? render::HudArtCell::DiploPeace : render::HudArtCell::DiploWar);
-                    hud_gfx.art_icon(dmod_x + 20.0f, ry + 4.0f, 24.0f, dcell);
+                    hud_gfx.art_icon(diplo_lay.panel.x + 20.0f, dr.row_y + 4.0f, 24.0f, dcell);
                     dtx += 30.0f;
                 }
-                draw_text_shadow(hud_gfx, dtx, ry + 2.0f, 1.12f, rcol, row1);
-                draw_text_shadow(hud_gfx, dmod_x + 22.0f, ry + 20.0f, 1.00f, Vec4{0.76f, 0.82f, 0.90f, 0.95f}, row2);
+                draw_text_shadow(hud_gfx, dtx, dr.row_y + 2.0f, 1.12f, rcol, row1);
+                draw_text_shadow(hud_gfx, diplo_lay.panel.x + 22.0f, dr.row_y + 20.0f, 1.00f, Vec4{0.76f, 0.82f, 0.90f, 0.95f}, row2);
 
                 if (p > 0u) {
-                    const float btn_y = ry + 4.0f;
-                    const float btn_h = 26.0f;
-                    auto mk_btn = [&](float bx, float bw, const char* lbl, bool active, bool en, bool acc, Vec4 acc_col) {
+                    auto mk_btn = [&](const app::UiRect& r, const char* lbl, bool active, bool en, bool acc, Vec4 acc_col) {
                         HudButtonDesc b{};
-                        b.x = bx; b.y = btn_y; b.w = bw; b.h = btn_h;
+                        b.x = r.x; b.y = r.y; b.w = r.w; b.h = r.h;
                         b.label = lbl; b.enabled = en; b.active = active;
-                        b.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bx, btn_y, bw, btn_h);
+                        b.hovered = r.contains(mouse_x, mouse_y);
                         b.accent = acc; b.accent_color = acc_col;
                         hud_gfx.draw_button(b);
                     };
-                    mk_btn(dmod_x + 412.0f, 56.0f,  "ALLY",        dip == 2u, true,     false, Vec4{0.35f, 0.92f, 0.52f, 1.0f});
-                    mk_btn(dmod_x + 474.0f, 62.0f,  "PEACE",       dip == 1u, true,     false, Vec4{0.45f, 0.84f, 1.0f, 1.0f});
-                    mk_btn(dmod_x + 542.0f, 56.0f,  "WAR",         dip == 0u, true,     true,  Vec4{0.92f, 0.34f, 0.28f, 1.0f});
-                    mk_btn(dmod_x + 604.0f, 118.0f, "TRIBUTE +100",false,     can_trib, true,  Vec4{0.96f, 0.82f, 0.34f, 1.0f});
+                    mk_btn(dr.ally_btn,    "ALLY",        dip == 2u, true,     false, Vec4{0.35f, 0.92f, 0.52f, 1.0f});
+                    mk_btn(dr.peace_btn,   "PEACE",       dip == 1u, true,     false, Vec4{0.45f, 0.84f, 1.0f, 1.0f});
+                    mk_btn(dr.war_btn,     "WAR",         dip == 0u, true,     true,  Vec4{0.92f, 0.34f, 0.28f, 1.0f});
+                    mk_btn(dr.tribute_btn, "TRIBUTE +100",false,     can_trib, true,  Vec4{0.96f, 0.82f, 0.34f, 1.0f});
                 }
             }
-            draw_text_shadow(hud_gfx, dmod_x + 18.0f, dmod_y + dmod_h - 28.0f, 1.02f, Vec4{0.78f, 0.84f, 0.94f, 1.0f},
+            draw_text_shadow(hud_gfx, diplo_lay.panel.x + 18.0f, diplo_lay.panel.y + diplo_lay.panel.h - 28.0f, 1.02f, Vec4{0.78f, 0.84f, 0.94f, 1.0f},
                              "CLICK ALLY / PEACE / WAR / TRIBUTE (+100 WEALTH) TO UPDATE REAL-TIME DIPLOMACY");
         }
 
         // 7n-2. F4 Interactive Senate Government Modal
-        if (senate_modal_open && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Senate) && snap.match_over == 0u) {
             hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, Vec4{0.02f, 0.03f, 0.05f, 0.54f});
-            draw_aoe_panel(hud_gfx, smod_x, smod_y, smod_w, smod_h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
-            draw_text_shadow(hud_gfx, smod_x + 18.0f, smod_y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
+            draw_aoe_panel(hud_gfx, senate_lay.panel.x, senate_lay.panel.y, senate_lay.panel.w, senate_lay.panel.h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
+            draw_text_shadow(hud_gfx, senate_lay.panel.x + 18.0f, senate_lay.panel.y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
                              "SENATE GOVERNMENT COUNCIL  [1..6 OR CLICK - F4 CLOSE]");
-            hud_gfx.rect(smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
-            hud_gfx.rect_outline(smod_x + smod_w - 34.0f, smod_y + 8.0f, 26.0f, 24.0f, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
-            draw_text_shadow(hud_gfx, smod_x + smod_w - 26.0f, smod_y + 13.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
+            hud_gfx.rect(senate_lay.close_x.x, senate_lay.close_x.y, senate_lay.close_x.w, senate_lay.close_x.h, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
+            hud_gfx.rect_outline(senate_lay.close_x.x, senate_lay.close_x.y, senate_lay.close_x.w, senate_lay.close_x.h, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
+            draw_text_shadow(hud_gfx, senate_lay.close_x.x + 8.0f, senate_lay.close_x.y + 5.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
 
             struct GovCardInfo { GovernmentType gov; const char* name; const char* hk; const char* desc; };
             static const GovCardInfo K_GOV_CARDS[3][2] = {
@@ -4431,37 +4262,33 @@ int main(int argc, char** argv) {
                   { GovernmentType::Capitalism, "CAPITALISM", "6", "MODERN: +100 OIL/WEALTH + CEO PATRIOT" } },
             };
             const u8 cur_gov = snap.player_government[0];
-            const float col_w = (smod_w - 52.0f) * 0.5f;
-            const float row_h = 74.0f;
             for (u32 era = 0u; era < 3u; ++era) {
                 for (u32 side = 0u; side < 2u; ++side) {
                     const auto& gc = K_GOV_CARDS[era][side];
-                    const float gx = smod_x + 18.0f + static_cast<float>(side) * (col_w + 16.0f);
-                    const float gy = smod_y + 74.0f + static_cast<float>(era) * (row_h + 10.0f);
+                    const app::UiRect& cr = senate_lay.gov_cards[era][side];
                     const bool is_active = (cur_gov == static_cast<u8>(gc.gov));
-                    const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, gx, gy, col_w, row_h);
+                    const bool hov = cr.contains(mouse_x, mouse_y);
 
                     HudButtonDesc gb{};
-                    gb.x = gx; gb.y = gy; gb.w = col_w; gb.h = row_h;
+                    gb.x = cr.x; gb.y = cr.y; gb.w = cr.w; gb.h = cr.h;
                     gb.label = ""; gb.hotkey = gc.hk;
                     gb.icon_idx = hud_gfx.has_art_icons() ? 0xFFFFFFFFu : 28u;
                     gb.enabled = true; gb.active = is_active; gb.hovered = hov;
                     hud_gfx.draw_button(gb);
                     if (hud_gfx.has_art_icons()) {
-                        hud_gfx.art_icon(gx + 10.0f, gy + 8.0f, 28.0f, render::HudArtCell::GovDespotism + era * 2u + side);
+                        hud_gfx.art_icon(cr.x + 10.0f, cr.y + 8.0f, 28.0f, render::HudArtCell::GovDespotism + era * 2u + side);
                     }
 
-                    draw_text_shadow(hud_gfx, gx + 44.0f, gy + 10.0f, 1.30f,
+                    draw_text_shadow(hud_gfx, cr.x + 44.0f, cr.y + 10.0f, 1.30f,
                                      is_active ? Vec4{0.58f, 1.0f, 0.68f, 1.0f} : Vec4{0.98f, 0.94f, 0.80f, 1.0f},
                                      gc.name);
-                    draw_text_shadow(hud_gfx, gx + 10.0f, gy + 38.0f, 0.96f, Vec4{0.82f, 0.86f, 0.92f, 0.95f}, gc.desc);
+                    draw_text_shadow(hud_gfx, cr.x + 10.0f, cr.y + 38.0f, 0.96f, Vec4{0.82f, 0.86f, 0.92f, 0.95f}, gc.desc);
                     if (is_active) {
-                        draw_text_shadow(hud_gfx, gx + col_w - 92.0f, gy + 12.0f, 1.02f, Vec4{0.44f, 0.98f, 0.56f, 1.0f}, "ACTIVE");
+                        draw_text_shadow(hud_gfx, cr.x + cr.w - 92.0f, cr.y + 12.0f, 1.02f, Vec4{0.44f, 0.98f, 0.56f, 1.0f}, "ACTIVE");
                     }
                 }
             }
 
-            // Active Patriot Hero readout
             bool has_patriot = false;
             for (u32 d = 0u; d < snap.entity_count; ++d) {
                 const auto& ei = snap.entities[d];
@@ -4476,128 +4303,111 @@ int main(int argc, char** argv) {
             } else {
                 std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: NONE - ENACT A GOVERNMENT TO SPAWN PATRIOT");
             }
-            draw_text_shadow(hud_gfx, smod_x + 18.0f, smod_y + smod_h - 38.0f, 1.04f,
+            draw_text_shadow(hud_gfx, senate_lay.panel.x + 18.0f, senate_lay.panel.y + senate_lay.panel.h - 38.0f, 1.04f,
                              has_patriot ? Vec4{0.48f, 0.96f, 0.60f, 1.0f} : Vec4{0.95f, 0.82f, 0.42f, 1.0f}, pbuf);
 
             HudButtonDesc bsen{};
-            bsen.x = smod_x + smod_w - 180.0f; bsen.y = smod_y + smod_h - 44.0f;
-            bsen.w = 160.0f; bsen.h = 28.0f;
+            bsen.x = senate_lay.build_senate_btn.x; bsen.y = senate_lay.build_senate_btn.y;
+            bsen.w = senate_lay.build_senate_btn.w; bsen.h = senate_lay.build_senate_btn.h;
             bsen.label = "BUILD SENATE"; bsen.icon_idx = 29u;
             bsen.enabled = true; bsen.accent = true;
-            bsen.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bsen.x, bsen.y, bsen.w, bsen.h);
+            bsen.hovered = senate_lay.build_senate_btn.contains(mouse_x, mouse_y);
             hud_gfx.draw_button(bsen);
         }
 
-        // 7o. F10 Interactive Skirmish Setup Lobby Modal (12 Nations + Live Nation Power Preview)
-        if (lobby_modal_open && snap.match_over == 0u) {
+        // 7n-3. F10 Skirmish Setup Lobby Modal (12 Nations 2x6 Grid + Live Nation Power Preview)
+        if (ui_state.is_modal(app::OverlayModal::Lobby) && snap.match_over == 0u) {
             hud_gfx.rect(0.0f, TOP_BAR_H, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_H, ui_theme::SCRIM);
-            draw_aoe_panel(hud_gfx, lmod_x, lmod_y, lmod_w, lmod_h, ui_theme::ACCENT, ui_theme::SURFACE);
-            draw_text_shadow(hud_gfx, lmod_x + 18.0f, lmod_y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
+            draw_aoe_panel(hud_gfx, lobby_lay.panel.x, lobby_lay.panel.y, lobby_lay.panel.w, lobby_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 18.0f, lobby_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                              "SKIRMISH SETUP LOBBY  [F10 / ESC CLOSE]");
-            draw_close_x_btn(hud_gfx, lmod_x + lmod_w - 34.0f, lmod_y + 8.0f, mouse_x, mouse_y);
+            draw_close_x_btn(hud_gfx, lobby_lay.close_x.x, lobby_lay.close_x.y, mouse_x, mouse_y);
 
             static const char* K_MAP_NAMES[4]   = { "CONTINENTS", "PANGEA", "ARCHIPELAGO", "HIGHLANDS" };
             static const char* K_DIFF_NAMES[4]  = { "EASY", "MODERATE", "TOUGH", "TOUGHER" };
             static const char* K_VMODE_NAMES[3] = { "STANDARD", "CONQUEST", "WONDER/70%" };
 
-            const float vx = lmod_x + 190.0f;
-            auto draw_lbtn = [&](float bx, float by, float bw, float bh, const char* lbl, bool active, bool accent = false) {
+            auto draw_lbtn = [&](const app::UiRect& r, const char* lbl, bool active, bool accent = false) {
                 HudButtonDesc b{};
-                b.x = bx; b.y = by; b.w = bw; b.h = bh;
+                b.x = r.x; b.y = r.y; b.w = r.w; b.h = r.h;
                 b.label = lbl; b.enabled = true; b.active = active; b.accent = accent;
-                b.hovered = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                b.hovered = r.contains(mouse_x, mouse_y);
                 b.accent_color = ui_theme::EMERALD;
                 hud_gfx.draw_button(b);
             };
 
-            // Row 0: Map Seed / Type
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 62.0f, 1.12f, ui_theme::TEXT_SEC, "MAP SEED / TYPE:");
-            draw_lbtn(vx, lmod_y + 56.0f, 36.0f, 26.0f, "-", false);
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 62.0f, 1.12f, ui_theme::TEXT_SEC, "MAP SEED / TYPE:");
+            draw_lbtn(lobby_lay.seed_minus_btn, "-", false);
             char sbuf[32]{};
             std::snprintf(sbuf, sizeof(sbuf), "%llu", static_cast<unsigned long long>(lobby_cfg.map_seed));
-            draw_text_shadow(hud_gfx, vx + 46.0f, lmod_y + 62.0f, 1.12f, ui_theme::ACCENT, sbuf);
-            draw_lbtn(vx + 150.0f, lmod_y + 56.0f, 36.0f, 26.0f, "+", false);
-            draw_lbtn(vx + 196.0f, lmod_y + 56.0f, 190.0f, 26.0f, K_MAP_NAMES[lobby_cfg.map_type % 4u], false);
+            draw_text_shadow(hud_gfx, lobby_lay.value_x + 46.0f, lobby_lay.panel.y + 62.0f, 1.12f, ui_theme::ACCENT, sbuf);
+            draw_lbtn(lobby_lay.seed_plus_btn, "+", false);
+            draw_lbtn(lobby_lay.map_type_btn, K_MAP_NAMES[lobby_cfg.map_type % 4u], false);
 
-            // Row 1: Players (2..4)
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 102.0f, 1.12f, ui_theme::TEXT_SEC, "PLAYERS (2-4):");
-            for (u32 pc = 2u; pc <= 4u; ++pc) {
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 102.0f, 1.12f, ui_theme::TEXT_SEC, "PLAYERS (2-4):");
+            for (u32 i = 0u; i < 3u; ++i) {
                 char plbl[16]{};
-                std::snprintf(plbl, sizeof(plbl), "%uP", pc);
-                draw_lbtn(vx + static_cast<float>(pc - 2u) * 70.0f, lmod_y + 96.0f, 62.0f, 26.0f, plbl, lobby_cfg.player_count == pc);
+                std::snprintf(plbl, sizeof(plbl), "%uP", i + 2u);
+                draw_lbtn(lobby_lay.player_count_btns[i], plbl, lobby_cfg.player_count == (i + 2u));
             }
 
-            // Row 2: 12 Nations (2 rows x 6 cols) + Live Nation Power Preview
             const u32 sel_nat = static_cast<u32>(lobby_cfg.player_nation % K_NUM_NATIONS);
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 140.0f, 1.12f, ui_theme::TEXT_SEC, "NATION (12):");
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 162.0f, 1.10f, ui_theme::ACCENT, K_NATIONS[sel_nat].name);
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 140.0f, 1.12f, ui_theme::TEXT_SEC, "NATION (12):");
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 162.0f, 1.10f, ui_theme::ACCENT, K_NATIONS[sel_nat].name);
             for (u32 ni = 0u; ni < static_cast<u32>(K_NUM_NATIONS); ++ni) {
-                const float nx = vx + static_cast<float>(ni % 6u) * 66.0f;
-                const float ny = lmod_y + 134.0f + static_cast<float>(ni / 6u) * 30.0f;
-                draw_lbtn(nx, ny, 60.0f, 24.0f, K_NATIONS[ni].tag, sel_nat == ni);
+                draw_lbtn(lobby_lay.nation_btns[ni], K_NATIONS[ni].tag, sel_nat == ni);
             }
-            // Live Nation Power Preview Card
-            hud_gfx.rect(lmod_x + 22.0f, lmod_y + 196.0f, lmod_w - 44.0f, 34.0f, ui_theme::CANVAS);
-            hud_gfx.rect_outline(lmod_x + 22.0f, lmod_y + 196.0f, lmod_w - 44.0f, 34.0f, 1.0f, ui_theme::ACCENT_DIM);
-            draw_text_shadow(hud_gfx, lmod_x + 32.0f, lmod_y + 201.0f, 0.96f, ui_theme::ACCENT, K_NATION_POWERS[sel_nat]);
-            draw_text_shadow(hud_gfx, lmod_x + 32.0f, lmod_y + 216.0f, 0.92f, ui_theme::TEXT_SEC, K_NATIONS[sel_nat].bonus_desc);
+            hud_gfx.rect(lobby_lay.power_preview.x, lobby_lay.power_preview.y, lobby_lay.power_preview.w, lobby_lay.power_preview.h, ui_theme::CANVAS);
+            hud_gfx.rect_outline(lobby_lay.power_preview.x, lobby_lay.power_preview.y, lobby_lay.power_preview.w, lobby_lay.power_preview.h, 1.0f, ui_theme::ACCENT_DIM);
+            draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 5.0f, 0.96f, ui_theme::ACCENT, K_NATION_POWERS[sel_nat]);
+            draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 20.0f, 0.92f, ui_theme::TEXT_SEC, K_NATIONS[sel_nat].bonus_desc);
 
-            // Row 3: AI Difficulty
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 248.0f, 1.12f, ui_theme::TEXT_SEC, "AI DIFFICULTY:");
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 248.0f, 1.12f, ui_theme::TEXT_SEC, "AI DIFFICULTY:");
             for (u32 di = 0u; di < 4u; ++di) {
-                draw_lbtn(vx + static_cast<float>(di) * 98.0f, lmod_y + 242.0f, 92.0f, 26.0f,
-                          K_DIFF_NAMES[di], lobby_cfg.ai_difficulty == di);
+                draw_lbtn(lobby_lay.ai_diff_btns[di], K_DIFF_NAMES[di], lobby_cfg.ai_difficulty == di);
             }
 
-            // Row 4: Starting Age
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 288.0f, 1.12f, ui_theme::TEXT_SEC, "STARTING AGE:");
-            draw_lbtn(vx, lmod_y + 282.0f, 40.0f, 26.0f, "<", false);
-            draw_text_shadow(hud_gfx, vx + 52.0f, lmod_y + 288.0f, 1.12f, ui_theme::ACCENT,
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 288.0f, 1.12f, ui_theme::TEXT_SEC, "STARTING AGE:");
+            draw_lbtn(lobby_lay.age_minus_btn, "<", false);
+            draw_text_shadow(hud_gfx, lobby_lay.value_x + 52.0f, lobby_lay.panel.y + 288.0f, 1.12f, ui_theme::ACCENT,
                              get_age_spec(lobby_cfg.starting_age % NUM_AGES).name);
-            draw_lbtn(vx + 220.0f, lmod_y + 282.0f, 40.0f, 26.0f, ">", false);
+            draw_lbtn(lobby_lay.age_plus_btn, ">", false);
 
-            // Row 5: Victory Rules
-            draw_text_shadow(hud_gfx, lmod_x + 22.0f, lmod_y + 328.0f, 1.12f, ui_theme::TEXT_SEC, "VICTORY RULES:");
+            draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 328.0f, 1.12f, ui_theme::TEXT_SEC, "VICTORY RULES:");
             for (u32 vi = 0u; vi < 3u; ++vi) {
-                draw_lbtn(vx + static_cast<float>(vi) * 130.0f, lmod_y + 322.0f, 124.0f, 26.0f,
-                          K_VMODE_NAMES[vi], lobby_cfg.victory_rules == vi);
+                draw_lbtn(lobby_lay.victory_btns[vi], K_VMODE_NAMES[vi], lobby_cfg.victory_rules == vi);
             }
 
-            // Launch New Match CTA
-            draw_lbtn(lmod_x + 170.0f, lmod_y + lmod_h - 54.0f, 260.0f, 38.0f, "LAUNCH NEW MATCH", false, true);
+            draw_lbtn(lobby_lay.launch_btn, "LAUNCH NEW MATCH", false, true);
         }
 
-        if (main_menu_open) {
+        if (ui_state.is_main_menu()) {
             if (hud_gfx.has_title_art()) {
                 hud_gfx.title_backdrop(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.92f, 0.90f, 0.88f, 1.0f});
                 hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), Vec4{0.02f, 0.025f, 0.045f, 0.42f});
             } else {
                 hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
             }
-            const float mw = 430.0f, mh = 438.0f;
-            const float mx0 = (static_cast<float>(win_w) - mw) * 0.5f;
-            const float my0 = (static_cast<float>(win_h) - mh) * 0.5f;
-            draw_aoe_panel(hud_gfx, mx0, my0, mw, mh, ui_theme::ACCENT, ui_theme::CANVAS);
+            draw_aoe_panel(hud_gfx, main_lay.panel.x, main_lay.panel.y, main_lay.panel.w, main_lay.panel.h, ui_theme::ACCENT, ui_theme::CANVAS);
             const float title_w = HudRenderer::text_width("DOMINION 2026", 2.1f);
-            draw_text_shadow(hud_gfx, mx0 + (mw - title_w) * 0.5f, my0 + 24.0f, 2.1f, ui_theme::ACCENT, "DOMINION 2026");
+            draw_text_shadow(hud_gfx, main_lay.panel.x + (main_lay.panel.w - title_w) * 0.5f, main_lay.panel.y + 24.0f, 2.1f, ui_theme::ACCENT, "DOMINION 2026");
             const float sub_w = HudRenderer::text_width("RISE OF NATIONS EDITION  |  12 NATIONS  |  8 AGES", 1.00f);
-            draw_text_shadow(hud_gfx, mx0 + (mw - sub_w) * 0.5f, my0 + 60.0f, 1.00f, ui_theme::TEXT_SEC,
+            draw_text_shadow(hud_gfx, main_lay.panel.x + (main_lay.panel.w - sub_w) * 0.5f, main_lay.panel.y + 60.0f, 1.00f, ui_theme::TEXT_SEC,
                              "RISE OF NATIONS EDITION  |  12 NATIONS  |  8 AGES");
-            hud_gfx.rect(mx0 + 36.0f, my0 + 82.0f, mw - 72.0f, 1.0f, ui_theme::BORDER);
+            hud_gfx.rect(main_lay.panel.x + 36.0f, main_lay.panel.y + 82.0f, main_lay.panel.w - 72.0f, 1.0f, ui_theme::BORDER);
             static constexpr const char* K_MM_BTNS[6] = {
                 "CONQUER THE WORLD", "QUICK SKIRMISH", "SKIRMISH SETUP", "LOAD / SAVE GAME", "SETTINGS", "QUIT TO DESKTOP"
             };
-            const float bx = mx0 + 48.0f, bw = mw - 96.0f, bh = 40.0f;
             for (u32 bi = 0u; bi < 6u; ++bi) {
-                const float by = my0 + 102.0f + static_cast<float>(bi) * 48.0f;
-                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                const app::UiRect& br = main_lay.buttons[bi];
+                const bool hov = br.contains(mouse_x, mouse_y);
                 const Vec4 bg = (bi == 0u)
                     ? (hov ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f})
                     : (hov ? ui_theme::HOVER : ui_theme::ELEVATED);
                 const Vec4 bd = (bi == 0u) ? ui_theme::ACCENT : (hov ? ui_theme::ACCENT_DIM : ui_theme::BORDER);
-                hud_gfx.panel(bx, by, bw, bh, bg, bd, (bi == 0u || hov) ? 1.5f : 1.0f);
+                hud_gfx.panel(br.x, br.y, br.w, br.h, bg, bd, (bi == 0u || hov) ? 1.5f : 1.0f);
                 const float tw = HudRenderer::text_width(K_MM_BTNS[bi], 1.18f);
-                draw_text_shadow(hud_gfx, bx + (bw - tw) * 0.5f, by + 12.0f, 1.18f, ui_theme::TEXT_PRI, K_MM_BTNS[bi]);
+                draw_text_shadow(hud_gfx, br.x + (br.w - tw) * 0.5f, br.y + 12.0f, 1.18f, ui_theme::TEXT_PRI, K_MM_BTNS[bi]);
             }
         }
         // Click-to-Jump Tactical Alert Feed (left HUD edge above minimap)
@@ -4614,46 +4424,37 @@ int main(int argc, char** argv) {
             }
         }
         // 14-Wonder Gallery Modal (F12 / WND pill / Citizen WONDER button)
-        if (wonders_modal_open && snap.match_over == 0u) {
+        if (ui_state.is_modal(app::OverlayModal::Wonders) && snap.match_over == 0u) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
-            const float ww = 760.0f, wh = 530.0f;
-            const float wx0 = (static_cast<float>(win_w) - ww) * 0.5f;
-            const float wy0 = (static_cast<float>(win_h) - wh) * 0.5f;
-            draw_aoe_panel(hud_gfx, wx0, wy0, ww, wh, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_aoe_panel(hud_gfx, wonders_lay.panel.x, wonders_lay.panel.y, wonders_lay.panel.w, wonders_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
             char whdr[96]{};
             std::snprintf(whdr, sizeof(whdr), "NATIONAL WONDERS  |  YOUR POINTS: %u / %u WP",
                           static_cast<unsigned>(snap.player_wonder_points[0]),
                           static_cast<unsigned>(WONDER_VICTORY_POINTS_REQUIRED));
-            draw_text_shadow(hud_gfx, wx0 + 20.0f, wy0 + 18.0f, 1.38f, ui_theme::ACCENT, whdr);
-            draw_text_shadow(hud_gfx, wx0 + 20.0f, wy0 + 40.0f, 0.92f, ui_theme::TEXT_SEC,
+            draw_text_shadow(hud_gfx, wonders_lay.panel.x + 20.0f, wonders_lay.panel.y + 18.0f, 1.38f, ui_theme::ACCENT, whdr);
+            draw_text_shadow(hud_gfx, wonders_lay.panel.x + 20.0f, wonders_lay.panel.y + 40.0f, 0.92f, ui_theme::TEXT_SEC,
                              "Click any available Wonder to place it on the map. Reach 8 Wonder Points to trigger Wonder Victory.");
-            hud_gfx.panel(wx0 + ww - 34.0f, wy0 + 10.0f, 24.0f, 24.0f, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
-            draw_text_shadow(hud_gfx, wx0 + ww - 26.0f, wy0 + 15.0f, 1.05f, ui_theme::TEXT_PRI, "X");
-            const float col_w = (ww - 48.0f) * 0.5f;
-            const float row_h = 60.0f;
+            hud_gfx.panel(wonders_lay.close_x.x, wonders_lay.close_x.y, wonders_lay.close_x.w, wonders_lay.close_x.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
+            draw_text_shadow(hud_gfx, wonders_lay.close_x.x + 8.0f, wonders_lay.close_x.y + 5.0f, 1.05f, ui_theme::TEXT_PRI, "X");
             for (u32 wi = 1u; wi <= NUM_WONDER_TYPES; ++wi) {
                 const auto wt = static_cast<WonderType>(wi);
                 const auto& ws = get_wonder_spec(wt);
-                const u32 idx0 = wi - 1u;
-                const u32 col = idx0 % 2u;
-                const u32 row = idx0 / 2u;
-                const float bx = wx0 + 18.0f + static_cast<float>(col) * (col_w + 12.0f);
-                const float by = wy0 + 60.0f + static_cast<float>(row) * (row_h + 6.0f);
+                const app::UiRect& cr = wonders_lay.cards[wi - 1u];
                 const u8 owner = snap.wonder_owner[wi];
                 const bool built_by_me = (owner == 0u);
                 const bool taken_other = (owner != 0xFFu && owner != 0u);
                 const bool age_ok = (snap.player_age[0] >= ws.min_age);
                 const bool avail = (!built_by_me && !taken_other && age_ok);
-                const bool hov = avail && HudRenderer::hit_test(mouse_x, mouse_y, bx, by, col_w, row_h);
+                const bool hov = avail && cr.contains(mouse_x, mouse_y);
                 const Vec4 bg = built_by_me ? Vec4{0.09f, 0.19f, 0.14f, 0.96f}
                               : (hov ? ui_theme::HOVER : (avail ? ui_theme::ELEVATED : ui_theme::CANVAS));
                 const Vec4 bd = built_by_me ? ui_theme::EMERALD
                               : (hov ? ui_theme::ACCENT : (taken_other ? ui_theme::CRIMSON : ui_theme::BORDER));
-                hud_gfx.panel(bx, by, col_w, row_h, bg, bd, (hov || built_by_me) ? 1.5f : 1.0f);
+                hud_gfx.panel(cr.x, cr.y, cr.w, cr.h, bg, bd, (hov || built_by_me) ? 1.5f : 1.0f);
                 char wtitle[64]{};
                 std::snprintf(wtitle, sizeof(wtitle), "%s  [+%u WP]", ws.name, static_cast<unsigned>(ws.wonder_points));
-                draw_text_shadow(hud_gfx, bx + 10.0f, by + 7.0f, 1.02f, avail ? ui_theme::TEXT_PRI : ui_theme::TEXT_SEC, wtitle);
-                draw_text_shadow(hud_gfx, bx + 10.0f, by + 25.0f, 0.88f, ui_theme::TEXT_SEC, wonder_bonus_short(wt));
+                draw_text_shadow(hud_gfx, cr.x + 10.0f, cr.y + 7.0f, 1.02f, avail ? ui_theme::TEXT_PRI : ui_theme::TEXT_SEC, wtitle);
+                draw_text_shadow(hud_gfx, cr.x + 10.0f, cr.y + 25.0f, 0.88f, ui_theme::TEXT_SEC, wonder_bonus_short(wt));
                 char wcost[72]{};
                 std::snprintf(wcost, sizeof(wcost), "AGE %u  |  F:%lld T:%lld M:%lld W:%lld",
                               static_cast<unsigned>(ws.min_age + 1u),
@@ -4661,88 +4462,82 @@ int main(int argc, char** argv) {
                               static_cast<long long>(ws.cost.whole_units(ResourceType::Timber)),
                               static_cast<long long>(ws.cost.whole_units(ResourceType::Metal)),
                               static_cast<long long>(ws.cost.whole_units(ResourceType::Wealth)));
-                draw_text_shadow(hud_gfx, bx + 10.0f, by + 42.0f, 0.84f, ui_theme::TEXT_MUTED, wcost);
+                draw_text_shadow(hud_gfx, cr.x + 10.0f, cr.y + 42.0f, 0.84f, ui_theme::TEXT_MUTED, wcost);
                 const char* badge = built_by_me ? "BUILT" : (taken_other ? "TAKEN" : (age_ok ? "READY" : "LOCKED"));
                 const Vec4 bcol = built_by_me ? ui_theme::EMERALD : (taken_other ? ui_theme::CRIMSON : (age_ok ? ui_theme::ACCENT : ui_theme::TEXT_MUTED));
                 const float bw_txt = HudRenderer::text_width(badge, 0.86f);
-                draw_text_shadow(hud_gfx, bx + col_w - bw_txt - 10.0f, by + 8.0f, 0.86f, bcol, badge);
+                draw_text_shadow(hud_gfx, cr.x + cr.w - bw_txt - 10.0f, cr.y + 8.0f, 0.86f, bcol, badge);
             }
         }
         // Conquer the World (CTW) 12-Nation Strategic World Map Screen
-        if (ctw_modal_open) {
+        if (ui_state.is_ctw_map()) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
-            const float cw = 840.0f, ch = 560.0f;
-            const float cx0 = (static_cast<float>(win_w) - cw) * 0.5f;
-            const float cy0 = (static_cast<float>(win_h) - ch) * 0.5f;
-            draw_aoe_panel(hud_gfx, cx0, cy0, cw, ch, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_aoe_panel(hud_gfx, ctw_lay.panel.x, ctw_lay.panel.y, ctw_lay.panel.w, ctw_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
             char ctw_hdr[112]{};
             const u32 owned_cnt = bridge::ctw_player_territory_count(ctw_state);
             std::snprintf(ctw_hdr, sizeof(ctw_hdr), "CONQUER THE WORLD  |  %s  |  TURN %u  |  TERRITORIES %u / %u",
                           K_NATIONS[ctw_state.player_nation % K_NUM_NATIONS].name,
                           static_cast<unsigned>(ctw_state.turn_number),
                           owned_cnt, bridge::CTW_VICTORY_TERRITORIES);
-            draw_text_shadow(hud_gfx, cx0 + 20.0f, cy0 + 18.0f, 1.32f, ui_theme::ACCENT, ctw_hdr);
-            draw_text_shadow(hud_gfx, cx0 + 20.0f, cy0 + 40.0f, 0.92f, ui_theme::TEXT_SEC,
+            draw_text_shadow(hud_gfx, ctw_lay.panel.x + 20.0f, ctw_lay.panel.y + 18.0f, 1.32f, ui_theme::ACCENT, ctw_hdr);
+            draw_text_shadow(hud_gfx, ctw_lay.panel.x + 20.0f, ctw_lay.panel.y + 40.0f, 0.92f, ui_theme::TEXT_SEC,
                              ctw_state.campaign_over == 1u ? "WORLD DOMINATION VICTORY! YOUR EMPIRE RULES THE GLOBE."
                              : (ctw_state.campaign_over == 2u ? "CAMPAIGN DEFEAT - START A NEW CAMPAIGN BELOW."
                              : "Select an adjacent enemy territory (emerald outline) and click INVADE to launch battle."));
-            hud_gfx.panel(cx0 + cw - 34.0f, cy0 + 10.0f, 24.0f, 24.0f, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
-            draw_text_shadow(hud_gfx, cx0 + cw - 26.0f, cy0 + 15.0f, 1.05f, ui_theme::TEXT_PRI, "X");
+            hud_gfx.panel(ctw_lay.close_x.x, ctw_lay.close_x.y, ctw_lay.close_x.w, ctw_lay.close_x.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
+            draw_text_shadow(hud_gfx, ctw_lay.close_x.x + 8.0f, ctw_lay.close_x.y + 5.0f, 1.05f, ui_theme::TEXT_PRI, "X");
 
-            const float map_x = cx0 + 20.0f, map_y = cy0 + 62.0f, map_w = cw - 40.0f, map_h = 336.0f;
-            hud_gfx.panel(map_x, map_y, map_w, map_h, ui_theme::CANVAS, ui_theme::BORDER, 1.0f);
+            hud_gfx.panel(ctw_lay.map_rect.x, ctw_lay.map_rect.y, ctw_lay.map_rect.w, ctw_lay.map_rect.h, ui_theme::CANVAS, ui_theme::BORDER, 1.0f);
 
             for (u8 a = 0u; a < bridge::CTW_NUM_TERRITORIES; ++a) {
                 const auto& sa = bridge::ctw_territory_spec(a);
-                const float ax = map_x + sa.map_x * map_w;
-                const float ay = map_y + sa.map_y * map_h;
+                const float ax = ctw_lay.map_rect.x + sa.map_x * ctw_lay.map_rect.w;
+                const float ay = ctw_lay.map_rect.y + sa.map_y * ctw_lay.map_rect.h;
                 for (u8 b = static_cast<u8>(a + 1u); b < bridge::CTW_NUM_TERRITORIES; ++b) {
                     if ((sa.adj_mask & static_cast<u16>(1u << b)) == 0u) continue;
                     const auto& sb_t = bridge::ctw_territory_spec(b);
-                    const float bx = map_x + sb_t.map_x * map_w;
-                    const float by = map_y + sb_t.map_y * map_h;
+                    const float bx = ctw_lay.map_rect.x + sb_t.map_x * ctw_lay.map_rect.w;
+                    const float by = ctw_lay.map_rect.y + sb_t.map_y * ctw_lay.map_rect.h;
                     const bool frontier = (ctw_state.owner[a] == ctw_state.player_nation) != (ctw_state.owner[b] == ctw_state.player_nation);
                     hud_gfx.line(ax, ay, bx, by, frontier ? 1.6f : 1.0f, frontier ? ui_theme::ACCENT_DIM : ui_theme::BORDER);
                 }
             }
             for (u8 ti = 0u; ti < bridge::CTW_NUM_TERRITORIES; ++ti) {
                 const auto& ts = bridge::ctw_territory_spec(ti);
-                const float nx = map_x + ts.map_x * map_w;
-                const float ny = map_y + ts.map_y * map_h;
+                const app::UiRect& nr = ctw_lay.territory_nodes[ti];
                 const bool mine = (ctw_state.owner[ti] == ctw_state.player_nation);
                 const bool invadable = bridge::ctw_can_invade(ctw_state, ti);
-                const bool sel = (ctw_selected_terr == ti);
-                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, nx - 52.0f, ny - 18.0f, 104.0f, 36.0f);
+                const bool sel = (ui_state.ctw_selected_terr == ti);
+                const bool hov = nr.contains(mouse_x, mouse_y);
                 const Vec4 bg = mine ? Vec4{0.19f, 0.16f, 0.08f, 0.96f}
                               : (sel ? Vec4{0.14f, 0.24f, 0.18f, 0.98f}
                               : (hov ? ui_theme::HOVER : ui_theme::ELEVATED));
                 const Vec4 bd = sel ? ui_theme::EMERALD
                               : (mine ? ui_theme::ACCENT : (invadable ? Vec4{0.25f, 0.78f, 0.56f, 0.85f} : ui_theme::BORDER));
-                hud_gfx.panel(nx - 52.0f, ny - 18.0f, 104.0f, 36.0f, bg, bd, (sel || mine || invadable) ? 1.6f : 1.0f);
-                draw_text_shadow(hud_gfx, nx - 46.0f, ny - 13.0f, 0.82f, ui_theme::TEXT_PRI, ts.name);
+                hud_gfx.panel(nr.x, nr.y, nr.w, nr.h, bg, bd, (sel || mine || invadable) ? 1.6f : 1.0f);
+                draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 5.0f, 0.82f, ui_theme::TEXT_PRI, ts.name);
                 char nsub[32]{};
                 std::snprintf(nsub, sizeof(nsub), "%s [S%u]",
                               K_NATIONS[ctw_state.owner[ti] % K_NUM_NATIONS].name,
                               static_cast<unsigned>(ctw_state.strength[ti]));
-                draw_text_shadow(hud_gfx, nx - 46.0f, ny + 2.0f, 0.78f, mine ? ui_theme::ACCENT : ui_theme::TEXT_SEC, nsub);
+                draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 20.0f, 0.78f, mine ? ui_theme::ACCENT : ui_theme::TEXT_SEC, nsub);
             }
 
-            const float det_y = map_y + map_h + 10.0f;
-            hud_gfx.panel(map_x, det_y, map_w, 86.0f, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
-            if (ctw_selected_terr < bridge::CTW_NUM_TERRITORIES) {
-                const auto& ts = bridge::ctw_territory_spec(ctw_selected_terr);
-                const bool inv = bridge::ctw_can_invade(ctw_state, ctw_selected_terr);
+            hud_gfx.panel(ctw_lay.details_panel.x, ctw_lay.details_panel.y, ctw_lay.details_panel.w, ctw_lay.details_panel.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
+            if (ui_state.ctw_selected_terr < bridge::CTW_NUM_TERRITORIES) {
+                const auto& ts = bridge::ctw_territory_spec(ui_state.ctw_selected_terr);
+                const bool inv = bridge::ctw_can_invade(ctw_state, ui_state.ctw_selected_terr);
                 char d1[96]{};
                 std::snprintf(d1, sizeof(d1), "%s  |  OWNER: %s  |  STRENGTH: %u / 5",
-                              ts.name, K_NATIONS[ctw_state.owner[ctw_selected_terr] % K_NUM_NATIONS].name,
-                              static_cast<unsigned>(ctw_state.strength[ctw_selected_terr]));
-                draw_text_shadow(hud_gfx, map_x + 14.0f, det_y + 12.0f, 1.10f, ui_theme::TEXT_PRI, d1);
+                              ts.name, K_NATIONS[ctw_state.owner[ui_state.ctw_selected_terr] % K_NUM_NATIONS].name,
+                              static_cast<unsigned>(ctw_state.strength[ui_state.ctw_selected_terr]));
+                draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 12.0f, 1.10f, ui_theme::TEXT_PRI, d1);
                 char d2[96]{};
                 std::snprintf(d2, sizeof(d2), "BONUS CARD: %s  |  STATUS: %s",
                               ts.bonus_label,
-                              ctw_state.owner[ctw_selected_terr] == ctw_state.player_nation ? "CONTROLLED BY YOU"
+                              ctw_state.owner[ui_state.ctw_selected_terr] == ctw_state.player_nation ? "CONTROLLED BY YOU"
                               : (inv ? "READY TO INVADE" : "NOT ADJACENT"));
-                draw_text_shadow(hud_gfx, map_x + 14.0f, det_y + 36.0f, 0.94f, inv ? ui_theme::EMERALD : ui_theme::TEXT_SEC, d2);
+                draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 36.0f, 0.94f, inv ? ui_theme::EMERALD : ui_theme::TEXT_SEC, d2);
                 char d3[112]{};
                 std::snprintf(d3, sizeof(d3), "W:%u L:%u  |  SPY OPS:%u  |  NUKE CD:%u  |  TENSION:%u  |  RAZED:%u",
                               static_cast<unsigned>(ctw_state.battles_won),
@@ -4751,158 +4546,146 @@ int main(int argc, char** argv) {
                               static_cast<unsigned>(ctw_state.nuke_cooldown),
                               static_cast<unsigned>(ctw_state.armageddon_tension),
                               static_cast<unsigned>(ctw_state.raze_count));
-                draw_text_shadow(hud_gfx, map_x + 14.0f, det_y + 58.0f, 0.86f, ui_theme::TEXT_MUTED, d3);
-                const bool enemy_t = (ctw_state.owner[ctw_selected_terr] != ctw_state.player_nation);
-                const bool can_spy = enemy_t && (ctw_state.strength[ctw_selected_terr] > 1u);
+                draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 58.0f, 0.86f, ui_theme::TEXT_MUTED, d3);
+                const bool enemy_t = (ctw_state.owner[ui_state.ctw_selected_terr] != ctw_state.player_nation);
+                const bool can_spy = enemy_t && (ctw_state.strength[ui_state.ctw_selected_terr] > 1u);
                 const bool can_nuke = enemy_t && (ctw_state.turn_number >= 4u) && (ctw_state.nuke_cooldown == 0u);
-                auto draw_ops_btn = [&](float bx, float by, float bw, float bh, const char* lbl, bool en, Vec4 col) {
+                auto draw_ops_btn = [&](const app::UiRect& r, const char* lbl, bool en, Vec4 col) {
                     HudButtonDesc ob{};
-                    ob.x = bx; ob.y = by; ob.w = bw; ob.h = bh;
+                    ob.x = r.x; ob.y = r.y; ob.w = r.w; ob.h = r.h;
                     ob.label = lbl; ob.enabled = en; ob.accent = en; ob.accent_color = col;
-                    ob.hovered = en && HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                    ob.hovered = en && r.contains(mouse_x, mouse_y);
                     hud_gfx.draw_button(ob);
                 };
-                draw_ops_btn(map_x + map_w - 310.0f, det_y + 8.0f, 96.0f,  28.0f, "SPY OPS",  can_spy,  ui_theme::AMBER);
-                draw_ops_btn(map_x + map_w - 208.0f, det_y + 8.0f, 100.0f, 28.0f, "NUKE STRK",can_nuke, ui_theme::CRIMSON);
-                draw_ops_btn(map_x + map_w - 102.0f, det_y + 8.0f, 92.0f,  28.0f, ctw_raze_mode ? "MODE:RAZE" : "MODE:ANNEX", true, ctw_raze_mode ? ui_theme::CRIMSON : ui_theme::ACCENT);
+                draw_ops_btn(ctw_lay.sabotage_btn, "SPY OPS",  can_spy,  ui_theme::AMBER);
+                draw_ops_btn(ctw_lay.nuke_btn,     "NUKE STRK",can_nuke, ui_theme::CRIMSON);
+                draw_ops_btn(ctw_lay.raze_btn,     ui_state.ctw_raze_mode ? "MODE:RAZE" : "MODE:ANNEX", true, ui_state.ctw_raze_mode ? ui_theme::CRIMSON : ui_theme::ACCENT);
                 if (hud_gfx.has_art_icons()) {
-                    hud_gfx.art_icon(map_x + map_w - 306.0f, det_y + 13.0f, 16.0f, render::HudArtCell::CtwSpySabotage);
-                    hud_gfx.art_icon(map_x + map_w - 204.0f, det_y + 13.0f, 16.0f, render::HudArtCell::CtwStrategicNuke);
-                    hud_gfx.art_icon(map_x + map_w - 98.0f,  det_y + 13.0f, 16.0f, render::HudArtCell::CtwRaze);
+                    hud_gfx.art_icon(ctw_lay.sabotage_btn.x + 4.0f, ctw_lay.sabotage_btn.y + 5.0f, 16.0f, render::HudArtCell::CtwSpySabotage);
+                    hud_gfx.art_icon(ctw_lay.nuke_btn.x + 4.0f,     ctw_lay.nuke_btn.y + 5.0f,     16.0f, render::HudArtCell::CtwStrategicNuke);
+                    hud_gfx.art_icon(ctw_lay.raze_btn.x + 4.0f,     ctw_lay.raze_btn.y + 5.0f,     16.0f, render::HudArtCell::CtwRaze);
                 }
             } else {
-                draw_text_shadow(hud_gfx, map_x + 14.0f, det_y + 22.0f, 1.05f, ui_theme::TEXT_PRI,
+                draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 22.0f, 1.05f, ui_theme::TEXT_PRI,
                                  "CLICK ANY TERRITORY ON THE WORLD MAP TO INSPECT ITS GARRISON & BONUS CARD");
-                draw_text_shadow(hud_gfx, map_x + 14.0f, det_y + 48.0f, 0.92f, ui_theme::TEXT_SEC,
+                draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 48.0f, 0.92f, ui_theme::TEXT_SEC,
                                  "Conquer 8 of 12 world regions to achieve World Domination. Each owned territory grants a battle bonus.");
             }
 
-            auto draw_ctw_btn = [&](float bx, float by, float bw, float bh, const char* lbl, bool enabled, bool primary) {
+            auto draw_ctw_btn = [&](const app::UiRect& r, const char* lbl, bool enabled, bool primary) {
                 HudButtonDesc cb{};
-                cb.x = bx; cb.y = by; cb.w = bw; cb.h = bh;
+                cb.x = r.x; cb.y = r.y; cb.w = r.w; cb.h = r.h;
                 cb.label = lbl; cb.enabled = enabled; cb.accent = primary;
                 cb.accent_color = primary ? ui_theme::EMERALD : ui_theme::ACCENT;
-                cb.hovered = enabled && HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                cb.hovered = enabled && r.contains(mouse_x, mouse_y);
                 hud_gfx.draw_button(cb);
             };
             const bool can_switch = (ctw_state.turn_number == 1u && ctw_state.battles_won == 0u && ctw_state.battles_lost == 0u);
-            draw_ctw_btn(cx0 + 20.0f,  cy0 + ch - 46.0f, 150.0f, 30.0f, "CYCLE NATION", can_switch, false);
-            draw_ctw_btn(cx0 + 180.0f, cy0 + ch - 46.0f, 110.0f, 30.0f, "SAVE CTW", true, false);
-            draw_ctw_btn(cx0 + 298.0f, cy0 + ch - 46.0f, 110.0f, 30.0f, "LOAD CTW", true, false);
-            draw_ctw_btn(cx0 + 416.0f, cy0 + ch - 46.0f, 120.0f, 30.0f, "NEW CAMPAIGN", true, false);
-            const bool can_inv_sel = (ctw_selected_terr < bridge::CTW_NUM_TERRITORIES) && bridge::ctw_can_invade(ctw_state, ctw_selected_terr);
-            draw_ctw_btn(cx0 + cw - 230.0f, cy0 + ch - 48.0f, 210.0f, 34.0f, "INVADE TERRITORY", can_inv_sel, true);
+            draw_ctw_btn(ctw_lay.cycle_nation_btn, "CYCLE NATION", can_switch, false);
+            draw_ctw_btn(ctw_lay.save_btn,         "SAVE CTW", true, false);
+            draw_ctw_btn(ctw_lay.load_btn,         "LOAD CTW", true, false);
+            draw_ctw_btn(ctw_lay.new_campaign_btn, "NEW CAMPAIGN", true, false);
+            const bool can_inv_sel = (ui_state.ctw_selected_terr < bridge::CTW_NUM_TERRITORIES) && bridge::ctw_can_invade(ctw_state, ui_state.ctw_selected_terr);
+            draw_ctw_btn(ctw_lay.invade_btn, "INVADE TERRITORY", can_inv_sel, true);
         }
-        if (pause_menu_open) {
+        if (ui_state.is_modal(app::OverlayModal::Pause)) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
-            const float pw = 360.0f, ph = 370.0f;
-            const float px0 = (static_cast<float>(win_w) - pw) * 0.5f;
-            const float py0 = (static_cast<float>(win_h) - ph) * 0.5f;
-            draw_aoe_panel(hud_gfx, px0, py0, pw, ph, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_aoe_panel(hud_gfx, pause_lay.panel.x, pause_lay.panel.y, pause_lay.panel.w, pause_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
             const float pt_w = HudRenderer::text_width("GAME PAUSED", 1.65f);
-            draw_text_shadow(hud_gfx, px0 + (pw - pt_w) * 0.5f, py0 + 20.0f, 1.65f, ui_theme::ACCENT, "GAME PAUSED");
+            draw_text_shadow(hud_gfx, pause_lay.panel.x + (pause_lay.panel.w - pt_w) * 0.5f, pause_lay.panel.y + 20.0f, 1.65f, ui_theme::ACCENT, "GAME PAUSED");
             char psub[64]{};
             const u32 psec = snap.tick / 20u;
             std::snprintf(psub, sizeof(psub), "%s  |  AGE %u  |  %02u:%02u",
                           K_NATIONS[player_nation % K_NUM_NATIONS].name,
                           static_cast<unsigned>(snap.player_age[0] + 1u), psec / 60u, psec % 60u);
             const float psub_w = HudRenderer::text_width(psub, 0.96f);
-            draw_text_shadow(hud_gfx, px0 + (pw - psub_w) * 0.5f, py0 + 48.0f, 0.96f, ui_theme::TEXT_SEC, psub);
+            draw_text_shadow(hud_gfx, pause_lay.panel.x + (pause_lay.panel.w - psub_w) * 0.5f, pause_lay.panel.y + 48.0f, 0.96f, ui_theme::TEXT_SEC, psub);
             static constexpr const char* K_PM_BTNS[6] = {
                 "RESUME MATCH", "SAVE / LOAD GAME", "SETTINGS", "SKIRMISH SETUP", "MAIN MENU", "QUIT TO DESKTOP"
             };
-            const float bx = px0 + 40.0f, bw = pw - 80.0f, bh = 38.0f;
             for (u32 bi = 0u; bi < 6u; ++bi) {
-                const float by = py0 + 74.0f + static_cast<float>(bi) * 46.0f;
-                const bool hov = HudRenderer::hit_test(mouse_x, mouse_y, bx, by, bw, bh);
+                const app::UiRect& br = pause_lay.buttons[bi];
+                const bool hov = br.contains(mouse_x, mouse_y);
                 const Vec4 bg = (bi == 0u)
                     ? (hov ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f})
                     : (hov ? ui_theme::HOVER : ui_theme::ELEVATED);
                 const Vec4 bd = (bi == 0u) ? ui_theme::ACCENT : (hov ? ui_theme::ACCENT_DIM : ui_theme::BORDER);
-                hud_gfx.panel(bx, by, bw, bh, bg, bd, (bi == 0u || hov) ? 1.5f : 1.0f);
+                hud_gfx.panel(br.x, br.y, br.w, br.h, bg, bd, (bi == 0u || hov) ? 1.5f : 1.0f);
                 const float tw = HudRenderer::text_width(K_PM_BTNS[bi], 1.16f);
-                draw_text_shadow(hud_gfx, bx + (bw - tw) * 0.5f, by + 11.0f, 1.16f, ui_theme::TEXT_PRI, K_PM_BTNS[bi]);
+                draw_text_shadow(hud_gfx, br.x + (br.w - tw) * 0.5f, br.y + 11.0f, 1.16f, ui_theme::TEXT_PRI, K_PM_BTNS[bi]);
             }
         }
-        if (settings_modal_open) {
+        if (ui_state.is_modal(app::OverlayModal::Settings)) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
-            const float sw = 480.0f, sh = 340.0f;
-            const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
-            const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
-            const float vx = sx0 + 230.0f;
-            draw_aoe_panel(hud_gfx, sx0, sy0, sw, sh, ui_theme::ACCENT, ui_theme::SURFACE);
-            draw_text_shadow(hud_gfx, sx0 + 22.0f, sy0 + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SETTINGS");
-            draw_close_x_btn(hud_gfx, sx0 + sw - 36.0f, sy0 + 10.0f, mouse_x, mouse_y);
-            auto draw_srow = [&](float ry, const char* lbl, int pct) {
+            draw_aoe_panel(hud_gfx, settings_lay.panel.x, settings_lay.panel.y, settings_lay.panel.w, settings_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_text_shadow(hud_gfx, settings_lay.panel.x + 22.0f, settings_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SETTINGS");
+            draw_close_x_btn(hud_gfx, settings_lay.close_x.x, settings_lay.close_x.y, mouse_x, mouse_y);
+            auto draw_srow = [&](const app::SettingsVolumeRow& sr, const char* lbl, int pct) {
                 char buf[32]{};
                 std::snprintf(buf, sizeof(buf), "%d%%", pct);
-                draw_text_shadow(hud_gfx, sx0 + 24.0f, ry + 6.0f, 1.12f, ui_theme::TEXT_SEC, lbl);
-                const bool hm = HudRenderer::hit_test(mouse_x, mouse_y, vx, ry, 36.0f, 26.0f);
-                const bool hp = HudRenderer::hit_test(mouse_x, mouse_y, vx + 140.0f, ry, 36.0f, 26.0f);
-                hud_gfx.panel(vx, ry, 36.0f, 26.0f, hm ? ui_theme::HOVER : ui_theme::ELEVATED, hm ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
-                draw_text_shadow(hud_gfx, vx + 13.0f, ry + 6.0f, 1.15f, ui_theme::TEXT_PRI, "-");
-                // Visual volume track + numeric readout
-                hud_gfx.rect(vx + 44.0f, ry + 18.0f, 88.0f, 4.0f, ui_theme::CANVAS);
-                hud_gfx.rect(vx + 44.0f, ry + 18.0f, 88.0f * std::clamp(static_cast<float>(pct) / 100.0f, 0.0f, 1.0f), 4.0f, ui_theme::ACCENT);
-                draw_text_shadow(hud_gfx, vx + 68.0f, ry + 2.0f, 1.06f, ui_theme::ACCENT, buf);
-                hud_gfx.panel(vx + 140.0f, ry, 36.0f, 26.0f, hp ? ui_theme::HOVER : ui_theme::ELEVATED, hp ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
-                draw_text_shadow(hud_gfx, vx + 153.0f, ry + 6.0f, 1.15f, ui_theme::TEXT_PRI, "+");
+                draw_text_shadow(hud_gfx, settings_lay.panel.x + 24.0f, sr.row_y + 6.0f, 1.12f, ui_theme::TEXT_SEC, lbl);
+                const bool hm = sr.minus_btn.contains(mouse_x, mouse_y);
+                const bool hp = sr.plus_btn.contains(mouse_x, mouse_y);
+                hud_gfx.panel(sr.minus_btn.x, sr.minus_btn.y, sr.minus_btn.w, sr.minus_btn.h, hm ? ui_theme::HOVER : ui_theme::ELEVATED, hm ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
+                draw_text_shadow(hud_gfx, sr.minus_btn.x + 13.0f, sr.minus_btn.y + 6.0f, 1.15f, ui_theme::TEXT_PRI, "-");
+                hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w, sr.track.h, ui_theme::CANVAS);
+                hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w * std::clamp(static_cast<float>(pct) / 100.0f, 0.0f, 1.0f), sr.track.h, ui_theme::ACCENT);
+                draw_text_shadow(hud_gfx, settings_lay.value_x + 68.0f, sr.row_y + 2.0f, 1.06f, ui_theme::ACCENT, buf);
+                hud_gfx.panel(sr.plus_btn.x, sr.plus_btn.y, sr.plus_btn.w, sr.plus_btn.h, hp ? ui_theme::HOVER : ui_theme::ELEVATED, hp ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
+                draw_text_shadow(hud_gfx, sr.plus_btn.x + 13.0f, sr.plus_btn.y + 6.0f, 1.15f, ui_theme::TEXT_PRI, "+");
             };
-            draw_srow(sy0 + 70.0f,  "MASTER VOLUME:", static_cast<int>(setting_master_vol * 100.0f + 0.5f));
-            draw_srow(sy0 + 114.0f, "MUSIC VOLUME:",  static_cast<int>(setting_music_vol  * 100.0f + 0.5f));
-            draw_srow(sy0 + 158.0f, "SFX VOLUME:",    static_cast<int>(setting_sfx_vol    * 100.0f + 0.5f));
-            draw_text_shadow(hud_gfx, sx0 + 24.0f, sy0 + 208.0f, 1.12f, ui_theme::TEXT_SEC, "EDGE SCROLL:");
-            const bool he = HudRenderer::hit_test(mouse_x, mouse_y, vx, sy0 + 202.0f, 176.0f, 26.0f);
-            hud_gfx.panel(vx, sy0 + 202.0f, 176.0f, 26.0f, he ? ui_theme::HOVER : ui_theme::ELEVATED,
+            draw_srow(settings_lay.vol_rows[0], "MASTER VOLUME:", static_cast<int>(setting_master_vol * 100.0f + 0.5f));
+            draw_srow(settings_lay.vol_rows[1], "MUSIC VOLUME:",  static_cast<int>(setting_music_vol  * 100.0f + 0.5f));
+            draw_srow(settings_lay.vol_rows[2], "SFX VOLUME:",    static_cast<int>(setting_sfx_vol    * 100.0f + 0.5f));
+            draw_text_shadow(hud_gfx, settings_lay.panel.x + 24.0f, settings_lay.edge_scroll_btn.y + 6.0f, 1.12f, ui_theme::TEXT_SEC, "EDGE SCROLL:");
+            const bool he = settings_lay.edge_scroll_btn.contains(mouse_x, mouse_y);
+            hud_gfx.panel(settings_lay.edge_scroll_btn.x, settings_lay.edge_scroll_btn.y, settings_lay.edge_scroll_btn.w, settings_lay.edge_scroll_btn.h, he ? ui_theme::HOVER : ui_theme::ELEVATED,
                           setting_edge_scroll ? ui_theme::EMERALD : ui_theme::BORDER, 1.0f);
-            draw_text_shadow(hud_gfx, vx + 58.0f, sy0 + 208.0f, 1.10f,
+            draw_text_shadow(hud_gfx, settings_lay.edge_scroll_btn.x + 58.0f, settings_lay.edge_scroll_btn.y + 6.0f, 1.10f,
                              setting_edge_scroll ? ui_theme::EMERALD : ui_theme::TEXT_MUTED, setting_edge_scroll ? "ENABLED" : "DISABLED");
             char csbuf[32]{};
             std::snprintf(csbuf, sizeof(csbuf), "%.2fx", setting_cam_speed);
-            draw_text_shadow(hud_gfx, sx0 + 24.0f, sy0 + 252.0f, 1.12f, ui_theme::TEXT_SEC, "CAMERA SPEED:");
-            const bool hc = HudRenderer::hit_test(mouse_x, mouse_y, vx, sy0 + 246.0f, 176.0f, 26.0f);
-            hud_gfx.panel(vx, sy0 + 246.0f, 176.0f, 26.0f, hc ? ui_theme::HOVER : ui_theme::ELEVATED, hc ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
-            draw_text_shadow(hud_gfx, vx + 68.0f, sy0 + 252.0f, 1.10f, ui_theme::ACCENT, csbuf);
-            const bool hcl = HudRenderer::hit_test(mouse_x, mouse_y, sx0 + 150.0f, sy0 + sh - 50.0f, 180.0f, 34.0f);
-            hud_gfx.panel(sx0 + 150.0f, sy0 + sh - 50.0f, 180.0f, 34.0f,
+            draw_text_shadow(hud_gfx, settings_lay.panel.x + 24.0f, settings_lay.cam_speed_btn.y + 6.0f, 1.12f, ui_theme::TEXT_SEC, "CAMERA SPEED:");
+            const bool hc = settings_lay.cam_speed_btn.contains(mouse_x, mouse_y);
+            hud_gfx.panel(settings_lay.cam_speed_btn.x, settings_lay.cam_speed_btn.y, settings_lay.cam_speed_btn.w, settings_lay.cam_speed_btn.h, hc ? ui_theme::HOVER : ui_theme::ELEVATED, hc ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
+            draw_text_shadow(hud_gfx, settings_lay.cam_speed_btn.x + 68.0f, settings_lay.cam_speed_btn.y + 6.0f, 1.10f, ui_theme::ACCENT, csbuf);
+            const bool hcl = settings_lay.close_btn.contains(mouse_x, mouse_y);
+            hud_gfx.panel(settings_lay.close_btn.x, settings_lay.close_btn.y, settings_lay.close_btn.w, settings_lay.close_btn.h,
                           hcl ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f}, ui_theme::ACCENT, 1.5f);
-            draw_text_shadow(hud_gfx, sx0 + 210.0f, sy0 + sh - 40.0f, 1.18f, ui_theme::TEXT_PRI, "CLOSE");
+            draw_text_shadow(hud_gfx, settings_lay.close_btn.x + 60.0f, settings_lay.close_btn.y + 10.0f, 1.18f, ui_theme::TEXT_PRI, "CLOSE");
         }
-        if (saveload_modal_open) {
+        if (ui_state.is_modal(app::OverlayModal::SaveLoad)) {
             hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
-            const float sw = 520.0f, sh = 380.0f;
-            const float sx0 = (static_cast<float>(win_w) - sw) * 0.5f;
-            const float sy0 = (static_cast<float>(win_h) - sh) * 0.5f;
-            draw_aoe_panel(hud_gfx, sx0, sy0, sw, sh, ui_theme::ACCENT, ui_theme::SURFACE);
-            draw_text_shadow(hud_gfx, sx0 + 22.0f, sy0 + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SAVE / LOAD MATCH (LZ4)");
-            draw_close_x_btn(hud_gfx, sx0 + sw - 36.0f, sy0 + 10.0f, mouse_x, mouse_y);
+            draw_aoe_panel(hud_gfx, saveload_lay.panel.x, saveload_lay.panel.y, saveload_lay.panel.w, saveload_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
+            draw_text_shadow(hud_gfx, saveload_lay.panel.x + 22.0f, saveload_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SAVE / LOAD MATCH (LZ4)");
+            draw_close_x_btn(hud_gfx, saveload_lay.close_x.x, saveload_lay.close_x.y, mouse_x, mouse_y);
             for (u32 si = 0u; si < 6u; ++si) {
-                const float ry = sy0 + 66.0f + static_cast<float>(si) * 42.0f;
+                const auto& sr = saveload_lay.slots[si];
                 FILE* tf = std::fopen(K_SAVE_SLOTS[si], "rb");
                 const bool exists = (tf != nullptr);
                 if (tf) std::fclose(tf);
-                hud_gfx.rect(sx0 + 18.0f, ry - 2.0f, sw - 36.0f, 32.0f, ui_theme::ELEVATED);
-                hud_gfx.rect_outline(sx0 + 18.0f, ry - 2.0f, sw - 36.0f, 32.0f, 1.0f, ui_theme::BORDER);
+                hud_gfx.rect(sr.row_bg.x, sr.row_bg.y, sr.row_bg.w, sr.row_bg.h, ui_theme::ELEVATED);
+                hud_gfx.rect_outline(sr.row_bg.x, sr.row_bg.y, sr.row_bg.w, sr.row_bg.h, 1.0f, ui_theme::BORDER);
                 char slbl[64]{};
                 std::snprintf(slbl, sizeof(slbl), "%s  [%s]", K_SAVE_SLOTS[si], exists ? "SAVED" : "EMPTY");
-                draw_text_shadow(hud_gfx, sx0 + 26.0f, ry + 7.0f, 1.06f,
+                draw_text_shadow(hud_gfx, sr.row_bg.x + 8.0f, sr.row_y + 7.0f, 1.06f,
                                  exists ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED, slbl);
-                const bool hs = HudRenderer::hit_test(mouse_x, mouse_y, sx0 + 300.0f, ry, 92.0f, 28.0f);
-                hud_gfx.panel(sx0 + 300.0f, ry, 92.0f, 28.0f,
+                const bool hs = sr.save_btn.contains(mouse_x, mouse_y);
+                hud_gfx.panel(sr.save_btn.x, sr.save_btn.y, sr.save_btn.w, sr.save_btn.h,
                               hs ? Vec4{0.10f, 0.25f, 0.17f, 0.98f} : Vec4{0.07f, 0.18f, 0.12f, 0.95f},
                               hs ? ui_theme::EMERALD : Vec4{0.204f, 0.827f, 0.478f, 0.65f}, 1.0f);
-                draw_text_shadow(hud_gfx, sx0 + 328.0f, ry + 7.0f, 1.08f, ui_theme::TEXT_PRI, "SAVE");
-                const bool hl = exists && HudRenderer::hit_test(mouse_x, mouse_y, sx0 + 402.0f, ry, 92.0f, 28.0f);
-                hud_gfx.panel(sx0 + 402.0f, ry, 92.0f, 28.0f,
+                draw_text_shadow(hud_gfx, sr.save_btn.x + 28.0f, sr.save_btn.y + 7.0f, 1.08f, ui_theme::TEXT_PRI, "SAVE");
+                const bool hl = exists && sr.load_btn.contains(mouse_x, mouse_y);
+                hud_gfx.panel(sr.load_btn.x, sr.load_btn.y, sr.load_btn.w, sr.load_btn.h,
                               exists ? (hl ? ui_theme::HOVER : ui_theme::SURFACE) : ui_theme::CANVAS,
                               exists ? (hl ? ui_theme::ACCENT : ui_theme::ACCENT_DIM) : ui_theme::BORDER, 1.0f);
-                draw_text_shadow(hud_gfx, sx0 + 430.0f, ry + 7.0f, 1.08f,
+                draw_text_shadow(hud_gfx, sr.load_btn.x + 28.0f, sr.load_btn.y + 7.0f, 1.08f,
                                  exists ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED, "LOAD");
             }
-            const bool hcl = HudRenderer::hit_test(mouse_x, mouse_y, sx0 + 170.0f, sy0 + sh - 46.0f, 180.0f, 32.0f);
-            hud_gfx.panel(sx0 + 170.0f, sy0 + sh - 46.0f, 180.0f, 32.0f,
+            const bool hcl = saveload_lay.close_btn.contains(mouse_x, mouse_y);
+            hud_gfx.panel(saveload_lay.close_btn.x, saveload_lay.close_btn.y, saveload_lay.close_btn.w, saveload_lay.close_btn.h,
                           hcl ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f}, ui_theme::ACCENT, 1.5f);
-            draw_text_shadow(hud_gfx, sx0 + 230.0f, sy0 + sh - 37.0f, 1.16f, ui_theme::TEXT_PRI, "CLOSE");
+            draw_text_shadow(hud_gfx, saveload_lay.close_btn.x + 60.0f, saveload_lay.close_btn.y + 9.0f, 1.16f, ui_theme::TEXT_PRI, "CLOSE");
         }
         hud_gfx.flush(shader_lib);
 

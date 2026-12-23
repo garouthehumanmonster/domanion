@@ -433,6 +433,23 @@ if(MINGW)
     target_link_options(ron_soak PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
 endif()
 
+# Ticket T0.4 (VS-03): App State & Single-Source UI Modal Layout Library (ron_app)
+add_library(ron_app STATIC
+    src/app/ui_modals.cpp
+)
+target_include_directories(ron_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(ron_app PRIVATE
+    -Wall -Wextra -Wpedantic -Wshadow -Werror=return-type
+    -march=x86-64-v2 -fno-strict-aliasing
+    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<NOT:$<CONFIG:Debug>>:-O3 -fomit-frame-pointer>
+)
+target_compile_definitions(ron_app PRIVATE
+    $<$<CONFIG:Debug>:RON_DEBUG=1>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG RON_DEBUG=0>
+)
+target_link_libraries(ron_app PUBLIC ron_bridge ron_sim ron_core)
+
 # Gate 25-30: Playable 3D RTS Game Executable (dominion)
 add_executable(dominion src/app/dominion_main.cpp)
 target_include_directories(dominion PRIVATE
@@ -450,7 +467,7 @@ target_compile_definitions(dominion PRIVATE
     $<$<NOT:$<CONFIG:Debug>>:NDEBUG RON_DEBUG=0>
     RON_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
-target_link_libraries(dominion PRIVATE ron_render ron_bridge ron_sim glad SDL3::SDL3-static ron_core ron_assets)
+target_link_libraries(dominion PRIVATE ron_app ron_render ron_bridge ron_sim glad SDL3::SDL3-static ron_core ron_assets)
 if(WIN32)
     target_link_libraries(dominion PRIVATE winmm imm32 setupapi version ole32 oleaut32 gdi32 user32 shell32 advapi32)
 endif()

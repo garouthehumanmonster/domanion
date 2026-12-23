@@ -142,7 +142,11 @@ target_link_libraries(ron_assets PUBLIC ron_core)
 set(RON_BRIDGE_SOURCES
     src/bridge/step_accumulator.cpp
     src/bridge/sim_bridge.cpp
-    src/bridge/hud_audio.cpp
+    src/bridge/audio_mixer.cpp
+    src/bridge/selection_state.cpp
+    src/bridge/order_dispatch.cpp
+    src/bridge/command_card.cpp
+    src/bridge/command_tooltip.cpp
     src/bridge/replay_save.cpp
     src/bridge/campaign_ctw.cpp
 )

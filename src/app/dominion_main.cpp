@@ -635,69 +635,63 @@ static void populate_world_props(
     }
 }
 
-static void stamp_world_decals(WorldOverlays& overlays, const BuildingStore& bs, const ResourceNodeStore& rns) {
+static void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& snap) {
     // Cobblestone plazas under CityCenters/Markets, golden furrowed wheat fields under Farms,
     // packed-dirt trade/approach roads to mines/camps/resource nodes, and dark oil seep pads
-    for (u32 b = 0u; b < bs.active_count; ++b) {
-        const float bx = bridge::fx32_to_f32(bs.pos[b].x);
-        const float bz = bridge::fx32_to_f32(bs.pos[b].z);
-        const auto bt = static_cast<BuildingType>(bs.type_id[b]);
+    for (u32 b = 0u; b < snap.building_count; ++b) {
+        const auto& rb = snap.buildings[b];
+        const auto bt = static_cast<BuildingType>(rb.type_id);
         if (bt == BuildingType::CityCenter) {
-            overlays.stamp_city_plaza(bx, bz, 30.0f, 0.94f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 30.0f, 0.94f);
         } else if (bt == BuildingType::Market) {
-            overlays.stamp_city_plaza(bx, bz, 18.0f, 0.88f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 18.0f, 0.88f);
         } else if (bt == BuildingType::Farm) {
-            overlays.stamp_farm_plot(bx, bz, 18.0f, 0.94f);
+            overlays.stamp_farm_plot(rb.x, rb.z, 18.0f, 0.94f);
         } else if (bt == BuildingType::Barracks || bt == BuildingType::Fort) {
-            overlays.stamp_city_plaza(bx, bz, 14.0f, 0.80f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 14.0f, 0.80f);
         } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
-            overlays.stamp_city_plaza(bx, bz, 10.5f, 0.52f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 10.5f, 0.52f);
         }
     }
-    // Dark bubbling oil seep basins & industrial pads under OilField nodes
     u32 oil_seq = 9000u;
-    for (u32 r = 0u; r < rns.active_count; ++r) {
-        if (rns.amount_remaining[r] == 0u) continue;
-        if (rns.kind[r] == static_cast<u8>(ResourceNodeKind::OilField)) {
-            const float rx = bridge::fx32_to_f32(rns.pos_xz[r].x);
-            const float rz = bridge::fx32_to_f32(rns.pos_xz[r].z);
-            overlays.stamp_city_plaza(rx, rz, 10.5f, 0.44f);
+    for (u32 r = 0u; r < snap.resource_node_count; ++r) {
+        const auto& rn = snap.resource_nodes[r];
+        if (rn.amount == 0u) continue;
+        if (rn.kind == static_cast<u8>(ResourceNodeKind::OilField)) {
+            overlays.stamp_city_plaza(rn.x, rn.z, 10.5f, 0.44f);
             (void)overlays.craters().enqueue(CraterSplat{
-                rx, rz, 8.0f, 0.35f, 0.92f, 1.10f, oil_seq++, 0u });
+                rn.x, rn.z, 8.0f, 0.35f, 0.92f, 1.10f, oil_seq++, 0u });
         }
     }
-    // Connect each player's CityCenters to Markets/Barracks/Universities (cobble) and Mines/Camps/nearby nodes (worn dirt)
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         float cx = 0.0f, cz = 0.0f;
         bool has_city = false;
-        for (u32 b = 0u; b < bs.active_count; ++b) {
-            if (bs.player_id[b] == pid && static_cast<BuildingType>(bs.type_id[b]) == BuildingType::CityCenter) {
-                cx = bridge::fx32_to_f32(bs.pos[b].x);
-                cz = bridge::fx32_to_f32(bs.pos[b].z);
+        for (u32 b = 0u; b < snap.building_count; ++b) {
+            if (snap.buildings[b].player_id == pid && static_cast<BuildingType>(snap.buildings[b].type_id) == BuildingType::CityCenter) {
+                cx = snap.buildings[b].x;
+                cz = snap.buildings[b].z;
                 has_city = true;
                 break;
             }
         }
         if (!has_city) continue;
-        for (u32 b = 0u; b < bs.active_count; ++b) {
-            if (bs.player_id[b] != pid) continue;
-            const auto bt = static_cast<BuildingType>(bs.type_id[b]);
-            const float bx = bridge::fx32_to_f32(bs.pos[b].x);
-            const float bz = bridge::fx32_to_f32(bs.pos[b].z);
+        for (u32 b = 0u; b < snap.building_count; ++b) {
+            if (snap.buildings[b].player_id != pid) continue;
+            const auto bt = static_cast<BuildingType>(snap.buildings[b].type_id);
+            const float bx = snap.buildings[b].x;
+            const float bz = snap.buildings[b].z;
             if (bt == BuildingType::Market || bt == BuildingType::Barracks || bt == BuildingType::University) {
                 overlays.stamp_road_segment(cx, cz, bx, bz, 6.5f, 0.84f);
             } else if (bt == BuildingType::Mine || bt == BuildingType::LumberCamp || bt == BuildingType::OilWell) {
                 overlays.stamp_road_segment(cx, cz, bx, bz, 5.2f, 0.54f);
             }
         }
-        for (u32 r = 0u; r < rns.active_count; ++r) {
-            if (rns.amount_remaining[r] == 0u) continue;
-            const float rx = bridge::fx32_to_f32(rns.pos_xz[r].x);
-            const float rz = bridge::fx32_to_f32(rns.pos_xz[r].z);
-            const float dx = rx - cx;
-            const float dz = rz - cz;
+        for (u32 r = 0u; r < snap.resource_node_count; ++r) {
+            if (snap.resource_nodes[r].amount == 0u) continue;
+            const float dx = snap.resource_nodes[r].x - cx;
+            const float dz = snap.resource_nodes[r].z - cz;
             if (dx * dx + dz * dz <= 185.0f * 185.0f) {
-                overlays.stamp_road_segment(cx, cz, rx, rz, 4.8f, 0.52f);
+                overlays.stamp_road_segment(cx, cz, snap.resource_nodes[r].x, snap.resource_nodes[r].z, 4.8f, 0.52f);
             }
         }
     }
@@ -1488,7 +1482,7 @@ int main(int argc, char** argv) {
         return 6;
     }
 
-    stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
+    stamp_world_decals(overlays, sim_bridge.front());
     reveal_initial_capital(overlays, p0_x, p0_z);
 
     CameraRts cam;
@@ -1677,7 +1671,7 @@ int main(int argc, char** argv) {
                     bridge::ctw_apply_battle_bonuses(ctw_state, ctw_state.active_target_territory, world);
                 }
                 overlays.set_territory_owner(world.state().territory_owner);
-                stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
+                stamp_world_decals(overlays, sim_bridge.front());
                 reveal_initial_capital(overlays, p0_x, p0_z);
                 sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
                 camera_init(cam, p0_x, p0_z, 0.42f, 68.0f);
@@ -2886,9 +2880,9 @@ int main(int argc, char** argv) {
         mat4_inverse(view_proj, last_inv_vp);
         const Vec3 eye = camera_eye(cam, &sampler);
 
-        if (world.state().buildings.active_count != last_decal_bldg_count) {
-            stamp_world_decals(overlays, world.state().buildings, world.state().resource_nodes);
-            last_decal_bldg_count = world.state().buildings.active_count;
+        if (snap.building_count != last_decal_bldg_count) {
+            stamp_world_decals(overlays, snap);
+            last_decal_bldg_count = snap.building_count;
         }
         {
             const auto wt = static_cast<WeatherType>(snap.weather_type);
@@ -3350,11 +3344,7 @@ int main(int argc, char** argv) {
         for (u32 r = 0u; r < snap.resource_node_count; ++r) {
             const auto& rn = snap.resource_nodes[r];
             if (rn.amount == 0u) continue;
-            if (fog_enabled) {
-                const Vec2fx rn_xz{ fx32::from_raw(static_cast<i32>(rn.x * 65536.0f)),
-                                    fx32::from_raw(static_cast<i32>(rn.z * 65536.0f)) };
-                if (!world.state().fow.is_explored(0u, rn_xz)) continue;
-            }
+            if (fog_enabled && !snap.is_fog_explored(rn.x, rn.z)) continue;
             const float wy = sampler.height_m(rn.x, rn.z) + 2.5f;
             float sx = 0.0f, sy = 0.0f;
             if (!project_world_to_screen(last_vp, rn.x, wy, rn.z, win_w, win_h, sx, sy)) continue;
@@ -4473,19 +4463,16 @@ int main(int argc, char** argv) {
 
             // Active Patriot Hero readout
             bool has_patriot = false;
-            i32 patriot_hp = 0;
-            const auto& es = world.entities();
-            for (u32 d = 0u; d < es.active_count; ++d) {
-                if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
-                if (es.player_id[d] == 0u && es.archetype_id[d] == ARCHETYPE_PATRIOT) {
+            for (u32 d = 0u; d < snap.entity_count; ++d) {
+                const auto& ei = snap.entities[d];
+                if (ei.owner() == 0u && ei.model() == bridge::MODEL_ID_PATRIOT) {
                     has_patriot = true;
-                    patriot_hp = es.hp[d];
                     break;
                 }
             }
             char pbuf[96]{};
             if (has_patriot) {
-                std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: FIELDED (HP %d)  +15%% NATION AURA", patriot_hp);
+                std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: FIELDED  +15%% NATION AURA");
             } else {
                 std::snprintf(pbuf, sizeof(pbuf), "ACTIVE PATRIOT HERO: NONE - ENACT A GOVERNMENT TO SPAWN PATRIOT");
             }

@@ -252,6 +252,14 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     u32  player_capital_countdown[8]{};
     u16  player_gatherers[8][6]{};
     u8   wonder_owner[16]{}; // 0xFF = unbuilt, 0..7 = owner player_id
+
+    bool is_fog_explored(float wx, float wz) const noexcept {
+        const i32 cx = static_cast<i32>(wx * (static_cast<float>(BRIDGE_OVERLAY_DIM) / 4096.0f));
+        const i32 cz = static_cast<i32>(wz * (static_cast<float>(BRIDGE_OVERLAY_DIM) / 4096.0f));
+        const u32 ux = (cx < 0) ? 0u : ((cx >= static_cast<i32>(BRIDGE_OVERLAY_DIM)) ? (BRIDGE_OVERLAY_DIM - 1u) : static_cast<u32>(cx));
+        const u32 uz = (cz < 0) ? 0u : ((cz >= static_cast<i32>(BRIDGE_OVERLAY_DIM)) ? (BRIDGE_OVERLAY_DIM - 1u) : static_cast<u32>(cz));
+        return fog_vis[uz * BRIDGE_OVERLAY_DIM + ux] >= 128u;
+    }
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

@@ -75,6 +75,7 @@ set(RON_SIM_SOURCES
     src/sim/entity_soa.cpp
     src/sim/command_bus.cpp
     src/sim/sim_world.cpp
+    src/sim/sim_match_tick.cpp
     src/sim/game_db.cpp
     src/sim/spatial_grid.cpp
     src/sim/flowfield.cpp

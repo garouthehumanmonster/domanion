@@ -35,3 +35,21 @@ World overlays: territory owner 512² (8 m cells) -> JFA SDF 1024² (seed points
 Entities: render-side EntityInstance (64 B) -> compute cull (frustum + projected-size, LOD by pixel radius, bucket = model*3+lod) -> prefix scan builds DrawElementsIndirect commands -> scatter writes the visible list -> ONE glMultiDrawElementsIndirect. Vertex shader reads visible[gl_BaseInstance+gl_InstanceID]; VAT frames give per-part 3x4 matrices. Interpolation prev->curr uses alpha in EntityUbo. Entities are drawn after terrain and BEFORE the ocean. The sim never reads entity render data. Contracts are in docs/render_contracts.md and docs/gate12_contract_notes.md.
 
 Lighting & World Marks (Gate 13): 4-cascade Reverse-Z CSM (2048x2048x4 D32F, GL_COMPARE_REF_TO_TEXTURE, GL_GREATER) + 48-step terrain heightmap raymarch shadows (1100 m reach, 0.5 m bias) + Cook-Torrance PBR-lite shading (sky/ground hemisphere ambient) compiled under RON_LIT. World Marks (1024x512 RGBA8 MSDF atlas icons + health bars) render after tonemap into the LDR target in display-space RGB with depth test off. Contracts: docs/render_contracts.md and docs/gate13_contract_notes.md.
+
+## 6. Architecture, Scope & Playtest Guardrails (ENFORCED — ADR-001 / OPS-001)
+1. **File-Size Ratchet (Automated in `tools/gate_check.py`)**:
+   - No new or normal `.cpp`/`.hpp`/`.h`/`.c` file in `src/` may exceed `800` LOC.
+   - Grandfathered oversized files (`src/app/dominion_main.cpp`, `src/sim/buildings_tech.cpp`, `src/bridge/hud_audio.cpp`, `src/bridge/sim_bridge.cpp`, `src/sim/economy_territory.cpp`, `src/sim/sim_world.cpp`) may ONLY shrink or stay equal in LOC—never grow. Lower each ratchet cap after every extraction commit.
+2. **Single-Layer Commits & Diff Budget**:
+   - One commit may touch at most ONE layer (`src/sim/`, `src/render/`, `src/bridge/`, `src/app/`, `src/dev/`, or `tools/`) and `<= 400` net changed lines, unless updating a shared header contract.
+   - Commit messages must use `<scope>: <imperative verb> <what>` (never vague dumps like `did stuff` or `sprints 5-8`).
+3. **Vertical Slice Freeze (M0 -> M1)**:
+   - Until the Ancient->Classical 5-minute skirmish passes human playtest (M1 exit gate), do NOT edit `tools/*_baker/`, Ages III–VIII, Nations 3–12, Wonders, Governments/Patriots, Naval/Air/Nukes, or Sprint 17 weather/carrier systems.
+   - Active creative soul: *The Living War-Table Atlas* (`GDD-001`). Every visual/UI/unit change must pass the 5-question Soul Test.
+4. **Strict Sim/Render/App/Dev Boundaries**:
+   - After Ticket `T0.2`, `src/app/` must never call individual `step_*_tick()` functions—only `SimWorld::step_match_tick()`.
+   - Render and UI code must read `RenderSnapshot` only, never `world.state()`.
+   - `ron_sim` and `ron_render` must NEVER `#include` Dear ImGui (`ron_dev` is strictly `#ifdef RON_DEV_TOOLS`).
+5. **1-Page Spec & Mandatory Human Playtest Gate**:
+   - Every ticket begins with a `<= 40`-line spec in `.specs/VS-XX-<name>.md` naming allowed files, frozen non-goals, and the 60-second verification step.
+   - AI agents NEVER mark gameplay, UI, or rendering tasks "Done"—only **"Ready for Playtest"** after `python tools/gate_check.py` exits `0`.

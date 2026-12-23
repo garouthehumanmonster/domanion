@@ -52,6 +52,17 @@ BINDING_PREFIXES = ("BIND_UBO_", "BIND_SSBO_", "TEX_", "IMG_")
 TEX_UNIT_CAP = 32
 IMG_UNIT_CAP = 8
 
+FILE_LOC_DEFAULT_CAP = 800
+FILE_LOC_RATCHET: dict[str, int] = {
+    "src/app/dominion_main.cpp": 4953,
+    "src/sim/buildings_tech.cpp": 2386,
+    "src/bridge/hud_audio.cpp": 2350,
+    "src/bridge/sim_bridge.cpp": 945,
+    "src/sim/economy_territory.cpp": 862,
+    "src/sim/sim_world.cpp": 842,
+}
+FORBIDDEN_IMGUI_INCLUDE_RE = re.compile(r'#\s*include\s+[<"](?:[^>"]*/)?imgui')
+
 BUILD_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 120
 
@@ -421,6 +432,38 @@ def parse_gl_bindings(path: pathlib.Path) -> tuple[dict[str, list[tuple[str, int
         groups[prefix].append((name, slot))
 
     return groups, errors
+
+
+def stage_file_ratchet() -> StageResult:
+    t0 = time.monotonic()
+    violations: list[str] = []
+    src_root = REPO_ROOT / "src"
+    checked = 0
+    if src_root.exists():
+        for path in sorted(src_root.rglob("*")):
+            if not path.is_file() or path.suffix not in CPP_EXTENSIONS:
+                continue
+            checked += 1
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            loc = len(raw.splitlines())
+            cap = FILE_LOC_RATCHET.get(rel, FILE_LOC_DEFAULT_CAP)
+            if loc > cap:
+                kind = "ratchet" if rel in FILE_LOC_RATCHET else "default"
+                violations.append(f"{rel}: {loc} LOC exceeds {kind} cap ({cap})")
+            if rel.startswith(("src/sim/", "src/render/")) and FORBIDDEN_IMGUI_INCLUDE_RE.search(raw):
+                violations.append(f"{rel}: forbidden Dear ImGui include in sim/render layer")
+
+    dt = time.monotonic() - t0
+    if violations:
+        capsule = build_capsule("FILE_RATCHET VIOLATIONS (lower LOC or extract module)", violations)
+        return StageResult("FILE_RATCHET", "FAIL", f"{len(violations)} file ratchet violation(s)", dt, capsule)
+    return StageResult(
+        "FILE_RATCHET",
+        "PASS",
+        f"{checked} src files within LOC caps ({len(FILE_LOC_RATCHET)} grandfathered ratchets active)",
+        dt,
+    )
 
 
 def stage_bindings() -> StageResult:
@@ -837,6 +880,8 @@ def main() -> int:
         return True
 
     ok = record(stage_lint())
+    if ok:
+        ok = record(stage_file_ratchet())
     if ok:
         ok = record(stage_manifest_sync())
     if ok:

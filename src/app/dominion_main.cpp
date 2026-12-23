@@ -2783,50 +2783,29 @@ int main(int argc, char** argv) {
         }
         sfx_mixer.set_music_age(sim_bridge.front().player_age[0]);
         if (!paused && !main_menu_open && !pause_menu_open && sim_steps > 0u && sim_bridge.front().match_over == 0u) {
-            CombatTickStats cstats{};
-            WarfareTickStats wstats{};
-            u32 ruins_claimed_batch = 0u;
+            MatchTickConfig tick_cfg{};
+            tick_cfg.ruleset = MatchRuleset::Full_RoN2026;
+            tick_cfg.active_players = static_cast<u8>(active_players);
+            tick_cfg.enable_ai = true;
+            MatchTickOutput tick_out{};
             for (u32 st = 0u; st < sim_steps; ++st) {
-                for (int pid = 1; pid < active_players; ++pid) {
-                    (void)ai_step_3tier_readonly(
-                        world.state(), static_cast<u8>(pid),
-                        world.state().current_tick, world.command_bus());
-                }
-                step_unit_weapons_tick(world.state().projectiles, world.entities(), world.spatial_grid(), cstats,
-                                       &world.state().strategic, world.state().players, world.game_db(), &world.state().battlefield);
-                const CityCaptureResult cap_res = step_city_capture_and_garrison_tick(
-                    world.state().buildings, world.entities(), world.state().projectiles,
-                    world.spatial_grid(), world.state().current_tick, cstats);
-                if (cap_res.captured_count > 0u) {
-                    if (cap_res.last_new_owner == 0u) {
-                        toast.show("CITY CAPTURED! TERRITORY EXPANDED!", Vec4{0.35f, 1.0f, 0.45f, 1.0f}, 3.5f);
-                    } else if (cap_res.last_old_owner == 0u) {
-                        toast.show("CITY LOST TO ENEMY FORCES!", Vec4{1.0f, 0.28f, 0.22f, 1.0f}, 3.5f);
-                    }
-                }
-                step_modern_warfare_tick(world.entities(), world.state().projectiles, world.spatial_grid(), world.state().current_tick, wstats);
-                world.step_tick(job_sys);
-                step_unit_separation_tick(world.entities(), world.spatial_grid(), world.state().buildings);
-
-                if ((world.state().current_tick % 20u) == 0u) {
-                    (void)apply_hostile_territory_attrition(world.entities(), world.state().territory_owner, world.state().players, &world.state().buildings, &world.state().battlefield);
-                    (void)step_supply_wagon_resupply_tick(world.entities());
-                    const CaravanTickResult ctr = step_trade_caravans_tick(
-                        world.entities(), world.state().buildings, world.state().players, world.state().techs);
-                    if (ctr.spawned > 0u) {
-                        toast.show("TRADE CARAVAN DEPLOYED (+WEALTH & FOOD PER TRIP)", Vec4{0.98f, 0.84f, 0.30f, 1.0f}, 2.8f);
-                    }
-                    (void)step_citizen_auto_gather_tick(world.entities(), world.state().resource_nodes);
-                    ruins_claimed_batch += step_resource_nodes_tick(world.state().resource_nodes, world.entities(), world.state().players);
-                    fow_update_tick(world.state().fow, world.entities(), world.state().buildings);
-                    strategic_evaluate_victory(world.state().strategic, world.entities(), world.state().buildings, world.state().players);
-                }
+                world.step_match_tick(job_sys, tick_cfg, tick_out);
                 if (!record_replay_path.empty() && (world.state().current_tick % 100u) == 0u) {
                     replay_checkpoints.emplace_back(world.state().current_tick, world.compute_state_hash());
                 }
             }
-
-            if (ruins_claimed_batch > 0u) {
+            const CombatTickStats& cstats = tick_out.combat_stats;
+            if (tick_out.captured_city_count > 0u) {
+                if (tick_out.last_city_new_owner == 0u) {
+                    toast.show("CITY CAPTURED! TERRITORY EXPANDED!", Vec4{0.35f, 1.0f, 0.45f, 1.0f}, 3.5f);
+                } else if (tick_out.last_city_old_owner == 0u) {
+                    toast.show("CITY LOST TO ENEMY FORCES!", Vec4{1.0f, 0.28f, 0.22f, 1.0f}, 3.5f);
+                }
+            }
+            if (tick_out.caravans_spawned > 0u) {
+                toast.show("TRADE CARAVAN DEPLOYED (+WEALTH & FOOD PER TRIP)", Vec4{0.98f, 0.84f, 0.30f, 1.0f}, 2.8f);
+            }
+            if (tick_out.ruins_claimed > 0u) {
                 toast.show("ANCIENT RUINS CLAIMED! +150 KNOW +150 WLTH", Vec4{0.98f, 0.85f, 0.25f, 1.0f}, 3.2f);
             }
 

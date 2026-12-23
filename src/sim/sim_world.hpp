@@ -51,6 +51,28 @@ static_assert(offsetof(SimState, players) % CACHE_LINE_BYTES == 0);
 static_assert(offsetof(SimState, territory_owner) % CACHE_LINE_BYTES == 0);
 static_assert(sizeof(SimState) % CACHE_LINE_BYTES == 0);
 
+
+enum class MatchRuleset : u8 {
+    VerticalSlice_AncientClassical = 0u,
+    Full_RoN2026                   = 1u,
+};
+
+struct MatchTickConfig {
+    MatchRuleset ruleset{MatchRuleset::Full_RoN2026};
+    u8           active_players{2u};
+    bool         enable_ai{true};
+};
+
+struct MatchTickOutput {
+    CombatTickStats  combat_stats{};
+    WarfareTickStats warfare_stats{};
+    u32              captured_city_count{0u};
+    u8               last_city_new_owner{0xFFu};
+    u8               last_city_old_owner{0xFFu};
+    u32              caravans_spawned{0u};
+    u32              ruins_claimed{0u};
+};
+
 // -------------------------------------------------------------------------
 // SimWorld: 20 Hz Deterministic Simulation Manager
 // -------------------------------------------------------------------------
@@ -61,6 +83,7 @@ public:
     Result<void> init(MemoryArena& match_arena, u64 match_seed) noexcept;
 
     void step_tick(JobSystem& js, Profiler* profiler = nullptr) noexcept;
+    void step_match_tick(JobSystem& js, const MatchTickConfig& cfg, MatchTickOutput& out, Profiler* profiler = nullptr) noexcept;
     u64 compute_state_hash() const noexcept;
 
     Result<std::span<u8>> save_snapshot_lz4(MemoryArena& dst_arena) const noexcept;

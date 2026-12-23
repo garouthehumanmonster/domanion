@@ -47,6 +47,7 @@ public:
     bool create(const GlContextDesc& desc) noexcept;
     void destroy() noexcept;
     void swap() noexcept;
+    bool capture_backbuffer_ppm(const char* path) const noexcept;
 
     SDL_Window* window() const noexcept { return window_; }
     int width() const noexcept { return width_; }

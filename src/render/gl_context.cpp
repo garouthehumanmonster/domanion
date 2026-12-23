@@ -2,6 +2,7 @@
 #include "core/assert_log.hpp"
 #include <cstring>
 #include <cstdio>
+#include <vector>
 
 namespace ron::render {
 
@@ -218,6 +219,26 @@ void GlContext::swap() noexcept {
     if (window_) {
         SDL_GL_SwapWindow(window_);
     }
+}
+
+bool GlContext::capture_backbuffer_ppm(const char* path) const noexcept {
+    if (!window_ || !path || path[0] == '\0') return false;
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+    if (pw <= 0 || ph <= 0) return false;
+    std::vector<u8> pixels(static_cast<size_t>(pw) * static_cast<size_t>(ph) * 3u);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0u);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, pw, ph, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    std::fprintf(f, "P6\n%d %d\n255\n", pw, ph);
+    const size_t row = static_cast<size_t>(pw) * 3u;
+    for (int y = ph - 1; y >= 0; --y) {
+        std::fwrite(pixels.data() + static_cast<size_t>(y) * row, 1, row, f);
+    }
+    std::fclose(f);
+    return true;
 }
 
 } // namespace ron::render

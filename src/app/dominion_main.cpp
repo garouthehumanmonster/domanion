@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
     u64 frames_limit = 0u;
     std::string record_replay_path;
     std::string scenario_name;
+    std::string capture_screen, capture_path;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -109,6 +110,7 @@ int main(int argc, char** argv) {
         else if (arg == "--frames" && i + 1 < argc) frames_limit = static_cast<u64>(std::strtoull(argv[++i], nullptr, 10));
         else if (arg == "--record-replay" && i + 1 < argc) record_replay_path = argv[++i];
         else if (arg == "--scenario" && i + 1 < argc) scenario_name = argv[++i];
+        else if (arg == "--capture-screen" && i + 2 < argc) { capture_screen = argv[++i]; capture_path = argv[++i]; }
     }
 
     EngineMemory engine_mem;
@@ -128,7 +130,8 @@ int main(int argc, char** argv) {
     desc.height = static_cast<int>(height);
     desc.title = "DOMINION 2026";
     desc.fullscreen_borderless = fullscreen;
-    desc.swap_interval = 1;
+    desc.hidden = !capture_path.empty();
+    desc.swap_interval = capture_path.empty() ? 1 : 0;
 #if defined(RON_DEBUG) && RON_DEBUG
     desc.debug = true;
 #endif
@@ -344,6 +347,17 @@ int main(int argc, char** argv) {
         camera_snap(cam, &sampler);
     }
     ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
+    if (!capture_screen.empty()) {
+        if (capture_screen == "main") ui_state.open_screen(app::ScreenState::MainMenu);
+        else if (capture_screen == "ctw") ui_state.open_screen(app::ScreenState::CtwMap);
+        else if (capture_screen == "pause") ui_state.open_modal(app::OverlayModal::Pause);
+        else if (capture_screen == "lobby") ui_state.open_modal(app::OverlayModal::Lobby);
+        else if (capture_screen == "settings") ui_state.open_modal(app::OverlayModal::Settings);
+        else if (capture_screen == "wonders") ui_state.open_modal(app::OverlayModal::Wonders);
+        else if (capture_screen == "tech") ui_state.open_modal(app::OverlayModal::Tech);
+        else ui_state.open_screen(app::ScreenState::InMatch);
+        frames_limit = 16u;
+    }
     bridge::CtwCampaignState ctw_state{};
     bridge::ctw_init(ctw_state, static_cast<u8>(player_nation));
     TacticalAlertFeed alert_feed{};
@@ -743,7 +757,9 @@ int main(int argc, char** argv) {
             });
         }
         hud_gfx.flush(shader_lib);
-
+        if (!capture_path.empty() && frame_count + 1u >= frames_limit) {
+            (void)ctx.capture_backbuffer_ppm(capture_path.c_str());
+        }
         frame_ring.end_frame();
         ctx.swap();
         frame_count++;

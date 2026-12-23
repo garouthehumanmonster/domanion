@@ -16,6 +16,7 @@ using render::HudRenderer;
 using render::Vec4;
 
 void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
+    if (ctx.ui_state.is_main_menu() || ctx.ui_state.is_ctw_map() || ctx.any_modal_open) return;
     const auto& snap = ctx.snap;
     const auto& hud = ctx.hud;
     const auto& sampler = ctx.sampler;
@@ -146,9 +147,9 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
                 const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
                 if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(SUPPLY_WAGON_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
                     const float rx = std::clamp(std::fabs(ex - cx), 30.0f, 195.0f);
-                    hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.5f, 0.025f, Vec4{0.34f, 0.88f, 0.96f, 0.38f});
+                    hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.1f, 0.008f, Vec4{0.34f, 0.82f, 0.88f, 0.16f});
                 } else {
-                    hud_gfx.ring(cx, cy, 16.0f, 9.0f, 1.5f, 0.04f, Vec4{0.32f, 0.84f, 0.94f, 0.36f});
+                    hud_gfx.ring(cx, cy, 10.0f, 5.5f, 1.0f, 0.02f, Vec4{0.32f, 0.82f, 0.88f, 0.22f});
                 }
             }
         } else if (arch_u < 100u && arch_u != 4u && arch_u != 5u && arch_u != 7u) {
@@ -204,11 +205,33 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         }
         if (is_sel) {
             const bool friendly = (inst.owner() == 0u);
-            const Vec4 shadow_col{0.04f, 0.05f, 0.06f, 0.55f};
-            const Vec4 decal_col = friendly ? Vec4{0.92f, 0.80f, 0.36f, 0.82f}
-                                            : Vec4{0.92f, 0.30f, 0.22f, 0.82f};
-            hud_gfx.ring(sx, sy + 1.5f, r + 1.2f, (r + 1.2f) * 0.52f, 2.2f, 0.0f, shadow_col);
-            hud_gfx.ring(sx, sy + 0.5f, r, r * 0.52f, 1.5f, 0.08f, decal_col);
+            const Vec4 decal_col = friendly ? Vec4{0.94f, 0.80f, 0.34f, 0.90f}
+                                            : Vec4{0.92f, 0.30f, 0.22f, 0.90f};
+            if (arch_ui >= 100u) {
+                // 4 projected ground-plane corner L-brackets hug sloped terrain cleanly (never float across walls)
+                const float br = (arch_ui == 100u) ? 13.5f : 8.5f;
+                const float arm = br * 0.38f;
+                const float cx_w = inst.pos_curr[0];
+                const float cz_w = inst.pos_curr[2];
+                const float sgn[4][2] = { {-1.f,-1.f}, {1.f,-1.f}, {1.f,1.f}, {-1.f,1.f} };
+                for (int c = 0; c < 4; ++c) {
+                    const float px0 = cx_w + sgn[c][0] * br;
+                    const float pz0 = cz_w + sgn[c][1] * br;
+                    const float pxy = cx_w + sgn[c][0] * (br - arm);
+                    const float pzy = cz_w + sgn[c][1] * (br - arm);
+                    float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
+                    if (project_world_to_screen(last_vp, px0, sampler.height_m(px0, pz0) + 0.25f, pz0, win_w, win_h, x0, y0) &&
+                        project_world_to_screen(last_vp, pxy, sampler.height_m(pxy, pz0) + 0.25f, pz0, win_w, win_h, x1, y1) &&
+                        project_world_to_screen(last_vp, px0, sampler.height_m(px0, pzy) + 0.25f, pzy, win_w, win_h, x2, y2)) {
+                        hud_gfx.line(x0, y0, x1, y1, 2.2f, decal_col);
+                        hud_gfx.line(x0, y0, x2, y2, 2.2f, decal_col);
+                    }
+                }
+            } else {
+                const Vec4 shadow_col{0.04f, 0.05f, 0.06f, 0.55f};
+                hud_gfx.ring(sx, sy + 1.5f, r + 1.2f, (r + 1.2f) * 0.52f, 2.2f, 0.0f, shadow_col);
+                hud_gfx.ring(sx, sy + 0.5f, r, r * 0.52f, 1.5f, 0.08f, decal_col);
+            }
         }
         if (!marks_ready) {
             const float bw = std::clamp(r * 2.0f, 14.0f, 64.0f);
@@ -262,6 +285,20 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             hud_gfx.rect(sx - 24.0f, sy - 22.0f, 48.0f, 15.0f, Vec4{0.08f, 0.22f, 0.32f, 0.88f});
             hud_gfx.text(sx - 20.0f, sy - 18.0f, 1.15f, Vec4{0.45f, 0.95f, 1.0f, 1.0f}, gbuf);
         }
+    }
+
+    // 7d-0. Slim Combat Projectile Motion Tracers
+    for (u32 pr = 0u; pr < snap.projectile_count; ++pr) {
+        const auto& rp = snap.projectiles[pr];
+        const float g0 = sampler.height_m(rp.pos_prev[0], rp.pos_prev[2]);
+        const float g1 = sampler.height_m(rp.pos_curr[0], rp.pos_curr[2]);
+        float sx0 = 0.0f, sy0 = 0.0f, sx1 = 0.0f, sy1 = 0.0f;
+        if (!project_world_to_screen(last_vp, rp.pos_prev[0], g0 + rp.pos_prev[1] + 1.5f, rp.pos_prev[2], win_w, win_h, sx0, sy0)) continue;
+        if (!project_world_to_screen(last_vp, rp.pos_curr[0], g1 + rp.pos_curr[1] + 1.5f, rp.pos_curr[2], win_w, win_h, sx1, sy1)) continue;
+        const bool heavy = (rp.kind >= 1u);
+        const Vec4 tcol = heavy ? Vec4{1.0f, 0.58f, 0.22f, 0.86f} : Vec4{1.0f, 0.90f, 0.62f, 0.72f};
+        hud_gfx.line(sx0, sy0, sx1, sy1, heavy ? 2.2f : 1.5f, tcol);
+        hud_gfx.rect(sx1 - 1.5f, sy1 - 1.5f, 3.0f, 3.0f, Vec4{1.0f, 0.96f, 0.82f, 0.92f});
     }
 
     // 7d. Order destination marker

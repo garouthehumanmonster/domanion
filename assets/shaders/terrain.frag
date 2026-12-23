@@ -148,17 +148,17 @@ void main() {
     float meadow_w    = smoothstep(2.0, 4.8, v_world.y) * (1.0 - smoothstep(325.0, 385.0, v_world.y + h_jit));
     float alpine_w    = smoothstep(345.0, 400.0, v_world.y + h_jit * 0.85);
 
-    vec3 deep_emerald = vec3(0.036, 0.185, 0.046);
-    vec3 lush_meadow  = vec3(0.068, 0.295, 0.068);
-    vec3 clover_patch = vec3(0.118, 0.355, 0.082);
-    vec3 warm_moss    = vec3(0.092, 0.268, 0.058);
-    vec3 rich_soil    = vec3(0.115, 0.128, 0.052);
+    vec3 deep_emerald = vec3(0.052, 0.118, 0.046);
+    vec3 lush_meadow  = vec3(0.088, 0.188, 0.068);
+    vec3 clover_patch = vec3(0.128, 0.228, 0.082);
+    vec3 warm_moss    = vec3(0.112, 0.178, 0.062);
+    vec3 rich_soil    = vec3(0.138, 0.112, 0.062);
 
     vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
     meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);
     meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.30);
     meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
-    meadow_col     *= mix(0.86, 1.15, tuft_n * 0.58 + blade_n * 0.42);
+    meadow_col     *= mix(0.90, 1.10, tuft_n * 0.58 + blade_n * 0.42);
 
     float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.55 + 0.72, 0.84, 1.14);
     albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.96);
@@ -173,7 +173,7 @@ void main() {
     albedo = mix(albedo, shore_sand, shore_w * 0.86);
 
     // Subtle slope/crevice contact darkening so rolling hills have sculptural depth
-    float hill_ao = mix(0.80, 1.03, smoothstep(0.66, 0.98, clamp(Ng.y, 0.0, 1.0)));
+    float hill_ao = mix(0.86, 1.04, smoothstep(0.64, 0.98, clamp(Ng.y, 0.0, 1.0)));
     albedo *= hill_ao;
 
     vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(372.0, 412.0, v_world.y + h_jit * 0.5));
@@ -246,8 +246,8 @@ void main() {
         float rock_rough = texture(u_rh_arr, vec3(uv_detail, float(rock_layer))).g;
         rough = mix(rough, rock_rough, slope_rock_w);
     }
-    // Calibrate roughness: lush matte meadow, damp glossy riverbanks, crisp dry stone
-    rough = mix(clamp(rough, 0.68, 0.94), 0.44, clamp(damp_bank_w * 0.55 + wet_sand_w * 0.65, 0.0, 0.75));
+    // Calibrate roughness: matte cartographic meadow, damp glossy riverbanks, crisp dry stone
+    rough = mix(clamp(rough, 0.78, 0.96), 0.48, clamp(damp_bank_w * 0.55 + wet_sand_w * 0.65, 0.0, 0.75));
     vec3 radiance = pbr_shade(albedo, rough, 0.0, 1.0, n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
 #else
     vec3 L = u_sun_dir.xyz;
@@ -257,10 +257,10 @@ void main() {
     vec3 radiance = albedo * (direct + ambient);
 #endif
 
-    // Crisp sunlit atmospheric perspective haze
+    // Warm-cool atmospheric perspective haze
     float d = length(v_world - u_cam_pos.xyz);
     float fog = 1.0 - exp(-d * 0.00022);
-    vec3 haze_col = mix(vec3(0.48, 0.56, 0.62), vec3(0.36, 0.50, 0.70), clamp(v_world.y / 240.0, 0.0, 1.0));
+    vec3 haze_col = mix(vec3(0.56, 0.58, 0.54), vec3(0.40, 0.52, 0.68), clamp(v_world.y / 240.0, 0.0, 1.0));
     vec3 color = mix(radiance, haze_col, fog * 0.65);
 
 #if RON_OVERLAYS

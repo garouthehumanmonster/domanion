@@ -39,14 +39,20 @@ void main() {
     albedo = srgb_to_linear(albedo);
 #endif
 
-    // 2. Team colour tinting
-    vec3 owner_c = K_OWNER_PALETTE[v_owner];
+    // 2. Team colour tinting (skip neutral world props: trees, rocks, bushes, ore/oil)
+    const bool is_prop = ((v_flags & 128u) != 0u);
     float luma_a = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-    float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-    vec3 owner_preserved = owner_c * (luma_a / max(luma_o, 0.001));
-    albedo = mix(albedo, owner_preserved, 0.30);
-    // Richer RTS readability contrast so units & buildings pop crisply against emerald terrain
-    albedo = clamp(mix(vec3(luma_a), albedo, 1.18), vec3(0.0), vec3(1.0));
+    if (!is_prop) {
+        vec3 owner_c = K_OWNER_PALETTE[v_owner];
+        float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
+        float lifted_luma = mix(luma_a, max(luma_a, 0.14), 0.35);
+        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.50, 1.20);
+        float team_weight = mix(0.36, 0.20, smoothstep(0.42, 0.82, luma_a));
+        albedo = mix(albedo, owner_preserved, team_weight);
+        albedo = clamp(mix(vec3(luma_a), albedo, 1.16), vec3(0.02), vec3(1.0));
+    } else {
+        albedo = clamp(mix(vec3(luma_a), albedo, 1.12), vec3(0.015), vec3(1.0));
+    }
 
     // 3. Normal mapping via derivative tangent frame (Q6)
     vec3 dp1 = dFdx(v_world_pos);
@@ -88,12 +94,13 @@ void main() {
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
     vec3 color = pbr_shade(albedo, rough, metal, ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
-    // Visual Overhaul v2.1: Crisp hero rim light + soft sky/ground bounce so silhouettes pop even in rain
-    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.4);
+    // Dialed-back rim + shadow bounce (reduced on props so trees stay deep pine/oak, not clay)
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.6);
     float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 rim_tint = mix(u_ambient_sky.rgb * 1.15, u_sun_color.rgb * 0.55, sun_facing * 0.65);
-    color += rim_tint * (0.22 * rim * ao);
-    color += albedo * u_ambient_ground.rgb * (0.10 * ao);
+    vec3 rim_tint = mix(u_ambient_sky.rgb * 0.95, u_sun_color.rgb * 0.60, sun_facing * 0.65);
+    float unit_k = is_prop ? 0.30 : 1.0;
+    color += albedo * u_ambient_ground.rgb * (0.12 * unit_k * ao);
+    color += rim_tint * (0.16 * unit_k * rim * ao);
     color += albedo * emissive * 2.0;
 #else
     vec3 L = u_sun_dir.xyz;

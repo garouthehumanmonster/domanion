@@ -66,7 +66,7 @@ void draw_main_menu_screen(HudRenderer& hud_gfx,
     } else {
         hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     }
-    draw_aoe_panel(hud_gfx, main_lay.panel.x, main_lay.panel.y, main_lay.panel.w, main_lay.panel.h, ui_theme::ACCENT, ui_theme::CANVAS);
+    draw_aoe_panel(hud_gfx, main_lay.panel.x, main_lay.panel.y, main_lay.panel.w, main_lay.panel.h, ui_theme::ACCENT, Vec4{0.035f, 0.042f, 0.068f, 0.72f});
     const float title_w = HudRenderer::text_width("DOMINION 2026", 2.1f);
     draw_text_shadow(hud_gfx, main_lay.panel.x + (main_lay.panel.w - title_w) * 0.5f, main_lay.panel.y + 24.0f, 2.1f, ui_theme::ACCENT, "DOMINION 2026");
     const float sub_w = HudRenderer::text_width("RISE OF NATIONS EDITION  |  12 NATIONS  |  8 AGES", 1.00f);
@@ -249,7 +249,7 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
     auto draw_ctw_btn = [&](const UiRect& r, const char* lbl, bool enabled, bool primary) {
         HudButtonDesc cb{};
         cb.x = r.x; cb.y = r.y; cb.w = r.w; cb.h = r.h;
-        cb.label = lbl; cb.enabled = enabled; cb.accent = primary;
+        cb.label = lbl; cb.enabled = enabled; cb.accent = primary; cb.center_label = true;
         cb.accent_color = primary ? ui_theme::EMERALD : ui_theme::ACCENT;
         cb.hovered = enabled && r.contains(mouse_x, mouse_y);
         hud_gfx.draw_button(cb);
@@ -319,7 +319,7 @@ void draw_settings_modal(HudRenderer& hud_gfx,
         draw_text_shadow(hud_gfx, sr.minus_btn.x + 13.0f, sr.minus_btn.y + 6.0f, 1.15f, ui_theme::TEXT_PRI, "-");
         hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w, sr.track.h, ui_theme::CANVAS);
         hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w * std::clamp(static_cast<float>(pct) / 100.0f, 0.0f, 1.0f), sr.track.h, ui_theme::ACCENT);
-        draw_text_shadow(hud_gfx, settings_lay.value_x + 68.0f, sr.row_y + 2.0f, 1.06f, ui_theme::ACCENT, buf);
+        draw_text_shadow(hud_gfx, sr.track.x + sr.track.w + 8.0f, sr.row_y + 7.0f, 1.00f, ui_theme::ACCENT, buf);
         hud_gfx.panel(sr.plus_btn.x, sr.plus_btn.y, sr.plus_btn.w, sr.plus_btn.h, hp ? ui_theme::HOVER : ui_theme::ELEVATED, hp ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
         draw_text_shadow(hud_gfx, sr.plus_btn.x + 13.0f, sr.plus_btn.y + 6.0f, 1.15f, ui_theme::TEXT_PRI, "+");
     };
@@ -330,18 +330,20 @@ void draw_settings_modal(HudRenderer& hud_gfx,
     const bool he = settings_lay.edge_scroll_btn.contains(mouse_x, mouse_y);
     hud_gfx.panel(settings_lay.edge_scroll_btn.x, settings_lay.edge_scroll_btn.y, settings_lay.edge_scroll_btn.w, settings_lay.edge_scroll_btn.h, he ? ui_theme::HOVER : ui_theme::ELEVATED,
                   setting_edge_scroll ? ui_theme::EMERALD : ui_theme::BORDER, 1.0f);
-    draw_text_shadow(hud_gfx, settings_lay.edge_scroll_btn.x + 58.0f, settings_lay.edge_scroll_btn.y + 6.0f, 1.10f,
+    draw_text_shadow(hud_gfx, settings_lay.edge_scroll_btn.x + (settings_lay.edge_scroll_btn.w - HudRenderer::text_width(setting_edge_scroll ? "ENABLED" : "DISABLED", 1.08f)) * 0.5f,
+                     settings_lay.edge_scroll_btn.y + 7.0f, 1.08f,
                      setting_edge_scroll ? ui_theme::EMERALD : ui_theme::TEXT_MUTED, setting_edge_scroll ? "ENABLED" : "DISABLED");
     char csbuf[32]{};
     std::snprintf(csbuf, sizeof(csbuf), "%.2fx", setting_cam_speed);
     draw_text_shadow(hud_gfx, settings_lay.panel.x + 24.0f, settings_lay.cam_speed_btn.y + 6.0f, 1.12f, ui_theme::TEXT_SEC, "CAMERA SPEED:");
     const bool hc = settings_lay.cam_speed_btn.contains(mouse_x, mouse_y);
     hud_gfx.panel(settings_lay.cam_speed_btn.x, settings_lay.cam_speed_btn.y, settings_lay.cam_speed_btn.w, settings_lay.cam_speed_btn.h, hc ? ui_theme::HOVER : ui_theme::ELEVATED, hc ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
-    draw_text_shadow(hud_gfx, settings_lay.cam_speed_btn.x + 68.0f, settings_lay.cam_speed_btn.y + 6.0f, 1.10f, ui_theme::ACCENT, csbuf);
+    draw_text_shadow(hud_gfx, settings_lay.cam_speed_btn.x + (settings_lay.cam_speed_btn.w - HudRenderer::text_width(csbuf, 1.08f)) * 0.5f,
+                     settings_lay.cam_speed_btn.y + 7.0f, 1.08f, ui_theme::ACCENT, csbuf);
     const bool hcl = settings_lay.close_btn.contains(mouse_x, mouse_y);
     hud_gfx.panel(settings_lay.close_btn.x, settings_lay.close_btn.y, settings_lay.close_btn.w, settings_lay.close_btn.h,
                   hcl ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f}, ui_theme::ACCENT, 1.5f);
-    draw_text_shadow(hud_gfx, settings_lay.close_btn.x + 60.0f, settings_lay.close_btn.y + 10.0f, 1.18f, ui_theme::TEXT_PRI, "CLOSE");
+    draw_text_shadow(hud_gfx, settings_lay.close_btn.x + (settings_lay.close_btn.w - HudRenderer::text_width("CLOSE", 1.18f)) * 0.5f, settings_lay.close_btn.y + 10.0f, 1.18f, ui_theme::TEXT_PRI, "CLOSE");
 }
 
 void draw_saveload_modal(HudRenderer& hud_gfx,

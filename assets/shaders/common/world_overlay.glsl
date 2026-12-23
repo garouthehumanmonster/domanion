@@ -72,22 +72,22 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     if (owner == 0) return col;
 
     vec3 oc = ov_owner_color[owner].rgb;
-    float inside_mask = smoothstep(-0.4 * s, 1.4 * s, sd_smooth);
-    // Subtle interior national wash so meadow grass stays rich emerald (preserves Territory_Visible fill >= 8)
-    col = mix(col, oc, ov_p0.y * inside_mask);
+    float inside_mask = smoothstep(-0.35 * s, 1.35 * s, sd_smooth);
+    float edge_band   = 1.0 - smoothstep(4.0 * s, 22.0 * s, sd_smooth);
+    float fill_w      = ov_p0.y * mix(0.92, 1.05, edge_band);
+    col = mix(col, oc, clamp(fill_w, 0.0, 0.20) * inside_mask);
 
-    // Crisp, slim Rise-of-Nations border line: centered just inside boundary (sd ~ 1.25*s)
-    // so E - 1.5m sits squarely on the saturated core while total width stays razor-slim (~4-5px).
+    // Slim cartographic border line: centered at 1.25*s so E - 1.5m stays inside core (delta >= 30)
     float sd_center = 1.25 * s;
     float d = abs(sd_smooth - sd_center);
-    float half_core = clamp(ov_p0.z * 0.90, 1.0, 1.8) * s;
-    float aa = max(fwidth(sd_smooth) * 0.80, 0.16 * s);
-    float outer_rim = 1.0 - smoothstep(half_core + 0.32 * s - aa, half_core + 0.72 * s + aa, d);
+    float half_core = clamp(ov_p0.z * 0.72, 0.90, 1.40) * s;
+    float aa = max(fwidth(sd_smooth) * 0.80, 0.14 * s);
+    float outer_rim = 1.0 - smoothstep(half_core + 0.22 * s - aa, half_core + 0.56 * s + aa, d);
     float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
 
-    // Slim dark keyline for grass contrast + rich saturated faction color (zero salmon-pink desaturation)
-    col = mix(col, col * 0.28, clamp(outer_rim * 0.78, 0.0, 0.78));
-    col = mix(col, oc * 1.08, clamp(core_line * 0.94, 0.0, 0.94));
+    // Subtle ink keyline + crisp faction color (20% slimmer than old ribbon)
+    col = mix(col, col * 0.44, clamp(outer_rim * 0.52, 0.0, 0.52));
+    col = mix(col, oc * 1.04, clamp(core_line * 0.86, 0.0, 0.86));
     return col;
 }
 
@@ -97,8 +97,8 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     float plaza_w = ba.x;
     float farm_w  = ba.y;
     if (plaza_w > 0.01) {
-        // Crisp cobblestone city plazas & worn packed-earth trade/approach roads
-        vec2 st = xz * 0.52;
+        // Authentic ~0.52m Roman flagstones & worn packed-earth approach roads
+        vec2 st = xz * 1.90;
         vec2 id = floor(st);
         float row_off = fract(id.y * 0.5) * 0.5;
         vec2 cell_id = floor(vec2(st.x + row_off, st.y));
@@ -109,17 +109,19 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
                     * smoothstep(0.09, 0.26, brick.y) * smoothstep(0.09, 0.26, 1.0 - brick.y);
         float tone = fract(sin(dot(cell_id, vec2(127.1, 311.7))) * 43758.5453);
         float pebble = fract(sin(dot(floor(xz * 2.1), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 cobble = mix(vec3(0.24, 0.23, 0.20), vec3(0.47, 0.43, 0.36), tone) * (0.90 + 0.18 * bevel);
-        vec3 mortar = vec3(0.09, 0.085, 0.072);
-        vec3 paved  = mix(mortar, cobble, grout);
+        vec3 cobble = mix(vec3(0.27, 0.25, 0.21), vec3(0.40, 0.37, 0.31), tone) * (0.94 + 0.10 * bevel);
+        vec3 mortar = vec3(0.17, 0.16, 0.13);
+        vec3 paved  = mix(mortar, cobble, grout * 0.72 + 0.28);
 
         // Worn dirt trade/approach road with subtle wheel tracks and packed gravel grain
         float rut = 0.5 + 0.5 * sin(xz.x * 0.55 + xz.y * 0.55 + sin(xz.x * 0.12) * 1.4);
-        vec3 dirt_base = mix(vec3(0.24, 0.18, 0.11), vec3(0.34, 0.26, 0.16), pebble * 0.45 + 0.30);
-        vec3 dirt = mix(dirt_base, dirt_base * 0.78, smoothstep(0.65, 0.95, rut) * 0.45);
+        vec3 dirt_base = mix(vec3(0.24, 0.19, 0.12), vec3(0.34, 0.27, 0.17), pebble * 0.45 + 0.30);
+        vec3 dirt = mix(dirt_base, dirt_base * 0.82, smoothstep(0.65, 0.95, rut) * 0.38);
 
-        vec3 road_col = mix(dirt, paved, smoothstep(0.48, 0.80, plaza_w));
-        a = mix(a, road_col, clamp(plaza_w * 0.95, 0.0, 0.95));
+        float edge_jit = fract(sin(dot(floor(xz * 0.65), vec2(41.1, 289.7))) * 43758.5453) * 0.18;
+        float soft_w   = smoothstep(0.10, 0.82, plaza_w - edge_jit);
+        vec3 road_col  = mix(dirt, paved, smoothstep(0.45, 0.82, plaza_w));
+        a = mix(a, road_col, clamp(soft_w * 0.88, 0.0, 0.88));
     }
     if (farm_w > 0.01) {
         // Sharp golden furrowed wheat fields & rich tilled loam around Farms

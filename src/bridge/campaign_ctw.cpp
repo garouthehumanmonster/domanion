@@ -15,18 +15,18 @@ constexpr u16 bit(u8 id) noexcept { return static_cast<u16>(1u << id); }
 // 4:Britain        5:Nile Valley(Egyptians)   6:China                     7:Russia
 // 8:Iberia(Spain)  9:Gaul(France)            10:Anatolia(Turks)          11:India
 static constexpr CtwTerritorySpec CTW_SPECS[CTW_NUM_TERRITORIES] = {
-    {  0u,  0u, 3u, 1u, bit(1u)|bit(5u)|bit(8u)|bit(9u)|bit(10u), 0.46f, 0.44f, "ITALY",           "+300 METAL, +250 FOOD" },
-    {  1u,  1u, 1u, 5u, bit(0u)|bit(4u)|bit(7u)|bit(9u)|bit(10u), 0.50f, 0.28f, "CENTRAL EUROPE",  "+350 TIMBER, +350 METAL" },
-    {  2u,  2u, 0u, 2u, bit(3u)|bit(4u)|bit(8u),                  0.14f, 0.34f, "NORTH AMERICA",   "+1 STARTING AGE" },
-    {  3u,  3u, 2u, 1u, bit(2u)|bit(6u)|bit(7u),                  0.88f, 0.40f, "JAPAN",           "+300 METAL, +250 FOOD" },
-    {  4u,  4u, 2u, 4u, bit(1u)|bit(2u)|bit(8u)|bit(9u),          0.34f, 0.24f, "BRITISH ISLES",   "+500 WEALTH, +200 TIMBER" },
-    {  5u,  5u, 3u, 0u, bit(0u)|bit(8u)|bit(10u)|bit(11u),        0.52f, 0.68f, "NILE VALLEY",     "+400 FOOD, +400 TIMBER" },
-    {  6u,  6u, 0u, 3u, bit(3u)|bit(7u)|bit(11u),                 0.78f, 0.48f, "MIDDLE KINGDOM",  "+350 KNOWLEDGE" },
-    {  7u,  7u, 1u, 5u, bit(1u)|bit(3u)|bit(6u)|bit(10u),         0.68f, 0.22f, "EURASIAN STEPPE", "+350 TIMBER, +350 METAL" },
-    {  8u,  8u, 3u, 4u, bit(0u)|bit(2u)|bit(4u)|bit(5u)|bit(9u),  0.30f, 0.50f, "IBERIA",          "+500 WEALTH, +200 TIMBER" },
-    {  9u,  9u, 0u, 0u, bit(0u)|bit(1u)|bit(4u)|bit(8u),          0.38f, 0.36f, "GAUL",            "+400 FOOD, +400 TIMBER" },
-    { 10u, 10u, 1u, 1u, bit(0u)|bit(1u)|bit(5u)|bit(7u)|bit(11u), 0.60f, 0.48f, "ANATOLIA",        "+300 METAL, +250 FOOD" },
-    { 11u, 11u, 0u, 3u, bit(5u)|bit(6u)|bit(10u),                 0.70f, 0.68f, "INDIA",           "+350 KNOWLEDGE" },
+    {  0u,  0u, 3u, 1u, bit(1u)|bit(5u)|bit(8u)|bit(9u)|bit(10u), 0.47f, 0.56f, "ITALY",           "+300 METAL, +250 FOOD" },
+    {  1u,  1u, 1u, 5u, bit(0u)|bit(4u)|bit(7u)|bit(9u)|bit(10u), 0.50f, 0.24f, "CENTRAL EUROPE",  "+350 TIMBER, +350 METAL" },
+    {  2u,  2u, 0u, 2u, bit(3u)|bit(4u)|bit(8u),                  0.10f, 0.34f, "NORTH AMERICA",   "+1 STARTING AGE" },
+    {  3u,  3u, 2u, 1u, bit(2u)|bit(6u)|bit(7u),                  0.91f, 0.34f, "JAPAN",           "+300 METAL, +250 FOOD" },
+    {  4u,  4u, 2u, 4u, bit(1u)|bit(2u)|bit(8u)|bit(9u),          0.30f, 0.16f, "BRITISH ISLES",   "+500 WEALTH, +200 TIMBER" },
+    {  5u,  5u, 3u, 0u, bit(0u)|bit(8u)|bit(10u)|bit(11u),        0.47f, 0.84f, "NILE VALLEY",     "+400 FOOD, +400 TIMBER" },
+    {  6u,  6u, 0u, 3u, bit(3u)|bit(7u)|bit(11u),                 0.76f, 0.50f, "MIDDLE KINGDOM",  "+350 KNOWLEDGE" },
+    {  7u,  7u, 1u, 5u, bit(1u)|bit(3u)|bit(6u)|bit(10u),         0.72f, 0.18f, "EURASIAN STEPPE", "+350 TIMBER, +350 METAL" },
+    {  8u,  8u, 3u, 4u, bit(0u)|bit(2u)|bit(4u)|bit(5u)|bit(9u),  0.20f, 0.60f, "IBERIA",          "+500 WEALTH, +200 TIMBER" },
+    {  9u,  9u, 0u, 0u, bit(0u)|bit(1u)|bit(4u)|bit(8u),          0.31f, 0.38f, "GAUL",            "+400 FOOD, +400 TIMBER" },
+    { 10u, 10u, 1u, 1u, bit(0u)|bit(1u)|bit(5u)|bit(7u)|bit(11u), 0.62f, 0.56f, "ANATOLIA",        "+300 METAL, +250 FOOD" },
+    { 11u, 11u, 0u, 3u, bit(5u)|bit(6u)|bit(10u),                 0.71f, 0.84f, "INDIA",           "+350 KNOWLEDGE" },
 };
 
 u64 next_rng(u64& s) noexcept {

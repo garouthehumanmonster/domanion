@@ -198,6 +198,8 @@ u32 command_action_art_cell(bridge::CommandCardAction act) noexcept {
         case A::OpenDiplomacy:      return C::DiploAlliance;
         case A::BuildWonder:
         case A::OpenWondersModal:   return C::WonderPyramids;
+        case A::SelectCapital:      return C::TechCivic;
+        case A::BuildCity:          return C::AgeAncient;
         case A::AttackMoveMode:     return C::CmdAttackMove;
         case A::StanceHoldGround:   return C::CmdHoldGround;
         case A::GeneralForcedMarch: return C::CmdForcedMarch;

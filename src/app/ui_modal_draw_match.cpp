@@ -33,6 +33,19 @@ void draw_tech_modal(HudRenderer& hud_gfx,
     };
     const u64 pmask = snap.player_tech_mask[0];
 
+    auto format_compact_cost = [](const ResourceBundle& b, char* buf, size_t cap) {
+        static const char K_SYM[6] = { 'F', 'T', 'M', 'O', 'W', 'K' };
+        size_t pos = 0u;
+        for (u32 i = 0u; i < 6u && pos + 10u < cap; ++i) {
+            const i64 v = b.milli[i] / ECON_MILLI_UNIT;
+            if (v <= 0) continue;
+            const int n = std::snprintf(buf + pos, cap - pos, "%s%c%lld",
+                                        (pos > 0u) ? " " : "", K_SYM[i], static_cast<long long>(v));
+            if (n > 0) pos += static_cast<size_t>(n);
+        }
+        if (pos == 0u) std::snprintf(buf, cap, "FREE");
+    };
+
     auto draw_tech_tile = [&](u8 tid, const UiRect& r, bool is_future) {
         const TechSpec& ts = get_tech_spec(tid);
         const bool unlocked = ((pmask & (1ull << tid)) != 0ull);
@@ -48,25 +61,25 @@ void draw_tech_modal(HudRenderer& hud_gfx,
         hud_gfx.rect(r.x, r.y, r.w, r.h, bg);
         hud_gfx.rect_outline(r.x, r.y, r.w, r.h, (hov || unlocked) ? 1.5f : 1.0f, bd);
 
-        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 7.0f, 1.12f,
+        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 8.0f, 0.98f,
                          unlocked ? Vec4{0.72f, 1.0f, 0.80f, 1.0f} : (prereq_ok ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED),
                          tech_display_name(tid));
 
         char cbuf[96]{};
         if (unlocked) std::snprintf(cbuf, sizeof(cbuf), "RESEARCHED");
-        else format_bundle_cost(ts.cost, cbuf, sizeof(cbuf));
-        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 28.0f, 1.00f,
+        else format_compact_cost(ts.cost, cbuf, sizeof(cbuf));
+        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 29.0f, 0.86f,
                          unlocked ? ui_theme::EMERALD : (prereq_ok ? ui_theme::ACCENT : ui_theme::TEXT_MUTED), cbuf);
 
         char abuf[32]{};
         std::snprintf(abuf, sizeof(abuf), "AGE %u+", static_cast<unsigned>(ts.min_age) + 1u);
-        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 48.0f, 0.94f,
+        draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 49.0f, 0.88f,
                          is_future ? Vec4{0.82f, 0.72f, 1.0f, 1.0f} : ui_theme::TEXT_SEC, abuf);
 
         const char* badge = unlocked ? "DONE" : (prereq_ok ? "READY" : "LOCKED");
         const Vec4 bcol   = unlocked ? ui_theme::EMERALD : (prereq_ok ? ui_theme::ACCENT : ui_theme::TEXT_MUTED);
-        const float bw = HudRenderer::text_width(badge, 0.88f);
-        draw_text_shadow(hud_gfx, r.x + r.w - bw - 8.0f, r.y + 49.0f, 0.88f, bcol, badge);
+        const float bw = HudRenderer::text_width(badge, 0.84f);
+        draw_text_shadow(hud_gfx, r.x + r.w - bw - 8.0f, r.y + 49.0f, 0.84f, bcol, badge);
     };
 
     static constexpr u32 K_TRACK_CELLS[4] = {
@@ -325,20 +338,24 @@ void draw_lobby_modal(HudRenderer& hud_gfx,
         HudButtonDesc b{};
         b.x = r.x; b.y = r.y; b.w = r.w; b.h = r.h;
         b.label = lbl; b.enabled = true; b.active = active; b.accent = accent;
+        b.center_label = true;
         b.hovered = r.contains(mouse_x, mouse_y);
         b.accent_color = ui_theme::EMERALD;
         hud_gfx.draw_button(b);
     };
 
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 62.0f, 1.12f, ui_theme::TEXT_SEC, "MAP SEED / TYPE:");
+    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 62.0f, 1.08f, ui_theme::TEXT_SEC, "MAP SEED / TYPE:");
     draw_lbtn(lobby_lay.seed_minus_btn, "-", false);
     char sbuf[32]{};
     std::snprintf(sbuf, sizeof(sbuf), "%llu", static_cast<unsigned long long>(lobby_cfg.map_seed));
-    draw_text_shadow(hud_gfx, lobby_lay.value_x + 46.0f, lobby_lay.panel.y + 62.0f, 1.12f, ui_theme::ACCENT, sbuf);
+    const float seed_span_x = lobby_lay.seed_minus_btn.x + lobby_lay.seed_minus_btn.w;
+    const float seed_span_w = lobby_lay.seed_plus_btn.x - seed_span_x;
+    const float seed_tw = HudRenderer::text_width(sbuf, 1.08f);
+    draw_text_shadow(hud_gfx, seed_span_x + (seed_span_w - seed_tw) * 0.5f, lobby_lay.panel.y + 63.0f, 1.08f, ui_theme::ACCENT, sbuf);
     draw_lbtn(lobby_lay.seed_plus_btn, "+", false);
     draw_lbtn(lobby_lay.map_type_btn, K_MAP_NAMES[lobby_cfg.map_type % 4u], false);
 
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 102.0f, 1.12f, ui_theme::TEXT_SEC, "PLAYERS (2-4):");
+    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 102.0f, 1.08f, ui_theme::TEXT_SEC, "PLAYERS (2-4):");
     for (u32 i = 0u; i < 3u; ++i) {
         char plbl[16]{};
         std::snprintf(plbl, sizeof(plbl), "%uP", i + 2u);
@@ -346,8 +363,9 @@ void draw_lobby_modal(HudRenderer& hud_gfx,
     }
 
     const u32 sel_nat = static_cast<u32>(lobby_cfg.player_nation % K_NUM_NATIONS);
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 140.0f, 1.12f, ui_theme::TEXT_SEC, "NATION (12):");
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 162.0f, 1.10f, ui_theme::ACCENT, K_NATIONS[sel_nat].name);
+    char nbuf[48]{};
+    std::snprintf(nbuf, sizeof(nbuf), "NATION: %s", K_NATIONS[sel_nat].name);
+    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 148.0f, 1.04f, ui_theme::ACCENT, nbuf);
     for (u32 ni = 0u; ni < static_cast<u32>(K_NUM_NATIONS); ++ni) {
         draw_lbtn(lobby_lay.nation_btns[ni], K_NATIONS[ni].tag, sel_nat == ni);
     }
@@ -356,15 +374,18 @@ void draw_lobby_modal(HudRenderer& hud_gfx,
     draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 5.0f, 0.96f, ui_theme::ACCENT, K_NATION_POWERS[sel_nat]);
     draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 20.0f, 0.92f, ui_theme::TEXT_SEC, K_NATIONS[sel_nat].bonus_desc);
 
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 248.0f, 1.12f, ui_theme::TEXT_SEC, "AI DIFFICULTY:");
+    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 248.0f, 1.08f, ui_theme::TEXT_SEC, "AI DIFFICULTY:");
     for (u32 di = 0u; di < 4u; ++di) {
         draw_lbtn(lobby_lay.ai_diff_btns[di], K_DIFF_NAMES[di], lobby_cfg.ai_difficulty == di);
     }
 
-    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 288.0f, 1.12f, ui_theme::TEXT_SEC, "STARTING AGE:");
+    draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 288.0f, 1.08f, ui_theme::TEXT_SEC, "STARTING AGE:");
     draw_lbtn(lobby_lay.age_minus_btn, "<", false);
-    draw_text_shadow(hud_gfx, lobby_lay.value_x + 52.0f, lobby_lay.panel.y + 288.0f, 1.12f, ui_theme::ACCENT,
-                     get_age_spec(lobby_cfg.starting_age % NUM_AGES).name);
+    const char* age_lbl = get_age_spec(lobby_cfg.starting_age % NUM_AGES).name;
+    const float age_span_x = lobby_lay.age_minus_btn.x + lobby_lay.age_minus_btn.w;
+    const float age_span_w = lobby_lay.age_plus_btn.x - age_span_x;
+    const float age_tw = HudRenderer::text_width(age_lbl, 1.06f);
+    draw_text_shadow(hud_gfx, age_span_x + (age_span_w - age_tw) * 0.5f, lobby_lay.panel.y + 289.0f, 1.06f, ui_theme::ACCENT, age_lbl);
     draw_lbtn(lobby_lay.age_plus_btn, ">", false);
 
     draw_text_shadow(hud_gfx, lobby_lay.panel.x + 22.0f, lobby_lay.panel.y + 328.0f, 1.12f, ui_theme::TEXT_SEC, "VICTORY RULES:");

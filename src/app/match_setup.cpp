@@ -126,7 +126,7 @@ void populate_world_props(
         const float cz = bridge::fx32_to_f32(capitals[p].z);
         for (int k = 0; k < 88; ++k) {
             const float ang = (static_cast<float>(k) / 88.0f) * 6.28318f + (rand_f() - 0.5f) * 0.16f;
-            const float rad = 34.0f + rand_f() * 48.0f;
+            const float rad = 28.0f + rand_f() * 46.0f;
             const float tx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float tz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
@@ -141,7 +141,7 @@ void populate_world_props(
         // Undergrowth bushes (model 58: res_berry_bush) tucked around capital meadows
         for (int b = 0; b < 44; ++b) {
             const float ang = rand_f() * 6.28318f;
-            const float rad = 30.0f + rand_f() * 54.0f;
+            const float rad = 24.0f + rand_f() * 44.0f;
             const float bx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float bz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float bh = sampler.height_m(bx, bz);

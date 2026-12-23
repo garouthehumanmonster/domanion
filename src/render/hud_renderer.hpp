@@ -34,6 +34,7 @@ struct HudButtonDesc {
     bool        active{false};
     bool        hovered{false};
     bool        accent{false};
+    bool        center_label{false};
     Vec4        accent_color{0.86f, 0.72f, 0.34f, 1.0f};
 };
 

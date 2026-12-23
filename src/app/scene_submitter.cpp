@@ -238,7 +238,7 @@ void populate_scene_feed(
         pi.yaw_prev = pi.yaw_curr = yaw;
         pi.scale = sc;
         pi.hp = 1.0f;
-        pi.ids = entity_pack_ids(model_id, 0u, 0u);
+        pi.ids = entity_pack_ids(model_id, 0u, render::FLAG_NEUTRAL_PROP);
         feed.add(pi);
     };
 
@@ -348,7 +348,7 @@ void populate_scene_feed(
         pi.yaw_prev = pi.yaw_curr = wp.yaw;
         pi.scale = wp.scale;
         pi.hp = 1.0f;
-        pi.ids = entity_pack_ids(wp.model_id, 0u, 0u);
+        pi.ids = entity_pack_ids(wp.model_id, 0u, render::FLAG_NEUTRAL_PROP);
         feed.add(pi);
     }
 
@@ -385,9 +385,9 @@ void populate_scene_feed(
         const float dx = rp.pos_curr[0] - rp.pos_prev[0];
         const float dz = rp.pos_curr[2] - rp.pos_prev[2];
         const float yaw = (dx * dx + dz * dz > 1e-6f) ? std::atan2(dx, dz) : 0.0f;
-        u32 pmodel = 65u; float pscale = 2.0f;
-        if (rp.kind == 1u || rp.kind == 3u) { pmodel = 66u; pscale = 2.4f; }
-        else if (rp.kind == 2u || rp.kind == 4u || rp.kind == 5u) { pmodel = 68u; pscale = 2.6f; }
+        u32 pmodel = 65u; float pscale = 0.45f;
+        if (rp.kind == 1u || rp.kind == 3u) { pmodel = 66u; pscale = 0.65f; }
+        else if (rp.kind == 2u || rp.kind == 4u || rp.kind == 5u) { pmodel = 68u; pscale = 0.95f; }
         const float g0 = sampler.height_m(rp.pos_prev[0], rp.pos_prev[2]);
         const float g1 = sampler.height_m(rp.pos_curr[0], rp.pos_curr[2]);
         EntityInstance pi{};
@@ -396,7 +396,7 @@ void populate_scene_feed(
         pi.yaw_prev = pi.yaw_curr = yaw;
         pi.scale = pscale;
         pi.hp = 1.0f;
-        pi.ids = entity_pack_ids(pmodel, rp.player_id, 0u);
+        pi.ids = entity_pack_ids(pmodel, rp.player_id, render::FLAG_NEUTRAL_PROP);
         feed.add(pi);
     }
 }

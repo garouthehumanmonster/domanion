@@ -22,12 +22,12 @@ TopBarLayout compute_top_bar_layout(int win_w, int win_h) noexcept {
 
     constexpr float top_y = 7.0f;
     constexpr float btn_h = 26.0f;
-    l.menu_btn    = UiRect{ fw - 214.0f,                         top_y, 48.0f,  btn_h };
-    l.age_btn     = UiRect{ l.menu_btn.x   - 106.0f - 4.0f,      top_y, 106.0f, btn_h };
-    l.tech_btn    = UiRect{ l.age_btn.x    - 90.0f  - 4.0f,      top_y, 90.0f,  btn_h };
-    l.diplo_btn   = UiRect{ l.tech_btn.x   - 38.0f  - 4.0f,      top_y, 38.0f,  btn_h };
-    l.senate_btn  = UiRect{ l.diplo_btn.x  - 38.0f  - 4.0f,      top_y, 38.0f,  btn_h };
-    l.wonders_btn = UiRect{ l.senate_btn.x - 44.0f  - 4.0f,      top_y, 44.0f,  btn_h };
+    l.menu_btn    = UiRect{ fw - 216.0f,                         top_y, 50.0f,  btn_h };
+    l.age_btn     = UiRect{ l.menu_btn.x   - 104.0f - 4.0f,      top_y, 104.0f, btn_h };
+    l.tech_btn    = UiRect{ l.age_btn.x    - 86.0f  - 4.0f,      top_y, 86.0f,  btn_h };
+    l.diplo_btn   = UiRect{ l.tech_btn.x   - 54.0f  - 4.0f,      top_y, 54.0f,  btn_h };
+    l.senate_btn  = UiRect{ l.diplo_btn.x  - 60.0f  - 4.0f,      top_y, 60.0f,  btn_h };
+    l.wonders_btn = UiRect{ l.senate_btn.x - 68.0f  - 4.0f,      top_y, 68.0f,  btn_h };
     return l;
 }
 
@@ -64,11 +64,11 @@ SettingsModalLayout compute_settings_modal_layout(int win_w, int win_h) noexcept
         const float ry = l.panel.y + 70.0f + static_cast<float>(i) * 44.0f;
         l.vol_rows[i].row_y     = ry;
         l.vol_rows[i].minus_btn = UiRect{ l.value_x, ry, 36.0f, 26.0f };
-        l.vol_rows[i].plus_btn  = UiRect{ l.value_x + 140.0f, ry, 36.0f, 26.0f };
-        l.vol_rows[i].track     = UiRect{ l.value_x + 44.0f, ry + 18.0f, 88.0f, 4.0f };
+        l.vol_rows[i].plus_btn  = UiRect{ l.value_x + 186.0f, ry, 36.0f, 26.0f };
+        l.vol_rows[i].track     = UiRect{ l.value_x + 44.0f, ry + 10.0f, 88.0f, 6.0f };
     }
-    l.edge_scroll_btn = UiRect{ l.value_x, l.panel.y + 202.0f, 176.0f, 26.0f };
-    l.cam_speed_btn   = UiRect{ l.value_x, l.panel.y + 246.0f, 176.0f, 26.0f };
+    l.edge_scroll_btn = UiRect{ l.value_x, l.panel.y + 202.0f, 222.0f, 26.0f };
+    l.cam_speed_btn   = UiRect{ l.value_x, l.panel.y + 246.0f, 222.0f, 26.0f };
     return l;
 }
 
@@ -89,9 +89,10 @@ SaveLoadModalLayout compute_saveload_modal_layout(int win_w, int win_h) noexcept
 
 TechModalLayout compute_tech_modal_layout(int win_w, int win_h) noexcept {
     TechModalLayout l{};
-    l.panel   = centered_panel(win_w, win_h, 740.0f, 592.0f);
+    const float pw = (static_cast<float>(win_w) - 48.0f < 960.0f) ? (static_cast<float>(win_w) - 48.0f) : 960.0f;
+    l.panel   = centered_panel(win_w, win_h, pw, 596.0f);
     l.close_x = UiRect{ l.panel.x + l.panel.w - 34.0f, l.panel.y + 8.0f, 26.0f, 24.0f };
-    l.col_w   = (l.panel.w - 40.0f) / 4.0f;
+    l.col_w   = (l.panel.w - 44.0f) / 4.0f;
     l.row_h   = 70.0f;
     const float cell_w = l.col_w - 6.0f;
     for (u32 tr = 0u; tr < 4u; ++tr) {

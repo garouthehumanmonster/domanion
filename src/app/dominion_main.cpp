@@ -49,6 +49,7 @@
 #include "app/scene_submitter.hpp"
 #include "app/input_controller.hpp"
 #include "app/dev_tools.hpp"
+#include "app/smoke_driver.hpp"
 #include "bridge/hud_audio.hpp"
 #include "bridge/replay_save.hpp"
 #include "bridge/campaign_ctw.hpp"
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
     u64 frames_limit = 0u;
     std::string record_replay_path;
     std::string scenario_name;
-    std::string capture_screen, capture_path;
+    std::string capture_screen, capture_path, smoke_dir;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -111,6 +112,7 @@ int main(int argc, char** argv) {
         else if (arg == "--record-replay" && i + 1 < argc) record_replay_path = argv[++i];
         else if (arg == "--scenario" && i + 1 < argc) scenario_name = argv[++i];
         else if (arg == "--capture-screen" && i + 2 < argc) { capture_screen = argv[++i]; capture_path = argv[++i]; }
+        else if (arg == "--smoke-playtest" && i + 1 < argc) smoke_dir = argv[++i];
     }
 
     EngineMemory engine_mem;
@@ -130,8 +132,8 @@ int main(int argc, char** argv) {
     desc.height = static_cast<int>(height);
     desc.title = "DOMINION 2026";
     desc.fullscreen_borderless = fullscreen;
-    desc.hidden = !capture_path.empty();
-    desc.swap_interval = capture_path.empty() ? 1 : 0;
+    desc.hidden = !capture_path.empty() || !smoke_dir.empty();
+    desc.swap_interval = (capture_path.empty() && smoke_dir.empty()) ? 1 : 0;
 #if defined(RON_DEBUG) && RON_DEBUG
     desc.debug = true;
 #endif
@@ -225,7 +227,7 @@ int main(int argc, char** argv) {
 
     PostFxSystem postfx;
     if (!postfx.init(ledger, width, height)) return 5;
-    postfx.set_params(1.06f, 0.18f, 1.0f, 0.5f, 1.0f,
+    postfx.set_params(1.08f, 0.14f, 1.15f, 0.5f, 1.0f,
                       TONEMAP_FLAG_BLOOM | TONEMAP_FLAG_ACES | TONEMAP_FLAG_DITHER | TONEMAP_FLAG_FXAA, 1.0f);
 
     UiSource ui_source;
@@ -286,7 +288,7 @@ int main(int argc, char** argv) {
     reveal_initial_capital(overlays, p0_x, p0_z);
 
     CameraRts cam;
-    camera_init(cam, p0_x, p0_z, 0.42f, 68.0f); // Tight 3/4 golden-hour hero opening vista
+    camera_init(cam, p0_x, p0_z - 14.0f, 0.42f, 92.0f); // Balanced 3/4 golden-hour hero opening vista
     camera_snap(cam, &sampler);
 
     std::vector<Blip> blips;
@@ -316,7 +318,7 @@ int main(int argc, char** argv) {
         char welcome[128]{};
         std::snprintf(welcome, sizeof(welcome), "%s (%s) - PRESS [TAB] FOR TECH TREE!",
                       K_NATIONS[player_nation].name, K_NATIONS[player_nation].bonus_desc);
-        toast.show(welcome, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 4.0f);
+        toast.show(welcome, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 2.5f);
     }
     OrderMarker order_marker{};
 
@@ -339,14 +341,14 @@ int main(int argc, char** argv) {
     app::AppUiState ui_state{};
     const bool scenario_20v20 = (scenario_name == "skirmish_20v20");
     bool debug_overlay_enabled = scenario_20v20;
-    app::ShaderHotReloader shader_reloader{};
-    shader_reloader.init(shaders_dir);
+    app::ShaderHotReloader shader_reloader; app::SmokeDriverState smoke_st{};
+    shader_reloader.init(shaders_dir); app::smoke_driver_init(smoke_st, smoke_dir, p0_x, p0_z);
     if (scenario_20v20) {
         app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
         camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
         camera_snap(cam, &sampler);
     }
-    ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
+    ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u && smoke_dir.empty()) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
     if (!capture_screen.empty()) {
         if (capture_screen == "main") ui_state.open_screen(app::ScreenState::MainMenu);
         else if (capture_screen == "ctw") ui_state.open_screen(app::ScreenState::CtwMap);
@@ -569,9 +571,9 @@ int main(int argc, char** argv) {
         {
             const auto wt = static_cast<WeatherType>(snap.weather_type);
             const bool is_night = (snap.day_phase >= 2u);
-            Vec3 sky_amb{0.26f, 0.44f, 0.72f};
-            float amb_str = 0.44f;
-            Vec3 sun_col{1.62f, 1.38f, 1.00f};
+            Vec3 sky_amb{0.46f, 0.60f, 0.80f};
+            float amb_str = 0.62f;
+            Vec3 sun_col{1.85f, 1.54f, 1.12f};
             if (wt == WeatherType::Rainstorm) {
                 // Soften rain overcast so Day + Rain keeps crisp unit/building readability
                 sky_amb = Vec3{0.34f, 0.46f, 0.62f};
@@ -594,7 +596,7 @@ int main(int argc, char** argv) {
             fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                                 time_sec, static_cast<float>(snap.tick), alpha,
                                 sky_amb, amb_str, sun_col);
-            set_sun(*uniforms, is_night ? 28.0f : 38.0f, 132.0f);
+            set_sun(*uniforms, is_night ? 26.0f : 34.0f, 228.0f);
         }
         uniforms->sun_dir[3] = 1.0f;
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
@@ -713,7 +715,7 @@ int main(int argc, char** argv) {
         msc.blip_count = static_cast<int>(blips.size());
         msc.fog_on = fog_enabled;
         minimap.render(msc, time_sec);
-        minimap.blit(minimap_rect, win_w, win_h);
+        if (!ui_state.is_main_menu() && !ui_state.is_ctw_map() && !any_modal_open) minimap.blit(minimap_rect, win_w, win_h);
 
         // 7. In-Viewport 2D World Markers, In-Game HUD Chrome & Modals (VS-07)
         hud_gfx.begin(win_w, win_h);
@@ -757,9 +759,8 @@ int main(int argc, char** argv) {
             });
         }
         hud_gfx.flush(shader_lib);
-        if (!capture_path.empty() && frame_count + 1u >= frames_limit) {
-            (void)ctx.capture_backbuffer_ppm(capture_path.c_str());
-        }
+        if (!capture_path.empty() && frame_count + 1u >= frames_limit) (void)ctx.capture_backbuffer_ppm(capture_path.c_str());
+        if (smoke_st.enabled) { app::SmokeDriverContext sc{ world, job_sys, sim_bridge, hud, ui_state, cam, sampler, ctx, debug_overlay_enabled, static_cast<u8>(active_players), p0_x, p0_z }; if (app::smoke_driver_tick(smoke_st, sc)) quit = true; }
         frame_ring.end_frame();
         ctx.swap();
         frame_count++;
@@ -790,5 +791,5 @@ int main(int argc, char** argv) {
     if (audio_stream) SDL_DestroyAudioStream(audio_stream);
     job_sys.shutdown();
     engine_mem.shutdown_all();
-    return 0;
+    return (smoke_st.enabled && !smoke_st.all_passed) ? 7 : 0;
 }

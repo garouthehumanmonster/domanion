@@ -25,11 +25,12 @@ bool pt_in(float px, float py, float x, float y, float w, float h) {
 } // namespace
 
 void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
+    const auto& ui_state = ctx.ui_state;
+    if (ui_state.is_main_menu() || ui_state.is_ctw_map()) return;
     const auto& snap = ctx.snap;
     const auto& hud = ctx.hud;
     const auto& top_lay = ctx.top_lay;
     const auto& minimap_rect = ctx.minimap_rect;
-    const auto& ui_state = ctx.ui_state;
     const int win_w = ctx.win_w;
     const int win_h = ctx.win_h;
     const float mouse_x = ctx.mouse_x;
@@ -42,10 +43,21 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
     const float card_y = top_lay.command_card.y;
     constexpr float TOP_BAR_H = TOP_BAR_HEIGHT;
 
-    // 7g-0. Minimap Frame (1px structural hairline + subtle top brass accent)
-    hud_gfx.rect_outline(minimap_rect.x - 1.0f, minimap_rect.y - 1.0f,
-                         minimap_rect.w + 2.0f, minimap_rect.h + 2.0f, 1.0f, ui_theme::BORDER_HI);
-    hud_gfx.rect(minimap_rect.x, minimap_rect.y - 1.0f, minimap_rect.w, 1.0f, ui_theme::ACCENT_DIM);
+    // 7g-0. Minimap War-Table Frame (brass bezel, faint 4x4 grid, N/E/S/W ticks)
+    if (!any_modal_open) {
+        hud_gfx.rect_outline(minimap_rect.x - 2.0f, minimap_rect.y - 2.0f,
+                             minimap_rect.w + 4.0f, minimap_rect.h + 4.0f, 2.0f, ui_theme::ACCENT_DIM);
+        for (int g = 1; g < 4; ++g) {
+            const float gx = minimap_rect.x + minimap_rect.w * (static_cast<float>(g) * 0.25f);
+            const float gy = minimap_rect.y + minimap_rect.h * (static_cast<float>(g) * 0.25f);
+            hud_gfx.rect(gx, minimap_rect.y, 1.0f, minimap_rect.h, Vec4{0.85f, 0.78f, 0.56f, 0.08f});
+            hud_gfx.rect(minimap_rect.x, gy, minimap_rect.w, 1.0f, Vec4{0.85f, 0.78f, 0.56f, 0.08f});
+        }
+        draw_text_shadow(hud_gfx, minimap_rect.x + minimap_rect.w * 0.5f - 3.0f, minimap_rect.y + 3.0f, 0.78f, Vec4{0.88f, 0.76f, 0.42f, 0.78f}, "N");
+        draw_text_shadow(hud_gfx, minimap_rect.x + minimap_rect.w * 0.5f - 3.0f, minimap_rect.y + minimap_rect.h - 10.0f, 0.78f, Vec4{0.88f, 0.76f, 0.42f, 0.65f}, "S");
+        draw_text_shadow(hud_gfx, minimap_rect.x + 4.0f, minimap_rect.y + minimap_rect.h * 0.5f - 3.0f, 0.78f, Vec4{0.88f, 0.76f, 0.42f, 0.65f}, "W");
+        draw_text_shadow(hud_gfx, minimap_rect.x + minimap_rect.w - 10.0f, minimap_rect.y + minimap_rect.h * 0.5f - 3.0f, 0.78f, Vec4{0.88f, 0.76f, 0.42f, 0.65f}, "E");
+    }
 
     // 7g. Top Bar (#08090e obsidian canvas, 1px hairline border, responsive resource pitch)
     hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), TOP_BAR_H, ui_theme::CANVAS);
@@ -77,14 +89,16 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
         std::snprintf(rbuf, sizeof(rbuf), "%lld", stock);
         draw_text_shadow(hud_gfx, rx + 20.0f, 6.0f, 1.22f, K_RES_COLORS[r], rbuf);
         char rate_buf[48]{};
+        const unsigned g_cnt = static_cast<unsigned>(snap.player_gatherers[0][r]);
         if (r != 5u && cap > 0) {
-            if (res_pitch >= 104.0f) {
-                std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/%lld[%u]", inc, cap, static_cast<unsigned>(snap.player_gatherers[0][r]));
+            if (res_pitch >= 104.0f && g_cnt > 0u) {
+                std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/%lld [%u]", inc, cap, g_cnt);
             } else {
                 std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/%lld", inc, cap);
             }
         } else {
-            std::snprintf(rate_buf, sizeof(rate_buf), "+%lld[%u]", inc, static_cast<unsigned>(snap.player_gatherers[0][r]));
+            if (g_cnt > 0u) std::snprintf(rate_buf, sizeof(rate_buf), "+%lld [%u]", inc, g_cnt);
+            else            std::snprintf(rate_buf, sizeof(rate_buf), "+%lld", inc);
         }
         draw_text_shadow(hud_gfx, rx + 20.0f, 23.0f, 0.96f, capped ? ui_theme::AMBER : ui_theme::TEXT_SEC, rate_buf);
         rx += res_pitch;
@@ -109,9 +123,9 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
         tb.hovered = pt_in(mouse_x, mouse_y, bx, by, bw, bh);
         hud_gfx.draw_button(tb);
     };
-    draw_top_pill(top_lay.wonders_btn.x, top_lay.wonders_btn.y, top_lay.wonders_btn.w, top_lay.wonders_btn.h, "WND", ui_state.is_modal(OverlayModal::Wonders), false, ui_theme::ACCENT);
-    draw_top_pill(top_lay.senate_btn.x,  top_lay.senate_btn.y,  top_lay.senate_btn.w,  top_lay.senate_btn.h,  "F4",  ui_state.is_modal(OverlayModal::Senate),  false, ui_theme::ACCENT);
-    draw_top_pill(top_lay.diplo_btn.x,   top_lay.diplo_btn.y,   top_lay.diplo_btn.w,   top_lay.diplo_btn.h,   "F2",  ui_state.is_modal(OverlayModal::Diplomacy), false, ui_theme::ACCENT);
+    draw_top_pill(top_lay.wonders_btn.x, top_lay.wonders_btn.y, top_lay.wonders_btn.w, top_lay.wonders_btn.h, "WONDERS", ui_state.is_modal(OverlayModal::Wonders), false, ui_theme::ACCENT);
+    draw_top_pill(top_lay.senate_btn.x,  top_lay.senate_btn.y,  top_lay.senate_btn.w,  top_lay.senate_btn.h,  "SENATE",  ui_state.is_modal(OverlayModal::Senate),  false, ui_theme::ACCENT);
+    draw_top_pill(top_lay.diplo_btn.x,   top_lay.diplo_btn.y,   top_lay.diplo_btn.w,   top_lay.diplo_btn.h,   "DIPLO",   ui_state.is_modal(OverlayModal::Diplomacy), false, ui_theme::ACCENT);
     draw_top_pill(top_lay.tech_btn.x,    top_lay.tech_btn.y,    top_lay.tech_btn.w,    top_lay.tech_btn.h,    "TECH [TAB]", ui_state.is_modal(OverlayModal::Tech), false, ui_theme::ACCENT);
     const bool age_ready = ctx.cmd_slots[7].enabled;
     {
@@ -152,6 +166,9 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                       bridge::day_phase_label(snap.day_phase));
         draw_text_shadow(hud_gfx, wtext_x, 23.0f, 0.96f, wcol, wbuf);
     }
+
+    // When a modal is open, keep only the Top Resource Bar visible (zero bleed under Tech/Lobby/Wonders/etc.)
+    if (any_modal_open) return;
 
     // 7h. HUD Toast Notification Banner
     if (ctx.toast.ttl_sec > 0.0f && ctx.toast.text[0] != '\0') {
@@ -200,11 +217,18 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                 }
             }
             if (sel_b != nullptr) {
-                const float ry = ctx.sampler.height_m(sel_b->rally_x, sel_b->rally_z) + 2.0f;
-                float rsx = 0.0f, rsy = 0.0f;
-                if (project_world_to_screen(ctx.vp, sel_b->rally_x, ry, sel_b->rally_z, win_w, win_h, rsx, rsy)) {
-                    hud_gfx.rect_outline(rsx - 7.0f, rsy - 7.0f, 14.0f, 14.0f, 2.0f, Vec4{0.30f, 0.90f, 1.0f, 0.95f});
-                    draw_text_shadow(hud_gfx, rsx - 16.0f, rsy - 20.0f, 1.1f, Vec4{0.30f, 0.90f, 1.0f, 1.0f}, "RALLY");
+                const float rdx = sel_b->rally_x - sel_b->x;
+                const float rdz = sel_b->rally_z - sel_b->z;
+                const float min_r = (static_cast<BuildingType>(sel_b->type_id) == BuildingType::CityCenter) ? 13.0f : 8.5f;
+                if (rdx * rdx + rdz * rdz >= min_r * min_r) {
+                    const float ry = ctx.sampler.height_m(sel_b->rally_x, sel_b->rally_z) + 0.25f;
+                    float rsx = 0.0f, rsy = 0.0f;
+                    if (project_world_to_screen(ctx.vp, sel_b->rally_x, ry, sel_b->rally_z, win_w, win_h, rsx, rsy)) {
+                        hud_gfx.ring(rsx, rsy, 7.0f, 4.0f, 1.4f, 0.12f, Vec4{0.34f, 0.88f, 1.0f, 0.88f});
+                        hud_gfx.line(rsx, rsy, rsx, rsy - 16.0f, 1.6f, Vec4{0.82f, 0.92f, 0.98f, 0.92f});
+                        hud_gfx.rect(rsx, rsy - 16.0f, 9.0f, 6.0f, Vec4{0.26f, 0.84f, 1.0f, 0.94f});
+                        draw_text_shadow(hud_gfx, rsx - 14.0f, rsy - 28.0f, 0.88f, Vec4{0.46f, 0.92f, 1.0f, 0.96f}, "RALLY");
+                    }
                 }
                 const auto btype = static_cast<BuildingType>(sel_b->type_id);
                 const u32 bicon = (btype == BuildingType::Farm) ? 14u
@@ -287,18 +311,26 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                         arch_hp_sum[a] += std::clamp(snap.entities[i].hp, 0.0f, 1.0f);
                     }
                 }
-                hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, unit_archetype_icon(first_arch), Vec4{0.48f, 0.96f, 0.56f, 1.0f});
+                if (first_arch == ARCHETYPE_SUPPLY_WAGON && hud_gfx.has_art_icons()) {
+                    hud_gfx.art_icon(emb_x + 5.0f, emb_y + 5.0f, 32.0f, render::HudArtCell::SupplyLogistics);
+                } else {
+                    hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, unit_archetype_icon(first_arch), Vec4{0.48f, 0.96f, 0.56f, 1.0f});
+                }
                 if (hud.selection().count == 1u) {
                     const UnitTrainSpec& us = get_unit_train_spec(first_arch);
                     const float hp_pct = (arch_counts[first_arch] > 0u) ? arch_hp_sum[first_arch] : 1.0f;
-                    std::snprintf(sbuf, sizeof(sbuf), "%s   HP %d/%d   SPD %d",
+                    const int cur_hp = static_cast<int>(static_cast<float>(us.max_hp) * hp_pct);
+                    std::snprintf(sbuf, sizeof(sbuf), "%s   SPD %d",
                                   bridge::nation_unit_name(first_arch, snap.player_age[0], snap.player_nation[0]),
-                                  static_cast<int>(static_cast<float>(us.max_hp) * hp_pct), us.max_hp,
                                   static_cast<int>(us.move_speed.raw >> 16));
-                    draw_text_shadow(hud_gfx, tx0, sel_y + 10.0f, 1.24f, Vec4{0.96f, 0.95f, 0.88f, 1.0f}, sbuf);
-                    const float bar_w = sel_w - (tx0 - sel_x) - 14.0f;
-                    hud_gfx.rect(tx0, sel_y + 28.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
-                    hud_gfx.rect(tx0 + 1.0f, sel_y + 29.0f, std::max(0.0f, (bar_w - 2.0f) * hp_pct), 3.0f, Vec4{0.28f, 0.92f, 0.42f, 0.96f});
+                    draw_text_shadow(hud_gfx, tx0, sel_y + 9.0f, 1.20f, Vec4{0.96f, 0.95f, 0.88f, 1.0f}, sbuf);
+                    const float bar_w = 180.0f;
+                    const Vec4 hp_col = (hp_pct > 0.55f) ? ui_theme::EMERALD : (hp_pct > 0.25f ? ui_theme::AMBER : ui_theme::CRIMSON);
+                    hud_gfx.rect(tx0, sel_y + 25.0f, bar_w, 8.0f, Vec4{0.08f, 0.10f, 0.14f, 0.94f});
+                    hud_gfx.rect(tx0 + 1.0f, sel_y + 26.0f, std::max(0.0f, (bar_w - 2.0f) * hp_pct), 6.0f, hp_col);
+                    char hpbuf[32]{};
+                    std::snprintf(hpbuf, sizeof(hpbuf), "HP %d/%d", cur_hp, us.max_hp);
+                    draw_text_shadow(hud_gfx, tx0 + bar_w + 10.0f, sel_y + 25.0f, 0.92f, ui_theme::TEXT_SEC, hpbuf);
                     const char* tac_pip = nullptr;
                     u32 pip_cell = 0xFFFFFFFFu;
                     Vec4 pip_col = ui_theme::TEXT_SEC;

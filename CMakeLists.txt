@@ -469,6 +469,7 @@ add_executable(dominion
     src/app/scene_submitter.cpp
     src/app/input_controller.cpp
     src/app/dev_tools.cpp
+    src/app/smoke_driver.cpp
 )
 target_include_directories(dominion PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src

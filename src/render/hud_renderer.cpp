@@ -446,47 +446,69 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
     const bool has_lbl  = (btn.label != nullptr && btn.label[0] != '\0');
 
     if (has_hk) {
-        const float hk_scale = (btn.h >= 34.0f) ? 1.05f : 0.95f;
-        const float hkw = text_width(btn.hotkey, hk_scale);
+        char hk_buf[24]{};
+        auto starts_with_ci = [](const char* s, const char* pfx) -> bool {
+            for (; *pfx; ++s, ++pfx) {
+                const char a = (*s >= 'A' && *s <= 'Z') ? static_cast<char>(*s + 32) : *s;
+                if (a != *pfx) return false;
+            }
+            return true;
+        };
+        if (starts_with_ci(btn.hotkey, "shift+"))      std::snprintf(hk_buf, sizeof(hk_buf), "S+%s", btn.hotkey + 6);
+        else if (starts_with_ci(btn.hotkey, "ctrl+"))  std::snprintf(hk_buf, sizeof(hk_buf), "C+%s", btn.hotkey + 5);
+        else if (starts_with_ci(btn.hotkey, "alt+"))   std::snprintf(hk_buf, sizeof(hk_buf), "A+%s", btn.hotkey + 4);
+        else                                           std::snprintf(hk_buf, sizeof(hk_buf), "%s", btn.hotkey);
+
+        const float hk_scale = (btn.h >= 34.0f) ? 0.85f : 0.88f;
+        const float hkw = text_width(hk_buf, hk_scale);
         const float hkh = text_height(hk_scale);
         if (btn.h >= 34.0f) {
-            const float bx_p = btn.x + btn.w - hkw - 8.0f;
+            const float bx_p = std::max(btn.x + 30.0f, btn.x + btn.w - hkw - 7.0f);
             const float by_p = btn.y + 3.0f;
-            rect(bx_p, by_p, hkw + 6.0f, hkh + 4.0f, {0.031f, 0.035f, 0.055f, 0.92f});
-            rect_outline(bx_p, by_p, hkw + 6.0f, hkh + 4.0f, 1.0f,
-                         btn.enabled ? Vec4{0.878f, 0.722f, 0.329f, 0.52f} : Vec4{1.0f, 1.0f, 1.0f, 0.12f});
-            text(bx_p + 3.0f, by_p + 2.0f, hk_scale, hk_col, btn.hotkey);
+            rect(bx_p, by_p, hkw + 5.0f, hkh + 4.0f, {0.031f, 0.035f, 0.055f, 0.94f});
+            rect_outline(bx_p, by_p, hkw + 5.0f, hkh + 4.0f, 1.0f,
+                         btn.enabled ? Vec4{0.878f, 0.722f, 0.329f, 0.56f} : Vec4{1.0f, 1.0f, 1.0f, 0.14f});
+            text(bx_p + 2.5f, by_p + 2.0f, hk_scale, hk_col, hk_buf);
         } else {
-            text(btn.x + btn.w - hkw - 4.0f, btn.y + 3.0f, hk_scale, hk_col, btn.hotkey);
+            text(btn.x + btn.w - hkw - 4.0f, btn.y + 3.0f, hk_scale, hk_col, hk_buf);
         }
     }
 
     if (has_art) {
-        const float art_sz = (btn.h >= 36.0f) ? 20.0f : ((btn.h >= 24.0f) ? 16.0f : 12.0f);
+        const float art_sz = (btn.h >= 36.0f) ? 18.0f : ((btn.h >= 24.0f) ? 15.0f : 12.0f);
         const Vec4 art_tint = btn.enabled ? Vec4{1.0f, 1.0f, 1.0f, 1.0f}
                                           : Vec4{0.52f, 0.56f, 0.62f, 0.78f};
         if (btn.h >= 34.0f) {
-            art_icon(btn.x + 5.0f, btn.y + 3.0f, art_sz, btn.art_cell, art_tint);
+            rect(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, {0.031f, 0.035f, 0.055f, 0.96f});
+            rect_outline(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, 1.0f, {1.0f, 1.0f, 1.0f, 0.15f});
+            art_icon(btn.x + 6.0f, btn.y + 5.0f, art_sz, btn.art_cell, art_tint);
         } else {
             art_icon(btn.x + 4.0f, btn.y + (btn.h - art_sz) * 0.5f, art_sz, btn.art_cell, art_tint);
         }
     } else if (has_icon) {
-        const float icon_sz = (btn.h >= 36.0f) ? 18.0f : ((btn.h >= 24.0f) ? 13.0f : 11.0f);
+        const float icon_sz = (btn.h >= 36.0f) ? 16.0f : ((btn.h >= 24.0f) ? 13.0f : 11.0f);
         if (btn.h >= 34.0f) {
-            icon(btn.x + 5.0f, btn.y + 3.5f, icon_sz, btn.icon_idx, ic_col);
+            rect(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, {0.031f, 0.035f, 0.055f, 0.96f});
+            rect_outline(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, 1.0f, {1.0f, 1.0f, 1.0f, 0.15f});
+            icon(btn.x + 7.0f, btn.y + 6.0f, icon_sz, btn.icon_idx, ic_col);
         } else {
             icon(btn.x + 5.0f, btn.y + (btn.h - icon_sz) * 0.5f, icon_sz, btn.icon_idx, ic_col);
         }
     }
 
     if (has_lbl) {
-        const float lbl_scale = (btn.h >= 34.0f) ? 1.15f : 1.08f;
-        const float ty = (btn.h >= 34.0f)
-            ? (btn.y + btn.h - text_height(lbl_scale) - 5.0f)
-            : (btn.y + (btn.h - text_height(lbl_scale)) * 0.5f);
-        const float tx = (btn.h < 34.0f)
-            ? (has_art ? (btn.x + 23.0f) : (has_icon ? (btn.x + 21.0f) : (btn.x + 5.0f)))
-            : (btn.x + 5.0f);
+        const bool centered = btn.center_label || (!has_art && !has_icon && !has_hk);
+        const float lbl_scale = (btn.h >= 34.0f) ? 1.02f : 1.02f;
+        const float ty = centered
+            ? (btn.y + (btn.h - text_height(lbl_scale)) * 0.5f)
+            : ((btn.h >= 34.0f)
+                ? (btn.y + btn.h - text_height(lbl_scale) - 4.0f)
+                : (btn.y + (btn.h - text_height(lbl_scale)) * 0.5f));
+        const float tx = centered
+            ? (btn.x + (btn.w - text_width(btn.label, lbl_scale)) * 0.5f)
+            : ((btn.h < 34.0f)
+                ? (has_art ? (btn.x + 22.0f) : (has_icon ? (btn.x + 20.0f) : (btn.x + 5.0f)))
+                : (btn.x + 5.0f));
         text(tx, ty, lbl_scale, fg, btn.label);
     }
 }

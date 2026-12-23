@@ -159,6 +159,10 @@ void draw_debug_overlay(HudRenderer& hud_gfx, const DebugOverlayContext& ctx) {
         float sx = 0.0f, sy = 0.0f;
         if (!project_world_to_screen(ctx.vp, wx, wy, wz, ctx.win_w, ctx.win_h, sx, sy)) continue;
         if (sx < 0.0f || sx > ctx.win_w || sy < TOP_BAR_HEIGHT || sy > ctx.win_h) continue;
+        // Clip out minimap (left bottom 256x256), command card (right bottom 340x192) & selection bar
+        if (sx <= 272.0f && sy >= static_cast<float>(ctx.win_h) - 272.0f) continue;
+        if (sx >= static_cast<float>(ctx.win_w) - 356.0f && sy >= static_cast<float>(ctx.win_h) - 208.0f) continue;
+        if (sy >= static_cast<float>(ctx.win_h) - 76.0f) continue;
 
         const bool friendly = (inst.owner() == 0u);
         const bool is_sel = ctx.hud.selection().contains(ctx.snap.entity_handles[i]);

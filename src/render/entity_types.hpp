@@ -46,6 +46,7 @@ constexpr u32 FLAG_CRATER_COVER  = 1u << 3;
 constexpr u32 FLAG_ENTRENCHED    = 1u << 4;
 constexpr u32 FLAG_ARMED_MILITIA = 1u << 5;
 constexpr u32 FLAG_CLOAKED       = 1u << 6;
+constexpr u32 FLAG_NEUTRAL_PROP  = 1u << 7; // bit 7: trees, rocks, bushes, ore/oil (skip team tint & hero lift)
 
 // Packing helpers: model_id bits 0..15, owner bits 16..19, flags bits 20..27, bits 28..31 zero
 inline constexpr u32 entity_pack_ids(u32 model, u32 owner, u32 flags) noexcept {

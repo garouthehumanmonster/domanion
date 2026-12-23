@@ -32,8 +32,12 @@ void main() {
         float l = dot(col, vec3(0.299, 0.587, 0.114));
         // Explored-but-shrouded: crisp muted topographic cartography
         vec3 dim = mix(vec3(l) * vec3(0.84, 0.90, 0.96), col, 0.70) * 0.64;
-        // Truly unexplored: strictly <= 12/255 (<= 0.047) even when ov_p1.y == 1.0
-        vec3 unexp = vec3(0.018, 0.024, 0.036) * ov_p1.y;
+        // Truly unexplored: subtle dark war-table relief strictly <= 11/255 (test_minimap <= 12/255 safe)
+        vec3 base_raw = texelFetch(u_minimap_base, coord, 0).rgb;
+        float is_water = smoothstep(0.04, 0.25, base_raw.b - base_raw.r);
+        vec3 land_unexp = mix(vec3(0.024, 0.029, 0.032), vec3(0.042, 0.043, 0.040), clamp(l * 1.15, 0.0, 1.0));
+        vec3 water_unexp = vec3(0.015, 0.022, 0.035);
+        vec3 unexp = mix(land_unexp, water_unexp, is_water) * ov_p1.y;
         col = mix(unexp, mix(dim, col, vis), ex);
     }
 

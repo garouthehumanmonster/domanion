@@ -39,8 +39,9 @@ void main() {
         vec2 unit_range = vec2(4.0) / vec2(textureSize(u_msdf_atlas, 0));
         vec2 screen_tex_size = vec2(1.0) / max(fwidth(v_uv), vec2(1e-6));
         float screen_px_range = max(0.5 * dot(unit_range, screen_tex_size), 1.0);
-        float screen_px_dist = screen_px_range * (sd - 0.5);
-        float alpha = clamp(screen_px_dist + 0.5, 0.0, 1.0) * v_color.a;
+        float weight_bias = mix(0.035, 0.0, clamp((screen_px_range - 1.0) / 1.4, 0.0, 1.0));
+        float screen_px_dist = screen_px_range * (sd - 0.5 + weight_bias);
+        float alpha = smoothstep(-0.55, 0.55, screen_px_dist) * v_color.a;
         if (alpha <= 0.004) discard;
         frag_color = vec4(v_color.rgb, alpha);
     } else if (v_mode < 3.5) {

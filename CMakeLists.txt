@@ -456,7 +456,11 @@ target_compile_definitions(ron_app PRIVATE
 target_link_libraries(ron_app PUBLIC ron_bridge ron_sim ron_core)
 
 # Gate 25-30: Playable 3D RTS Game Executable (dominion)
-add_executable(dominion src/app/dominion_main.cpp)
+add_executable(dominion
+    src/app/dominion_main.cpp
+    src/app/ui_modal_draw_match.cpp
+    src/app/ui_modal_draw_menus.cpp
+)
 target_include_directories(dominion PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include

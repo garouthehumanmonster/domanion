@@ -462,6 +462,8 @@ add_executable(dominion
     src/app/ui_modal_draw_menus.cpp
     src/app/in_game_hud_world.cpp
     src/app/in_game_hud_chrome.cpp
+    src/app/scene_submitter.cpp
+    src/app/input_controller.cpp
 )
 target_include_directories(dominion PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src

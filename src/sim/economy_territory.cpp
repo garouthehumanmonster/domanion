@@ -202,7 +202,8 @@ u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
     const PlayerEconState (&players)[MAX_PLAYERS],
-    const BuildingStore* buildings_or_null) noexcept
+    const BuildingStore* buildings_or_null,
+    const TacticalBattlefieldState* battlefield_or_null) noexcept
 {
     u32 total_drained = 0u;
     const u32 n = entities.active_count;
@@ -238,6 +239,12 @@ u32 apply_hostile_territory_attrition(
         if (enemy_pid >= MAX_PLAYERS) continue;
 
         i32 dmg = static_cast<i32>(players[enemy_pid].attrition_level);
+        // Sprint 17: Blizzard weather doubles hostile territory attrition (Russians immune)
+        if (battlefield_or_null != nullptr &&
+            battlefield_or_null->weather == static_cast<u8>(WeatherType::Blizzard) &&
+            players[pid].nation_id != static_cast<u8>(NationId::Russians)) {
+            dmg *= 2;
+        }
         // Sprint 6: Kremlin grants +200% enemy attrition (3x) inside owner's borders
         if (buildings_or_null != nullptr && player_owns_wonder(*buildings_or_null, enemy_pid, WonderType::Kremlin)) {
             dmg *= 3;

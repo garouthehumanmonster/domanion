@@ -242,7 +242,8 @@ u32 ai_step_3tier_readonly(
     u32 city_count = 0u, farm_count = 0u, lumber_count = 0u, mine_count = 0u, oil_count = 0u;
     u32 market_count = 0u, uni_count = 0u, senate_count = 0u, wonder_count = 0u, fort_count = 0u, dock_count = 0u;
     u32 armor_count = 0u, airbase_count = 0u, silo_count = 0u;
-    u32 city_uid = 0u, barracks_uid = 0u, armor_uid = 0u, airbase_uid = 0u, market_uid = 0u, dock_uid = 0u;
+    u32 granary_count = 0u, lmill_count = 0u, smelter_count = 0u, temple_count = 0u, refinery_count = 0u;
+    u32 city_uid = 0u, barracks_uid = 0u, armor_uid = 0u, airbase_uid = 0u, market_uid = 0u, dock_uid = 0u, uni_uid = 0u;
     bool has_ready_silo = false;
     Vec2fx capital_xz{ fx32::from_int(500 + static_cast<i32>(ai_player_id) * 400), fx32::from_int(500) };
 
@@ -261,7 +262,12 @@ u32 ai_step_3tier_readonly(
         else if (bt == BuildingType::Fort)           { fort_count++; }
         else if (bt == BuildingType::Dock)           { dock_count++; if (done && dock_uid == 0u && state.buildings.train_queue_count[b] < 2u) dock_uid = state.buildings.uid[b]; }
         else if (bt == BuildingType::Market)         { market_count++; if (done && market_uid == 0u && state.buildings.train_queue_count[b] < 2u) market_uid = state.buildings.uid[b]; }
-        else if (bt == BuildingType::University)     { uni_count++; }
+        else if (bt == BuildingType::University)     { uni_count++; if (done && uni_uid == 0u && state.buildings.scholar_count[b] < 7u && state.buildings.train_queue_count[b] < 2u) uni_uid = state.buildings.uid[b]; }
+        else if (bt == BuildingType::Granary)        { granary_count++; }
+        else if (bt == BuildingType::LumberMill)     { lmill_count++; }
+        else if (bt == BuildingType::Smelter)        { smelter_count++; }
+        else if (bt == BuildingType::Temple)         { temple_count++; }
+        else if (bt == BuildingType::Refinery)       { refinery_count++; }
         else if (bt == BuildingType::Senate)         { senate_count++; }
         else if (bt == BuildingType::Wonder)         { wonder_count++; }
         else if (bt == BuildingType::Barracks) {
@@ -422,6 +428,14 @@ u32 ai_step_3tier_readonly(
         try_build(BuildingType::Market, 32, -28);
     } else if (tech.current_age >= 1u && uni_count == 0u) {
         try_build(BuildingType::University, -28, 36);
+    } else if (farm_count >= 2u && granary_count == 0u) {
+        try_build(BuildingType::Granary, -18, -32);
+    } else if (lumber_count >= 1u && lmill_count == 0u) {
+        try_build(BuildingType::LumberMill, -34, 6);
+    } else if (tech.current_age >= 1u && mine_count >= 1u && smelter_count == 0u) {
+        try_build(BuildingType::Smelter, -28, -34);
+    } else if (tech.current_age >= 1u && temple_count == 0u) {
+        try_build(BuildingType::Temple, 28, 28);
     } else if (tech.current_age >= 1u && senate_count == 0u) {
         try_build(BuildingType::Senate, 36, 36);
     } else if (need_gov_c || need_gov_g || need_gov_i) {
@@ -473,6 +487,8 @@ u32 ai_step_3tier_readonly(
                 }
             }
         }
+    } else if (tech.current_age >= 5u && oil_count >= 1u && refinery_count == 0u) {
+        try_build(BuildingType::Refinery, -38, 18);
     } else if (tech.current_age >= 5u && armor_count == 0u) {
         try_build(BuildingType::ArmorFactory, 44, -8);
     } else if (tech.current_age >= 6u && airbase_count == 0u) {
@@ -539,6 +555,13 @@ u32 ai_step_3tier_readonly(
                 break;
             }
         }
+    }
+    // Train University Scholars (+10 Knowledge/min each, up to 7 per University)
+    if (uni_uid != 0u && econ_can_afford(econ, get_unit_train_spec(ARCHETYPE_SCHOLAR).cost)) {
+        SimCommand cmd{};
+        cmd.execute_tick = execute_tick; cmd.player_id = ai_player_id;
+        cmd.type = CommandType::TrainUnit; cmd.subject = EntityHandle{ uni_uid }; cmd.param_id = ARCHETYPE_SCHOLAR;
+        if (out_bus.enqueue(cmd).is_ok()) issued++;
     }
     // Train Merchant at Market & Fishing Boat/Warship at Dock
     if (market_uid != 0u && merchant_cnt < 2u && econ.population_used < econ.population_cap &&

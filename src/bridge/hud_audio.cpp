@@ -65,8 +65,8 @@ u16 archetype_for_train_action(CommandCardAction action, u8 cur_age) noexcept {
         case CommandCardAction::TrainMbt:         return ARCHETYPE_MBT;
         case CommandCardAction::TrainSupplyWagon: return ARCHETYPE_SUPPLY_WAGON;
         case CommandCardAction::TrainShorad:      return ARCHETYPE_SHORAD;
-        case CommandCardAction::TrainFishingBoat: return ARCHETYPE_WARSHIP;
-        case CommandCardAction::TrainTransport:   return ARCHETYPE_WARSHIP;
+        case CommandCardAction::TrainFishingBoat: return ARCHETYPE_FISHING_BOAT;
+        case CommandCardAction::TrainTransport:   return ARCHETYPE_NAVAL_TRANSPORT;
         case CommandCardAction::TrainWarship:     return ARCHETYPE_WARSHIP;
         case CommandCardAction::TrainSubmarine:   return ARCHETYPE_SUBMARINE;
         case CommandCardAction::TrainFighter:     return ARCHETYPE_FIGHTER;
@@ -75,7 +75,8 @@ u16 archetype_for_train_action(CommandCardAction action, u8 cur_age) noexcept {
         case CommandCardAction::TrainUcav:        return ARCHETYPE_UCAV;
         case CommandCardAction::TrainFpvSwarm:    return ARCHETYPE_FPV;
         case CommandCardAction::TrainCaravan:     return ARCHETYPE_CARAVAN;
-        case CommandCardAction::TrainMerchant:    return ARCHETYPE_CARAVAN;
+        case CommandCardAction::TrainMerchant:    return ARCHETYPE_MERCHANT;
+        case CommandCardAction::TrainScholar:     return ARCHETYPE_SCHOLAR;
         default:                                  return 0xFFFFu;
     }
 }
@@ -97,6 +98,11 @@ BuildingType building_for_build_action(CommandCardAction action) noexcept {
         case CommandCardAction::BuildAirbase:      return BuildingType::Airbase;
         case CommandCardAction::BuildFort:         return BuildingType::Fort;
         case CommandCardAction::BuildSilo:         return BuildingType::MissileSilo;
+        case CommandCardAction::BuildGranary:      return BuildingType::Granary;
+        case CommandCardAction::BuildLumberMill:   return BuildingType::LumberMill;
+        case CommandCardAction::BuildSmelter:      return BuildingType::Smelter;
+        case CommandCardAction::BuildTemple:       return BuildingType::Temple;
+        case CommandCardAction::BuildRefinery:     return BuildingType::Refinery;
         default:                                   return BuildingType::Count;
     }
 }
@@ -116,7 +122,7 @@ void apply_skirmish_lobby_config(SimWorld& world, const SkirmishLobbyConfig& cfg
     for (u32 p = 0u; p < count; ++p) {
         PlayerEconState& pe = st.players[p];
         TechState& ts       = st.techs[p];
-        pe.nation_id        = static_cast<u8>((cfg.player_nation + p) & 3u);
+        pe.nation_id        = static_cast<u8>((cfg.player_nation + p) % 12u);
         pe.ai_difficulty    = mapped_diff;
 
         if (cfg.ai_difficulty >= 3u && p > 0u) {
@@ -892,13 +898,13 @@ Result<void> RtsHudController::issue_upgrade_city(SimWorld& world, u8 local_play
 }
 
 Result<void> RtsHudController::issue_build(
-    SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept
+    SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z, WonderType wonder_type) noexcept
 {
     SimCommand cmd{};
     cmd.execute_tick = world.state().current_tick;
     cmd.player_id    = player_id;
     cmd.type         = CommandType::ConstructBuilding;
-    cmd.param_id     = static_cast<u16>(type);
+    cmd.param_id     = static_cast<u16>(static_cast<u16>(type) | (static_cast<u16>(wonder_type) << 8u));
     cmd.target_xz    = {
         fx32::from_raw(static_cast<i32>(world_x * 65536.0f)),
         fx32::from_raw(static_cast<i32>(world_z * 65536.0f))
@@ -1087,6 +1093,13 @@ u32 RtsHudController::action_icon_index(CommandCardAction action) noexcept {
         case CommandCardAction::OpenTechTree:      return 18u;
         case CommandCardAction::OpenDiplomacy:     return 28u;
         case CommandCardAction::OpenSenateModal:   return 28u;
+        case CommandCardAction::BuildGranary:      return 0u;
+        case CommandCardAction::BuildLumberMill:   return 1u;
+        case CommandCardAction::BuildSmelter:      return 2u;
+        case CommandCardAction::BuildTemple:       return 28u;
+        case CommandCardAction::BuildRefinery:     return 3u;
+        case CommandCardAction::TrainScholar:      return 5u;
+        case CommandCardAction::OpenWondersModal:  return 28u;
         case CommandCardAction::None:              return 31u;
     }
     return 31u;
@@ -1211,6 +1224,11 @@ void RtsHudController::build_command_card(
                 set_slot(2,  "AIRBASE",  "I",   CommandCardAction::BuildAirbase,      can_build(BuildingType::Airbase),      build_mode_ && pending_build_ == BuildingType::Airbase);
                 set_slot(3,  "FORT",     "T",   CommandCardAction::BuildFort,         can_build(BuildingType::Fort),         build_mode_ && pending_build_ == BuildingType::Fort);
                 set_slot(4,  "SILO",     "X",   CommandCardAction::BuildSilo,         can_build(BuildingType::MissileSilo),  build_mode_ && pending_build_ == BuildingType::MissileSilo);
+                set_slot(5,  "GRANARY",  "N",   CommandCardAction::BuildGranary,      can_build(BuildingType::Granary),      build_mode_ && pending_build_ == BuildingType::Granary);
+                set_slot(6,  "LUMB MILL","J",   CommandCardAction::BuildLumberMill,   can_build(BuildingType::LumberMill),   build_mode_ && pending_build_ == BuildingType::LumberMill);
+                set_slot(7,  "SMELTER",  "E",   CommandCardAction::BuildSmelter,      can_build(BuildingType::Smelter),      build_mode_ && pending_build_ == BuildingType::Smelter);
+                set_slot(8,  "TEMPLE",   "P",   CommandCardAction::BuildTemple,       can_build(BuildingType::Temple),       build_mode_ && pending_build_ == BuildingType::Temple);
+                set_slot(9,  "REFINERY", "Y",   CommandCardAction::BuildRefinery,     can_build(BuildingType::Refinery),     build_mode_ && pending_build_ == BuildingType::Refinery);
                 set_slot(11, "ECONOMY",  "Tab", CommandCardAction::ToggleCitizenPage, true,                                  false);
             }
             break;
@@ -1355,8 +1373,9 @@ void RtsHudController::build_command_card(
                 set_slot(0, "GOVRNMT", "F4", CommandCardAction::OpenSenateModal, true, false);
                 set_slot(1, "RALLY",   "Y",  CommandCardAction::SetRallyPoint,   true, rally_mode_);
             } else if (sel_bt == BuildingType::University) {
-                set_slot(0, "TECHS",  "Tab", CommandCardAction::OpenTechTree, true, false);
-                set_slot(1, "AGE UP", "G",   CommandCardAction::AdvanceAge,   can_age, false);
+                set_slot(0, "SCHOLAR", "S",   CommandCardAction::TrainScholar, can_train_arch(ARCHETYPE_SCHOLAR), false);
+                set_slot(1, "TECHS",   "Tab", CommandCardAction::OpenTechTree, true, false);
+                set_slot(2, "AGE UP",  "G",   CommandCardAction::AdvanceAge,   can_age, false);
             } else if (sel_bt == BuildingType::Fort) {
                 set_slot(0, "GENERAL",    "R", CommandCardAction::TrainGeneral,  can_train_arch(ARCHETYPE_GENERAL), false);
                 set_slot(1, "UNGARRISON", "U", CommandCardAction::Ungarrison,    true, false);
@@ -1484,6 +1503,31 @@ void RtsHudController::build_command_tooltip(
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "X");
                 copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Arms strategic nuclear ICBMs (-1 Armageddon Clock)");
                 break;
+            case BuildingType::Granary:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "GRANARY");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "N");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Boosts city Farm Food output by +20% (stacks up to 3)");
+                break;
+            case BuildingType::LumberMill:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "LUMBER MILL");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "J");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Boosts city Timber output by +20% & reinforces structures");
+                break;
+            case BuildingType::Smelter:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "SMELTER");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "E");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Boosts city Metal output by +20% (requires Age II)");
+                break;
+            case BuildingType::Temple:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "TEMPLE");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "P");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Pushes borders (+24m) & adds Taxation Wealth from territory %");
+                break;
+            case BuildingType::Refinery:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "REFINERY");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "Y");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Boosts empire-wide Oil output by +33% (requires Age VI)");
+                break;
             case BuildingType::Count:
                 break;
         }
@@ -1518,11 +1562,13 @@ void RtsHudController::build_command_tooltip(
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "Q");
                 copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Counters Cavalry/Armor; captures weakened Cities");
                 break;
-            case CommandCardAction::TrainLightInf:
-                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "LIGHT INFANTRY / UNIQUE");
+            case CommandCardAction::TrainLightInf: {
+                const NationUniqueUnitSpec& uus = get_nation_unique_unit_spec(snap.player_nation[pid]);
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), uus.name);
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "W");
-                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Skirmisher / Nation Unique; counters Heavy Infantry");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), uus.perk_label);
                 break;
+            }
             case CommandCardAction::TrainScout:
                 copy_str(out_tooltip.title, sizeof(out_tooltip.title), "SCOUT");
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "E");
@@ -1575,9 +1621,11 @@ void RtsHudController::build_command_tooltip(
                 copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Ferries ground forces across bays & oceans");
                 break;
             case CommandCardAction::TrainWarship:
-                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "WARSHIP / FRIGATE");
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), (age >= 7u) ? "SUPERCARRIER" : "WARSHIP / FRIGATE");
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "E");
-                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Surface combatant; counters Transports & coastal targets");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint),
+                         (age >= 7u) ? "Mobile airbase: auto-launches up to 2 Fighters every 15s"
+                                     : "Surface combatant; counters Transports & coastal targets");
                 break;
             case CommandCardAction::TrainSubmarine:
                 copy_str(out_tooltip.title, sizeof(out_tooltip.title), "SUBMARINE");
@@ -1618,6 +1666,11 @@ void RtsHudController::build_command_tooltip(
                 copy_str(out_tooltip.title, sizeof(out_tooltip.title), "MERCHANT");
                 copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "W");
                 copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Claims Rare Resources for empire-wide buffs");
+                break;
+            case CommandCardAction::TrainScholar:
+                copy_str(out_tooltip.title, sizeof(out_tooltip.title), "UNIVERSITY SCHOLAR");
+                copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "S");
+                copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Garrisons in University (+10 Knowledge/min, max 7)");
                 break;
             default:
                 break;
@@ -1927,6 +1980,42 @@ void RtsHudController::build_command_tooltip(
             copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Choose Government pair & deploy Patriot Hero");
             out_tooltip.enabled = true;
             break;
+        case CommandCardAction::OpenWondersModal:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "NATIONAL WONDERS");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "F6");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Browse & build 14 unique Wonders (8 WP wins)");
+            out_tooltip.enabled = true;
+            break;
+        case CommandCardAction::BuildGranary:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "GRANARY");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "N");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "+20% Food gather rate & +20% Farm output near city");
+            break;
+        case CommandCardAction::BuildLumberMill:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "LUMBER MILL");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "J");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "+20% Timber gather rate & +15% building durability");
+            break;
+        case CommandCardAction::BuildSmelter:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "SMELTER");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "E");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "+20% Metal gather rate & military logistics boost");
+            break;
+        case CommandCardAction::BuildTemple:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "TEMPLE");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "P");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "+12 m border push + Taxation Wealth from territory");
+            break;
+        case CommandCardAction::BuildRefinery:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "REFINERY");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "Y");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Empire-wide +33% Oil gather rate (Age VI+)");
+            break;
+        case CommandCardAction::TrainScholar:
+            copy_str(out_tooltip.title, sizeof(out_tooltip.title), "UNIVERSITY SCHOLAR");
+            copy_str(out_tooltip.hotkey, sizeof(out_tooltip.hotkey), "S");
+            copy_str(out_tooltip.hint, sizeof(out_tooltip.hint), "Garrisons in University (+10 Knowledge/min, max 7)");
+            break;
         default:
             break;
     }
@@ -1952,8 +2041,10 @@ void RtsHudController::format_hud_status(
     }
 
     std::snprintf(out_buf, buf_size,
-        "DOMINION 2026 | %s | F:%lld T:%lld M:%lld O:%lld W:%lld K:%lld | Pop %u/%u | Sel %u | NukeClk %u",
+        "DOMINION 2026 | %s | %s %s | F:%lld T:%lld M:%lld O:%lld W:%lld K:%lld | Pop %u/%u | Sel %u | NukeClk %u",
         age_name,
+        weather_display_name(snap.weather_type),
+        day_phase_label(snap.day_phase),
         static_cast<long long>(snap.player_resources[pid][0]),
         static_cast<long long>(snap.player_resources[pid][1]),
         static_cast<long long>(snap.player_resources[pid][2]),

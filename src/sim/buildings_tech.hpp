@@ -14,7 +14,7 @@ inline constexpr u32 MAX_BUILDINGS         = 2048u;
 inline constexpr u32 BUILDING_QUEUE_CAP    = 8u;
 inline constexpr u8  MAX_BUILDING_GARRISON = 6u;
 inline constexpr u8  NUM_AGES              = 8u;
-inline constexpr u8  NUM_TECHS             = 20u; // 16 standard + 4 Future Techs
+inline constexpr u8  NUM_TECHS             = 24u; // 16 Library + 4 Future + 4 Building Internal Techs
 
 enum class BuildingType : u16 {
     CityCenter   = 0,
@@ -32,7 +32,12 @@ enum class BuildingType : u16 {
     Senate       = 12,
     Wonder       = 13,
     Dock         = 14,
-    Count        = 15,
+    Granary      = 15, // City Farm booster (+20% Food)
+    LumberMill   = 16, // City Lumber Camp booster (+20% Timber, +15% building HP)
+    Smelter      = 17, // City Mine booster (+20% Metal, logistics)
+    Temple       = 18, // Religion (+12m border push + Taxation Wealth from % territory)
+    Refinery     = 19, // Empire-wide +33% Oil gather rate
+    Count        = 20,
 };
 
 // Tech bit indices (0..15 standard across 4 tracks x 4 tiers, 16..19 Future Techs in Age VIII)
@@ -58,6 +63,11 @@ namespace TechBit {
     inline constexpr u8 FutureGlobalProsperity = 17u; // Unlimited commerce cap & +40% all income
     inline constexpr u8 FutureMissileShield    = 18u; // Nuclear missile defense shield
     inline constexpr u8 FutureWorldGovernment  = 19u; // Instant city capture & +40 m border expansion
+    // Sprint 18: Building Internal Economic Upgrades (Granary / LumberMill / Smelter / Refinery)
+    inline constexpr u8 CropRotation           = 20u; // Granary Tier-2: +15% Food gather rate
+    inline constexpr u8 Sawmill                = 21u; // LumberMill Tier-2: +15% Timber gather rate
+    inline constexpr u8 BlastFurnace           = 22u; // Smelter Tier-2: +15% Metal gather rate
+    inline constexpr u8 CrackingTower          = 23u; // Refinery Tier-2: +20% Oil gather rate
 } // namespace TechBit
 
 
@@ -98,6 +108,29 @@ struct WonderSpec {
 };
 
 const WonderSpec& get_wonder_spec(WonderType type) noexcept;
+
+// -------------------------------------------------------------------------
+// Sprint 17: 12 Nation-Specific Unique Unit Profiles & Terraced Unit Costs
+// -------------------------------------------------------------------------
+struct NationUniqueUnitSpec {
+    u8          nation_id;
+    u16         hp_pct;
+    u16         dmg_pct;
+    u16         speed_pct;
+    i16         range_bonus_m;
+    u8          auto_entrench; // 1 = American Marines auto-entrench when stationary
+    const char* name;
+    const char* perk_label;
+};
+
+const NationUniqueUnitSpec& get_nation_unique_unit_spec(u8 nation_id) noexcept;
+
+// Rise of Nations Terraced ('Ramping') Unit Cost: +5% per existing combat unit of same archetype (max +100%)
+ResourceBundle compute_ramping_unit_cost(
+    const EntityStore& entities,
+    u8 player_id,
+    u16 archetype_id,
+    const ResourceBundle& base_cost) noexcept;
 
 struct AgeSpec {
     u8             age_index{0u};
@@ -197,7 +230,12 @@ struct RON_CACHE_ALIGN BuildingStore {
     u8           garrison_count[MAX_BUILDINGS];
     u16          garrison_archetype[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
     u16          garrison_hp[MAX_BUILDINGS][MAX_BUILDING_GARRISON];
-    u8           wonder_type[MAX_BUILDINGS]; // WonderType (1..14) for BuildingType::Wonder (2048 B = 32*64 B)
+    u8           wonder_type[MAX_BUILDINGS];         // WonderType (1..14) for BuildingType::Wonder (2048 B = 32*64 B)
+    u16          assimilation_ticks[MAX_BUILDINGS];  // Remaining assimilation ticks after capture (4096 B = 64*64 B)
+    u8           city_tier[MAX_BUILDINGS];           // 0=Small, 1=Large, 2=Major City (2048 B = 32*64 B)
+    u8           scholar_count[MAX_BUILDINGS];       // 0..7 Scholars garrisoned in University (2048 B = 32*64 B)
+    u8           original_owner[MAX_BUILDINGS];      // Original owner player_id for Capital tracking (2048 B = 32*64 B)
+    u8           is_capital[MAX_BUILDINGS];          // 1 if this CityCenter is a nation's Capital (2048 B = 32*64 B)
 
     void init() noexcept;
     u32 find_by_uid(u32 building_uid) const noexcept;
@@ -217,6 +255,11 @@ const TechSpec&      get_tech_spec(u8 tech_id) noexcept;
 BuildingSpec  resolve_building_spec(BuildingType type, const db::GameDb* game_db_or_null = nullptr) noexcept;
 UnitTrainSpec resolve_unit_train_spec(u16 archetype_id, const db::GameDb* game_db_or_null = nullptr) noexcept;
 TechSpec      resolve_tech_spec(u8 tech_id, const db::GameDb* game_db_or_null = nullptr) noexcept;
+
+// Rise of Nations City Limit (base 2 + Civic tech + Pyramids) and Economic Radius (96/128/160 m)
+u32 compute_city_limit(const BuildingStore& buildings, const TechState& tech, u8 player_id) noexcept;
+i32 compute_city_economic_radius_m(u8 city_tier, u8 nation_id) noexcept;
+u32 count_city_farms(const BuildingStore& buildings, u32 city_idx) noexcept;
 
 // Escalating duplicate cost (Rise of Nations: +10% per existing building of same type)
 ResourceBundle compute_escalated_building_cost(

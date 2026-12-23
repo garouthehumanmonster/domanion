@@ -40,8 +40,8 @@ bool WorldOverlays::init(VramLedger& ledger, const Config& cfg, const ShaderLibr
     }
     m_ubo_data.territory_on = 0.0f;
     m_ubo_data.fill_alpha = 0.06f;
-    m_ubo_data.line_w0_m = 2.6f;
-    m_ubo_data.line_w1_m = 6.0f;
+    m_ubo_data.line_w0_m = 1.6f;
+    m_ubo_data.line_w1_m = 3.2f;
 
     m_ubo_data.fog_on = 0.0f;
     m_ubo_data.fog_unexplored = 0.0f;

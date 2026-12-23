@@ -171,6 +171,14 @@ enum class CommandCardAction : u8 {
     OpenTechTree         = 75,
     OpenDiplomacy        = 76,
     OpenSenateModal      = 77,
+    // Sprint 10/13: City Enhancement Buildings, University Scholar & Wonder Gallery
+    BuildGranary         = 78,
+    BuildLumberMill      = 79,
+    BuildSmelter         = 80,
+    BuildTemple          = 81,
+    BuildRefinery        = 82,
+    TrainScholar         = 83,
+    OpenWondersModal     = 84,
 };
 
 struct CommandCardSlot {
@@ -239,6 +247,7 @@ public:
     void assign_control_group(u32 group_idx) noexcept;
     u32  recall_control_group(u32 group_idx, const RenderSnapshot& snap) noexcept;
     bool control_group_centroid(u32 group_idx, const RenderSnapshot& snap, float& out_x, float& out_z) const noexcept;
+    u32  control_group_size(u32 group_idx) const noexcept { return (group_idx < HUD_CONTROL_GROUPS) ? control_groups_[group_idx].count : 0u; }
 
     // Citizen 2-page command card state (0 = Economy/Civic, 1 = Military)
     u8   citizen_build_page() const noexcept { return citizen_build_page_; }
@@ -248,14 +257,24 @@ public:
     // Build, Nuke, Rally, and Attack-Move targeting placement modes
     void start_build_mode(BuildingType type) noexcept {
         pending_build_    = type;
+        pending_wonder_   = WonderType::None;
         build_mode_       = true;
         nuke_mode_        = false;
         rally_mode_       = false;
         attack_move_mode_ = false;
     }
-    void cancel_build_mode() noexcept { build_mode_ = false; }
+    void start_wonder_build_mode(WonderType wt) noexcept {
+        pending_build_    = BuildingType::Wonder;
+        pending_wonder_   = wt;
+        build_mode_       = true;
+        nuke_mode_        = false;
+        rally_mode_       = false;
+        attack_move_mode_ = false;
+    }
+    void cancel_build_mode() noexcept { build_mode_ = false; pending_wonder_ = WonderType::None; }
     bool has_pending_build() const noexcept { return build_mode_; }
     BuildingType pending_build() const noexcept { return pending_build_; }
+    WonderType pending_wonder() const noexcept { return pending_wonder_; }
 
     void start_nuke_mode() noexcept {
         nuke_mode_        = true;
@@ -359,7 +378,7 @@ public:
     u32          issue_air_order(SimWorld& world, u8 local_player_id, u8 sub_order, float world_x, float world_z) noexcept;
 
     // Hotkey command helpers
-    Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z) noexcept;
+    Result<void> issue_build(SimWorld& world, u8 player_id, BuildingType type, float world_x, float world_z, WonderType wonder_type = WonderType::None) noexcept;
     Result<void> issue_train(SimWorld& world, u8 player_id, u16 unit_archetype_id) noexcept;
     Result<void> issue_advance_age(SimWorld& world, u8 player_id) noexcept;
     Result<void> issue_research_tech(SimWorld& world, u8 player_id, u8 tech_id) noexcept;
@@ -394,6 +413,7 @@ private:
     SelectionSet selection_{};
     SelectionSet control_groups_[HUD_CONTROL_GROUPS]{};
     BuildingType pending_build_{BuildingType::Barracks};
+    WonderType   pending_wonder_{WonderType::None};
     bool         build_mode_{false};
     bool         nuke_mode_{false};
     bool         rally_mode_{false};

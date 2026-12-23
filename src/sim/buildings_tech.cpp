@@ -35,6 +35,11 @@ const BuildingSpec K_BUILDINGS[static_cast<u32>(BuildingType::Count)] = {
     { BuildingType::Senate,       1u, ResourceBundle::from_units(0, 140, 60, 0,  80,  0),  ResourceBundle::from_units(0,  0,  0,  0,  25, 25), 1400, 110u, fx32::from_int(9),  fx32::from_int(60),  15u },
     { BuildingType::Wonder,       3u, ResourceBundle::from_units(0, 350, 250,0,  300, 150),ResourceBundle::from_units(30, 30, 30, 0,  60, 60), 3200, 260u, fx32::from_int(13), fx32::from_int(120), 35u },
     { BuildingType::Dock,         0u, ResourceBundle::from_units(0, 90,  20, 0,  20,  0),  ResourceBundle::from_units(35, 0,  0,  0,  20, 0),  900,  85u,  fx32::from_int(9),  fx32::zero(),        10u },
+    { BuildingType::Granary,      0u, ResourceBundle::from_units(0, 75,  0,  0,  25,  0),  ResourceBundle::from_units(15, 0,  0,  0,  0,  0),  650,  70u,  fx32::from_int(7),  fx32::zero(),        0u  },
+    { BuildingType::LumberMill,   0u, ResourceBundle::from_units(0, 75,  15, 0,  25,  0),  ResourceBundle::from_units(0,  15, 0,  0,  0,  0),  700,  70u,  fx32::from_int(7),  fx32::zero(),        0u  },
+    { BuildingType::Smelter,      1u, ResourceBundle::from_units(0, 80,  30, 0,  40,  0),  ResourceBundle::from_units(0,  0,  15, 0,  0,  0),  750,  75u,  fx32::from_int(7),  fx32::zero(),        0u  },
+    { BuildingType::Temple,       0u, ResourceBundle::from_units(0, 90,  25, 0,  45,  0),  ResourceBundle::from_units(0,  0,  0,  0,  15, 10), 850,  85u,  fx32::from_int(8),  fx32::from_int(24),  0u  },
+    { BuildingType::Refinery,     5u, ResourceBundle::from_units(0, 120, 100,0,  120, 0),  ResourceBundle::from_units(0,  0,  0,  25, 0,  0),  950,  110u, fx32::from_int(9),  fx32::zero(),        0u  },
 };
 
 // Unit archetypes 0..17: Infantry, Cavalry, MBT, SHORAD, UCAV, FPV, Supply Wagon, Fighter, Citizen, Caravan, General,
@@ -83,6 +88,8 @@ const UnitTrainSpec K_UNITS[K_NUM_UNIT_SPECS] = {
     { 19u, 0u, 0ull, ResourceBundle::from_units(0,  75, 0,  0, 25, 0), 45u, MovementDomain::Naval_Deep,    140, fx32::from_int(9), fx32::from_int(2), 0u, 0 },
     // 20: Naval Transport (Age I, trained at Dock -> embarks up to 8 ground units)
     { 20u, 0u, 0ull, ResourceBundle::from_units(20, 90, 20, 0, 30, 0), 55u, MovementDomain::Naval_Deep,    260, fx32::from_int(10),fx32::from_int(3), 0u, 0 },
+    // 21: University Scholar (Age II, garrisons inside University up to 7 -> +10 Knowledge/min each)
+    { 21u, 1u, 0ull, ResourceBundle::from_units(20, 0,  0,  0, 50, 0), 40u, MovementDomain::Land_Infantry, 50,  fx32::from_int(7), fx32::one(),      0u, 0 },
 };
 
 // Sprint 6: 14 Authentic Rise-of-Nations National Wonders (Ages II - VIII)
@@ -130,9 +137,60 @@ const TechSpec K_TECHS[NUM_TECHS] = {
     { TechBit::FutureGlobalProsperity, 7u, 4u, (1ull << TechBit::Commerce4), ResourceBundle::from_units(200, 200, 200, 150, 500, 500) },
     { TechBit::FutureMissileShield,    7u, 4u, (1ull << TechBit::Science4),  ResourceBundle::from_units(150, 150, 350, 200, 400, 550) },
     { TechBit::FutureWorldGovernment,  7u, 4u, (1ull << TechBit::Civic4),    ResourceBundle::from_units(250, 250, 250, 150, 500, 500) },
+    // Sprint 18: Building Internal Economic Upgrades (track 5)
+    { TechBit::CropRotation,           1u, 5u, 0ull,                         ResourceBundle::from_units(90,  80,  0,   0,   60,  30)  },
+    { TechBit::Sawmill,                1u, 5u, 0ull,                         ResourceBundle::from_units(80,  90,  30,  0,   60,  30)  },
+    { TechBit::BlastFurnace,           2u, 5u, 0ull,                         ResourceBundle::from_units(80,  100, 90,  0,   90,  50)  },
+    { TechBit::CrackingTower,          5u, 5u, 0ull,                         ResourceBundle::from_units(100, 120, 140, 80,  150, 90)  },
 };
 
 } // namespace
+
+static constexpr NationUniqueUnitSpec NATION_UU_SPECS[12] = {
+    {  0u, 125u, 115u, 100u,  0, 0u, "ROMAN LEGIONARY",   "TESTUDO +25% HP / +15% DMG" },
+    {  1u, 135u, 125u, 110u,  4, 0u, "GERMAN TIGER",      "88MM +35% HP / +25% DMG" },
+    {  2u, 115u, 120u, 105u,  4, 1u, "AMERICAN MARINE",   "AUTO-ENTRENCH / +20% DMG" },
+    {  3u, 115u, 135u, 115u,  0, 0u, "JAPANESE SAMURAI",  "BUSHIDO +35% DMG / +15% SPD" },
+    {  4u, 120u, 115u, 120u,  0, 0u, "GREEK COMPANION",   "SHOCK CAV +20% HP / +20% SPD" },
+    {  5u, 110u, 120u, 125u,  4, 0u, "EGYPTIAN CHARIOT",  "RAIDER +25% SPD / +20% DMG" },
+    {  6u, 110u, 125u, 105u,  8, 0u, "CHINESE FIRE LANCE","VOLLEY +25% DMG / +8M RNG" },
+    {  7u, 105u, 120u, 100u, 18, 0u, "BRITISH LONGBOWMAN","BODKIN +18M RNG / +20% DMG" },
+    {  8u, 130u, 115u, 120u,  0, 0u, "FRENCH CHEVALIER",  "ARMORED +30% HP / +20% SPD" },
+    {  9u, 115u, 130u, 115u, 12, 0u, "RUSSIAN KATYUSHA",  "BARRAGE +30% DMG / +12M RNG" },
+    { 10u, 120u, 130u, 100u,  6, 0u, "TURKISH JANISSARY", "MATCHLOCK +30% DMG / +6M RNG" },
+    { 11u, 160u, 130u,  90u,  0, 0u, "INDIAN WAR ELEPHANT","JUGGERNAUT +60% HP / +30% DMG" },
+};
+
+const NationUniqueUnitSpec& get_nation_unique_unit_spec(u8 nation_id) noexcept {
+    return NATION_UU_SPECS[(nation_id < 12u) ? nation_id : 0u];
+}
+
+ResourceBundle compute_ramping_unit_cost(
+    const EntityStore& entities,
+    u8 player_id,
+    u16 archetype_id,
+    const ResourceBundle& base_cost) noexcept
+{
+    if (archetype_id == ARCHETYPE_CITIZEN || archetype_id == ARCHETYPE_CARAVAN ||
+        archetype_id == ARCHETYPE_MERCHANT || archetype_id == ARCHETYPE_SCHOLAR ||
+        archetype_id == ARCHETYPE_FISHING_BOAT) {
+        return base_cost;
+    }
+    u32 existing = 0u;
+    for (u32 d = 0u; d < entities.active_count; ++d) {
+        if ((entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
+        if (entities.player_id[d] == player_id && entities.archetype_id[d] == archetype_id) {
+            existing++;
+        }
+    }
+    const i64 ramp_pct = 100LL + static_cast<i64>((existing < 20u ? existing : 20u) * 5u);
+    ResourceBundle out = base_cost;
+    for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+        out.milli[r] = (out.milli[r] * ramp_pct) / 100LL;
+    }
+    return out;
+}
 
 const WonderSpec& get_wonder_spec(WonderType type) noexcept {
     const u32 idx = static_cast<u32>(type);
@@ -205,6 +263,11 @@ const char* db_building_id_for_type(BuildingType type) noexcept {
         case BuildingType::OilWell:
         case BuildingType::Senate:
         case BuildingType::Wonder:
+        case BuildingType::Granary:
+        case BuildingType::LumberMill:
+        case BuildingType::Smelter:
+        case BuildingType::Temple:
+        case BuildingType::Refinery:
         case BuildingType::Count:
             return nullptr;
     }
@@ -332,6 +395,11 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     if (idx != last) {
         uid[idx]                  = uid[last];
         wonder_type[idx]          = wonder_type[last];
+        assimilation_ticks[idx]   = assimilation_ticks[last];
+        city_tier[idx]            = city_tier[last];
+        scholar_count[idx]        = scholar_count[last];
+        original_owner[idx]       = original_owner[last];
+        is_capital[idx]           = is_capital[last];
         type_id[idx]              = type_id[last];
         player_id[idx]            = player_id[last];
         completed[idx]            = completed[last];
@@ -385,6 +453,39 @@ void BuildingStore::remove_at_dense(u32 idx, EntityStore& entities) noexcept {
     active_count = last;
 }
 
+
+u32 compute_city_limit(const BuildingStore& buildings, const TechState& tech, u8 player_id) noexcept {
+    u32 limit = 2u + static_cast<u32>(tech.civic_level);
+    if (player_owns_wonder(buildings, player_id, WonderType::Pyramids)) {
+        limit += 1u;
+    }
+    return limit;
+}
+
+i32 compute_city_economic_radius_m(u8 city_tier, u8 nation_id) noexcept {
+    i32 base_m = (city_tier >= 2u) ? 160 : ((city_tier == 1u) ? 128 : 96);
+    if (nation_id == static_cast<u8>(NationId::Indians)) {
+        base_m = (base_m * 115) / 100;
+    }
+    return base_m;
+}
+
+u32 count_city_farms(const BuildingStore& buildings, u32 city_idx) noexcept {
+    if (city_idx >= buildings.active_count) return 0u;
+    const u8 pid = buildings.player_id[city_idx];
+    const i64 cx = static_cast<i64>(buildings.pos[city_idx].x.raw >> 16);
+    const i64 cz = static_cast<i64>(buildings.pos[city_idx].z.raw >> 16);
+    const i64 r_m = 170LL;
+    u32 farms = 0u;
+    for (u32 b = 0u; b < buildings.active_count; ++b) {
+        if (buildings.player_id[b] != pid) continue;
+        if (static_cast<BuildingType>(buildings.type_id[b]) != BuildingType::Farm) continue;
+        const i64 dx = static_cast<i64>(buildings.pos[b].x.raw >> 16) - cx;
+        const i64 dz = static_cast<i64>(buildings.pos[b].z.raw >> 16) - cz;
+        if (dx * dx + dz * dz <= r_m * r_m) farms++;
+    }
+    return farms;
+}
 
 ResourceBundle compute_escalated_building_cost(
     const BuildingStore& buildings,
@@ -616,10 +717,46 @@ Result<u32> building_place(
         }
     }
 
+    if (!instant_complete && type == BuildingType::CityCenter) {
+        const u32 cur_cities = pe.cities_owned;
+        const u32 max_cities = compute_city_limit(buildings, ts, player_id);
+        if (cur_cities >= max_cities) {
+            return Result<u32>::err(ErrorCode::OutOfMemory);
+        }
+    }
+    if (!instant_complete && type == BuildingType::Farm) {
+        // Rise of Nations: max 5 Farms per City (7 for Egyptians)
+        const u32 max_farms = (pe.nation_id == static_cast<u8>(NationId::Egyptians)) ? 7u : 5u;
+        u32 nearest_city = INVALID_DENSE_IDX;
+        i64 best_dsq = 180LL * 180LL;
+        const i64 px = static_cast<i64>(pos_xz.x.raw >> 16);
+        const i64 pz = static_cast<i64>(pos_xz.z.raw >> 16);
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] != player_id) continue;
+            if (static_cast<BuildingType>(buildings.type_id[b]) != BuildingType::CityCenter) continue;
+            const i64 dx = static_cast<i64>(buildings.pos[b].x.raw >> 16) - px;
+            const i64 dz = static_cast<i64>(buildings.pos[b].z.raw >> 16) - pz;
+            const i64 dsq = dx * dx + dz * dz;
+            if (dsq <= best_dsq) { best_dsq = dsq; nearest_city = b; }
+        }
+        if (nearest_city != INVALID_DENSE_IDX && count_city_farms(buildings, nearest_city) >= max_farms) {
+            return Result<u32>::err(ErrorCode::OutOfMemory);
+        }
+    }
+
     if (!instant_complete) {
         ResourceBundle eff_cost = (type == BuildingType::Wonder)
             ? get_wonder_spec(resolved_wonder).cost
             : compute_escalated_building_cost(buildings, player_id, type, game_db_or_null);
+        // Nation discounts: Egyptians -25% Wonders, Indians -15% Civic buildings
+        if (type == BuildingType::Wonder && pe.nation_id == static_cast<u8>(NationId::Egyptians)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 75LL) / 100LL;
+        } else if (pe.nation_id == static_cast<u8>(NationId::Indians) &&
+                   (type == BuildingType::Granary || type == BuildingType::LumberMill ||
+                    type == BuildingType::Smelter || type == BuildingType::Temple ||
+                    type == BuildingType::Market  || type == BuildingType::University)) {
+            for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 85LL) / 100LL;
+        }
         if (type == BuildingType::Barracks && player_has_government(buildings, pe, player_id, GovernmentType::Despotism)) {
             for (u32 r = 0u; r < NUM_RESOURCES; ++r) eff_cost.milli[r] = (eff_cost.milli[r] * 85LL) / 100LL;
         } else if ((type == BuildingType::ArmorFactory || type == BuildingType::Airbase || type == BuildingType::Dock) &&
@@ -654,9 +791,24 @@ Result<u32> building_place(
         ? (spec.border_radius_m + get_age_spec(ts.current_age).city_border_bonus_m + fx32::from_int(static_cast<i32>(ts.civic_level) * 20))
         : spec.border_radius_m;
 
+    bool already_has_capital = false;
+    if (type == BuildingType::CityCenter) {
+        for (u32 b = 0u; b < idx; ++b) {
+            if (static_cast<BuildingType>(buildings.type_id[b]) == BuildingType::CityCenter &&
+                buildings.original_owner[b] == player_id && buildings.is_capital[b] != 0u) {
+                already_has_capital = true;
+                break;
+            }
+        }
+    }
     buildings.uid[idx]                  = new_uid;
     buildings.type_id[idx]              = static_cast<u16>(type);
     buildings.wonder_type[idx]          = static_cast<u8>(resolved_wonder);
+    buildings.assimilation_ticks[idx]   = 0u;
+    buildings.city_tier[idx]            = 0u;
+    buildings.scholar_count[idx]        = 0u;
+    buildings.original_owner[idx]       = player_id;
+    buildings.is_capital[idx]           = (type == BuildingType::CityCenter && !already_has_capital) ? 1u : 0u;
     buildings.player_id[idx]            = player_id;
     buildings.completed[idx]            = instant_complete ? 1u : 0u;
     buildings.pos[idx]                  = Vec3fx::from_xz(pos_xz, fx32::zero());
@@ -719,11 +871,23 @@ Result<void> building_enqueue_train(
     if (player_id >= MAX_PLAYERS) return Result<void>::err(ErrorCode::InvalidArgument);
     const u32 idx = buildings.find_by_uid(building_uid);
     if (idx == INVALID_DENSE_IDX) return Result<void>::err(ErrorCode::OutOfBounds);
-    if (buildings.player_id[idx] != player_id || buildings.completed[idx] == 0u) {
+    if (buildings.player_id[idx] != player_id || buildings.completed[idx] == 0u || buildings.assimilation_ticks[idx] > 0u) {
         return Result<void>::err(ErrorCode::InvalidArgument);
     }
     if (buildings.train_queue_count[idx] >= BUILDING_QUEUE_CAP) {
         return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+    if (unit_archetype_id == ARCHETYPE_SCHOLAR) {
+        if (static_cast<BuildingType>(buildings.type_id[idx]) != BuildingType::University) {
+            return Result<void>::err(ErrorCode::InvalidArgument);
+        }
+        u32 queued_scholars = 0u;
+        for (u8 q = 0u; q < buildings.train_queue_count[idx]; ++q) {
+            if (buildings.train_queue[idx][q] == ARCHETYPE_SCHOLAR) queued_scholars++;
+        }
+        if (static_cast<u32>(buildings.scholar_count[idx]) + queued_scholars >= MAX_UNIVERSITY_SCHOLARS) {
+            return Result<void>::err(ErrorCode::OutOfMemory);
+        }
     }
 
     const UnitTrainSpec uspec = resolve_unit_train_spec(unit_archetype_id, game_db_or_null);
@@ -819,6 +983,23 @@ Result<void> tech_try_research(
     if (tech.current_age < spec.min_age) return Result<void>::err(ErrorCode::InvalidArgument);
     if ((tech.unlocked_mask & spec.prereq_mask) != spec.prereq_mask) {
         return Result<void>::err(ErrorCode::InvalidArgument);
+    }
+    // Sprint 18: Building Internal Upgrades require owning the matching completed enhancement building
+    if (spec.track == 5u && buildings_or_null != nullptr && player_id < MAX_PLAYERS) {
+        BuildingType req_btype = BuildingType::Granary;
+        if (tech_id == TechBit::Sawmill)            req_btype = BuildingType::LumberMill;
+        else if (tech_id == TechBit::BlastFurnace)  req_btype = BuildingType::Smelter;
+        else if (tech_id == TechBit::CrackingTower) req_btype = BuildingType::Refinery;
+        bool has_req_bldg = false;
+        for (u32 b = 0u; b < buildings_or_null->active_count; ++b) {
+            if (buildings_or_null->player_id[b] == player_id &&
+                buildings_or_null->completed[b] != 0u &&
+                static_cast<BuildingType>(buildings_or_null->type_id[b]) == req_btype) {
+                has_req_bldg = true;
+                break;
+            }
+        }
+        if (!has_req_bldg) return Result<void>::err(ErrorCode::InvalidArgument);
     }
     ResourceBundle tcost = spec.cost;
     if (buildings_or_null != nullptr && player_id < MAX_PLAYERS) {
@@ -1044,6 +1225,12 @@ u32 trigger_town_alarm(
                     entities.flags[d] |= EntityFlags::UnderAlarm;
                     affected++;
                 }
+            } else if ((entities.flags[d] & EntityFlags::ArmedMilitia) == 0u) {
+                // Sprint 17: Rise of Nations 'To Arms!' Armed Citizens Militia when garrisons are full/distant
+                entities.flags[d] |= (EntityFlags::UnderAlarm | EntityFlags::ArmedMilitia);
+                entities.max_hp[d] += 25;
+                entities.hp[d]     += 25;
+                affected++;
             }
         }
     } else {
@@ -1056,6 +1243,11 @@ u32 trigger_town_alarm(
         }
         for (u32 d = 0u; d < entities.active_count; ++d) {
             if (entities.player_id[d] == player_id) {
+                if ((entities.flags[d] & EntityFlags::ArmedMilitia) != 0u) {
+                    entities.flags[d] &= ~EntityFlags::ArmedMilitia;
+                    if (entities.max_hp[d] > 45) entities.max_hp[d] -= 25;
+                    if (entities.hp[d] > entities.max_hp[d]) entities.hp[d] = entities.max_hp[d];
+                }
                 entities.flags[d] &= ~EntityFlags::UnderAlarm;
             }
         }
@@ -1140,10 +1332,28 @@ u32 buildings_step_tick(
             }
         }
         if (buildings.completed[i] != 0u) {
+            // Tick down post-capture Assimilation timer (city produces no income/training until assimilated)
+            if (buildings.assimilation_ticks[i] > 0u) {
+                buildings.assimilation_ticks[i]--;
+            }
+            const bool assimilated = (buildings.assimilation_ticks[i] == 0u);
             // Operational building contributes income + pop cap + city count + Market commerce cap
-            if (pid < MAX_PLAYERS && players[pid].alive != 0u) {
+            if (assimilated && pid < MAX_PLAYERS && players[pid].alive != 0u) {
                 players[pid].income_per_min.add(bspec.income_pm);
                 players[pid].population_cap += bspec.pop_cap_bonus;
+                // University Scholars: +10 Knowledge/min each (+20% per Science tech, +25% for Greeks)
+                if (btype == BuildingType::University && buildings.scholar_count[i] > 0u) {
+                    i64 per_scholar = 10LL + static_cast<i64>(techs[pid].science_level) * 3LL;
+                    if (players[pid].nation_id == static_cast<u8>(NationId::Greeks)) {
+                        per_scholar = (per_scholar * 125LL) / 100LL;
+                    }
+                    players[pid].income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] +=
+                        static_cast<i64>(buildings.scholar_count[i]) * per_scholar * ECON_MILLI_UNIT;
+                }
+                // Egyptian Power of the Nile: Farms also generate +2 Wealth/min
+                if (btype == BuildingType::Farm && players[pid].nation_id == static_cast<u8>(NationId::Egyptians)) {
+                    players[pid].income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] += 2LL * ECON_MILLI_UNIT;
+                }
                 if (btype == BuildingType::Market) {
                     const i64 mkt_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
                                        + static_cast<i64>(techs[pid].commerce_level) * 100LL
@@ -1168,6 +1378,14 @@ u32 buildings_step_tick(
                 if (btype == BuildingType::CityCenter) {
                     players[pid].cities_owned++;
                     const u8 ctier = compute_city_tier(buildings, i, techs[pid].current_age);
+                    buildings.city_tier[i] = ctier;
+                    // Large (+10) & Major (+20) Cities generate extra base Food/Timber/Wealth
+                    if (ctier >= 1u) {
+                        const i64 tier_bonus = static_cast<i64>(ctier) * 10LL * ECON_MILLI_UNIT;
+                        players[pid].income_per_min.milli[static_cast<u32>(ResourceType::Food)]   += tier_bonus;
+                        players[pid].income_per_min.milli[static_cast<u32>(ResourceType::Timber)] += tier_bonus;
+                        players[pid].income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] += tier_bonus;
+                    }
                     i32 extra_m = static_cast<i32>(ctier) * 30;
                     if (players[pid].nation_id == static_cast<u8>(NationId::Romans)) extra_m += 30;
                     if (techs[pid].has_tech(TechBit::FutureWorldGovernment)) extra_m += 40;
@@ -1183,13 +1401,19 @@ u32 buildings_step_tick(
                 }
             }
 
-            // Advance training queue
-            if (buildings.train_queue_count[i] > 0u) {
+            // Advance training queue (paused while assimilating)
+            if (assimilated && buildings.train_queue_count[i] > 0u) {
                 if (buildings.train_ticks_left[i] > 0u) {
                     buildings.train_ticks_left[i]--;
                 }
                 if (buildings.train_ticks_left[i] == 0u) {
                     const u16 arch = buildings.train_queue[i][0];
+                    if (arch == ARCHETYPE_SCHOLAR && btype == BuildingType::University) {
+                        if (buildings.scholar_count[i] < MAX_UNIVERSITY_SCHOLARS) {
+                            buildings.scholar_count[i]++;
+                            spawned_this_tick++;
+                        }
+                    } else {
                     const UnitTrainSpec uspec = resolve_unit_train_spec(arch, game_db_or_null);
                     SpawnParams sp{};
                     sp.archetype_id    = arch;
@@ -1199,12 +1423,18 @@ u32 buildings_step_tick(
                     sp.move_speed      = uspec.move_speed;
                     sp.radius          = uspec.radius_m;
                     sp.max_hp          = uspec.max_hp + static_cast<i32>(techs[pid].military_level) * 15;
+                    if (arch == ARCHETYPE_UNIQUE) {
+                        const NationUniqueUnitSpec& uu = get_nation_unique_unit_spec(players[pid].nation_id);
+                        sp.max_hp = (sp.max_hp * static_cast<i32>(uu.hp_pct)) / 100;
+                        sp.move_speed = fx32::from_raw(static_cast<i32>((static_cast<i64>(sp.move_speed.raw) * static_cast<i64>(uu.speed_pct)) / 100LL));
+                    }
                     sp.aps_max_charges = uspec.aps_charges;
                     sp.max_capacitor   = uspec.max_capacitor;
                     auto res = entities.spawn(sp);
                     if (res.is_ok()) {
                         spawned_this_tick++;
                     }
+                    } // end non-scholar spawn
                     // Shift queue left
                     for (u8 q = 1u; q < buildings.train_queue_count[i]; ++q) {
                         buildings.train_queue[i][q - 1u] = buildings.train_queue[i][q];
@@ -1289,9 +1519,121 @@ u32 buildings_step_tick(
             p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] *= 3LL;
         }
 
-        if (p.nation_id == static_cast<u8>(NationId::Americans)) {
-            p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
-                (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 115LL) / 100LL;
+        // City Enhancement Buildings (Granary / LumberMill / Smelter / Temple Taxation / Refinery)
+        u32 n_granary = 0u, n_lmill = 0u, n_smelter = 0u, n_temple = 0u, n_refinery = 0u;
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (buildings.player_id[b] != upid || buildings.completed[b] == 0u) continue;
+            switch (static_cast<BuildingType>(buildings.type_id[b])) {
+                case BuildingType::Granary:    n_granary++;  break;
+                case BuildingType::LumberMill: n_lmill++;    break;
+                case BuildingType::Smelter:    n_smelter++;  break;
+                case BuildingType::Temple:     n_temple++;   break;
+                case BuildingType::Refinery:   n_refinery++; break;
+                default: break;
+            }
+        }
+        if (n_granary > 0u) {
+            i64 boost = 100LL + static_cast<i64>(n_granary > 3u ? 3u : n_granary) * 20LL;
+            if (techs[pid].has_tech(TechBit::CropRotation)) boost += 15LL;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] * boost) / 100LL;
+        }
+        if (n_lmill > 0u) {
+            i64 boost = 100LL + static_cast<i64>(n_lmill > 3u ? 3u : n_lmill) * 20LL;
+            if (techs[pid].has_tech(TechBit::Sawmill)) boost += 15LL;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] * boost) / 100LL;
+        }
+        if (n_smelter > 0u) {
+            i64 boost = 100LL + static_cast<i64>(n_smelter > 3u ? 3u : n_smelter) * 20LL;
+            if (techs[pid].has_tech(TechBit::BlastFurnace)) boost += 15LL;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] * boost) / 100LL;
+        }
+        if (n_refinery > 0u) {
+            i64 boost = 100LL + static_cast<i64>(n_refinery > 4u ? 4u : n_refinery) * 33LL;
+            if (techs[pid].has_tech(TechBit::CrackingTower)) boost += 20LL;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] =
+                (p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] * boost) / 100LL;
+        }
+        if (n_temple > 0u) {
+            // Rise of Nations Temple Taxation: Wealth/min scaled by % of world territory controlled
+            const i64 terr_pct = (static_cast<i64>(p.territory_cells) * 100LL) / static_cast<i64>(TERRITORY_CELLS);
+            i64 tax_wealth = (terr_pct * (2LL + static_cast<i64>(techs[pid].civic_level)));
+            if (p.nation_id == static_cast<u8>(NationId::British)) tax_wealth *= 2LL;
+            p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] += tax_wealth * ECON_MILLI_UNIT;
+        }
+
+        // All 12 Authentic Rise of Nations Asymmetric Nation Powers
+        switch (static_cast<NationId>(p.nation_id)) {
+            case NationId::Germans:
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Timber)] * 120LL) / 100LL;
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Metal)] * 120LL) / 100LL;
+                break;
+            case NationId::Americans:
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)] * 115LL) / 100LL;
+                break;
+            case NationId::Japanese:
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Food)] * 125LL) / 100LL;
+                break;
+            case NationId::Greeks:
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] * 120LL) / 100LL;
+                break;
+            case NationId::Egyptians: {
+                const i64 ecap = (p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Food)] * 110LL) / 100LL;
+                if (p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Food)] < ecap)
+                    p.commerce_cap_per_min.milli[static_cast<u32>(ResourceType::Food)] = ecap;
+                break;
+            }
+            case NationId::Chinese:
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Knowledge)] * 110LL) / 100LL;
+                break;
+            case NationId::British: {
+                const i64 base_cap = (get_age_spec(techs[pid].current_age).base_commerce_cap_pm
+                                    + static_cast<i64>(techs[pid].commerce_level) * 100LL) * ECON_MILLI_UNIT;
+                const i64 brit_cap = (base_cap * 125LL) / 100LL;
+                for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
+                    if (p.commerce_cap_per_min.milli[r] < brit_cap) p.commerce_cap_per_min.milli[r] = brit_cap;
+                }
+                break;
+            }
+            case NationId::Russians:
+                p.attrition_level = static_cast<u8>(p.attrition_level * 2u);
+                p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] =
+                    (p.income_per_min.milli[static_cast<u32>(ResourceType::Oil)] * 120LL) / 100LL;
+                break;
+            default:
+                break;
+        }
+
+        // Capital Countdown Timer: if this player's Capital is held by an enemy, tick down to defeat
+        bool cap_captured = false;
+        for (u32 b = 0u; b < buildings.active_count; ++b) {
+            if (static_cast<BuildingType>(buildings.type_id[b]) != BuildingType::CityCenter) continue;
+            if (buildings.is_capital[b] != 0u && buildings.original_owner[b] == upid) {
+                if (buildings.player_id[b] != upid) {
+                    cap_captured = true;
+                }
+                break;
+            }
+        }
+        if (cap_captured) {
+            if (p.capital_countdown_ticks == 0u) {
+                p.capital_countdown_ticks = CAPITAL_COUNTDOWN_TICKS;
+            } else if (p.capital_countdown_ticks > 1u) {
+                p.capital_countdown_ticks--;
+            } else {
+                p.capital_countdown_ticks = 0u;
+                p.alive = 0u; // Capital lost -> player defeated!
+            }
+        } else {
+            p.capital_countdown_ticks = 0u;
         }
         const i64 rare_mult = player_owns_wonder(buildings, upid, WonderType::PorcelainTower) ? 3LL : 1LL;
         if ((p.rare_res_mask & 1u) != 0u) p.income_per_min.milli[static_cast<u32>(ResourceType::Wealth)]    += 25LL * rare_mult * ECON_MILLI_UNIT;
@@ -1467,6 +1809,7 @@ CityCaptureResult step_city_capture_and_garrison_tick(
             if (capturer < MAX_PLAYERS) {
                 buildings.player_id[b]         = capturer;
                 buildings.hp[b]                = buildings.max_hp[b] / 2;
+                buildings.assimilation_ticks[b]= CITY_ASSIMILATION_TICKS;
                 buildings.garrison_count[b]    = 0u;
                 for (u32 g = 0u; g < MAX_BUILDING_GARRISON; ++g) {
                     buildings.garrison_archetype[b][g] = 0u;

@@ -28,6 +28,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
     state_->fow.init();
     state_->resource_nodes.init();
     state_->transports.init();
+    state_->battlefield.init();
     std::memset(state_->territory_owner, 0, sizeof(state_->territory_owner));
 
     auto cmd_res = cmd_bus_.init(match_arena);
@@ -643,7 +644,8 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             CombatTickStats cstats{};
             step_active_defense_intercepts(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
             step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats,
-                                  world->state_->players, world->state_->current_tick, &world->state_->buildings);
+                                  world->state_->players, world->state_->current_tick, &world->state_->buildings,
+                                  &world->state_->battlefield);
         }
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
         world->state_->total_spawned += buildings_step_tick(
@@ -658,6 +660,66 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                 world->state_->buildings, world->state_->entities, world->state_->players, world->state_->current_tick);
             (void)step_fishing_boats_1hz(world->state_->entities, world->state_->players, world->surface_grid_);
             transport_prune_dead(world->state_->transports, world->state_->entities);
+            // Sprint 17: Dynamic Weather, Day/Night, Crater Cover, High-Ground, American Auto-Entrench & Carrier Airbase
+            world->state_->battlefield.step_1hz(world->state_->current_tick);
+            {
+                EntityStore& e_s17 = world->state_->entities;
+                u32 carrier_fighters[MAX_PLAYERS]{};
+                u32 carrier_count[MAX_PLAYERS]{};
+                for (u32 d = 0u; d < e_s17.active_count; ++d) {
+                    if ((e_s17.flags[d] & EntityFlags::Alive) == 0u) continue;
+                    const u8 ep = e_s17.player_id[d];
+                    const u16 ea = e_s17.archetype_id[d];
+                    const auto edom = static_cast<MovementDomain>(e_s17.domain[d]);
+                    if (edom == MovementDomain::Land_Infantry && world->state_->battlefield.is_in_crater(e_s17.curr_pos[d].xz())) {
+                        e_s17.flags[d] |= EntityFlags::CraterCover;
+                    } else {
+                        e_s17.flags[d] &= ~EntityFlags::CraterCover;
+                    }
+                    if (edom != MovementDomain::Air_Low_Rotary_Swarm && edom != MovementDomain::Air_High_Sortie &&
+                        e_s17.curr_pos[d].y.raw >= 98304) {
+                        e_s17.flags[d] |= EntityFlags::HighGround;
+                    } else {
+                        e_s17.flags[d] &= ~EntityFlags::HighGround;
+                    }
+                    if (ea == ARCHETYPE_UNIQUE && ep < MAX_PLAYERS &&
+                        get_nation_unique_unit_spec(world->state_->players[ep].nation_id).auto_entrench != 0u &&
+                        (e_s17.flags[d] & EntityFlags::Moving) == 0u) {
+                        e_s17.flags[d] |= EntityFlags::Entrenched;
+                    }
+                    if (ep < MAX_PLAYERS) {
+                        if (ea == ARCHETYPE_FIGHTER) carrier_fighters[ep]++;
+                        if (ea == ARCHETYPE_WARSHIP && world->state_->players[ep].current_age >= 7u) carrier_count[ep]++;
+                    }
+                }
+                // Age VIII Aircraft Carrier launches mobile fighter sortie every 15 s (up to 2 fighters per Carrier)
+                if ((world->state_->current_tick % 300u) == 0u) {
+                    const u32 snap_n = e_s17.active_count;
+                    for (u32 d = 0u; d < snap_n; ++d) {
+                        if ((e_s17.flags[d] & EntityFlags::Alive) == 0u) continue;
+                        const u8 ep = e_s17.player_id[d];
+                        if (ep >= MAX_PLAYERS || e_s17.archetype_id[d] != ARCHETYPE_WARSHIP) continue;
+                        if (world->state_->players[ep].current_age < 7u) continue;
+                        if (carrier_fighters[ep] < carrier_count[ep] * 2u &&
+                            world->state_->players[ep].population_used < world->state_->players[ep].population_cap) {
+                            const UnitTrainSpec fspec = get_unit_train_spec(ARCHETYPE_FIGHTER);
+                            SpawnParams fsp{};
+                            fsp.archetype_id = ARCHETYPE_FIGHTER;
+                            fsp.player_id = ep;
+                            fsp.domain = MovementDomain::Air_High_Sortie;
+                            fsp.pos = Vec3fx{ e_s17.curr_pos[d].x, fx32::from_int(14), e_s17.curr_pos[d].z };
+                            fsp.move_speed = fspec.move_speed;
+                            fsp.radius = fspec.radius_m;
+                            fsp.max_hp = fspec.max_hp;
+                            fsp.max_capacitor = AIRCRAFT_MAX_FUEL;
+                            if (e_s17.spawn(fsp).is_ok()) {
+                                carrier_fighters[ep]++;
+                                world->state_->total_spawned++;
+                            }
+                        }
+                    }
+                }
+            }
             // Aircraft fuel (Craft) drain & automatic RTB to nearest friendly Airbase
             EntityStore& ents = world->state_->entities;
             const BuildingStore& bldgs = world->state_->buildings;

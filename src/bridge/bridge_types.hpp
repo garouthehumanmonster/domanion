@@ -159,9 +159,12 @@ struct alignas(4) RenderBuildingInfo {
     u8    train_queue_count{0u};
     u8    train_arch{0u};
     u8    wonder_type{0u};
-    u8    pad_b{0u};
+    u8    is_capital{0u};
+    u16   assimilation_ticks{0u};
+    u8    city_tier{0u};
+    u8    scholar_count{0u};
 };
-static_assert(sizeof(RenderBuildingInfo) == 40);
+static_assert(sizeof(RenderBuildingInfo) == 44);
 static_assert(std::is_trivially_copyable_v<RenderBuildingInfo>);
 
 // -------------------------------------------------------------------------
@@ -238,7 +241,17 @@ struct RON_CACHE_ALIGN RenderSnapshot {
     u8   player_wonder_points[8]{};
     u8   player_patriot_respawn[8]{};
     u8   player_gov_mask[8]{};
-    u8   pad_s6[8]{};
+    u8   weather_type{0u};
+    u8   day_phase{64u};
+    u16  crater_count{0u};
+    u8   pad_s6[4]{};
+    // Sprint 10: Authentic RoN Commerce Cap, City Limit, Capital Countdown, and Gatherer Counts
+    i64  player_commerce_cap_pm[8][6]{};
+    u32  player_cities_owned[8]{};
+    u32  player_city_limit[8]{};
+    u32  player_capital_countdown[8]{};
+    u16  player_gatherers[8][6]{};
+    u8   wonder_owner[16]{}; // 0xFF = unbuilt, 0..7 = owner player_id
 };
 
 static_assert(std::is_trivially_copyable_v<RenderSnapshot>);

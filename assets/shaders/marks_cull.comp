@@ -146,23 +146,32 @@ void main() {
         }
     }
 
-    // 2. World-space health bar for damaged or selected units/buildings
+    // 2. World-space health bar anchored cleanly above unit/building center (no weapon-sphere X/Z drift)
     bool is_selected = (flags & 1u) != 0u;
     bool is_damaged  = (inst.hp > 0.0) && (inst.hp < 0.999);
     if (px >= u_bar_p.w && (is_damaged || is_selected)) {
-        uint slot = atomicAdd(b_cmds[1].instance_count, 1u);
-        if (slot < MAX_MARKS_OUT) {
-            float w = clamp(2.0 * px, u_bar_p.x, u_bar_p.y) * ui;
-            float h = u_bar_p.z * ui;
-            float bar_cy = centre_py - (px + 8.0 * ui);
-            vec3 col = compute_bar_color(inst.hp);
-            BarGpu bg;
-            bg.rect    = vec4(centre_px - w * 0.5, bar_cy - h * 0.5, w, h);
-            bg.color_r = col.r;
-            bg.color_g = col.g;
-            bg.color_b = col.b;
-            bg.hp      = clamp(inst.hp, 0.0, 1.0);
-            b_bars[slot] = bg;
+        bool is_bldg = (mm.shape == 3u);
+        float head_h = is_bldg ? clamp(radius_w * 1.15, 5.0, 18.0) : clamp(radius_w * 0.85 + 2.2, 2.4, 7.5);
+        vec4 hclip = u_view_proj * vec4(pos.x, pos.y + head_h, pos.z, 1.0);
+        if (hclip.w > 0.001) {
+            vec2 hndc = hclip.xy / hclip.w;
+            float bar_cx = (hndc.x * 0.5 + 0.5) * u_marks_screen.x;
+            float bar_cy = (0.5 - hndc.y * 0.5) * u_marks_screen.y - (is_bldg ? 10.0 : 5.0) * ui;
+            uint slot = atomicAdd(b_cmds[1].instance_count, 1u);
+            if (slot < MAX_MARKS_OUT) {
+                float max_w = is_bldg ? 56.0 : 34.0;
+                float min_w = is_bldg ? 32.0 : 20.0;
+                float w = clamp(px * (is_bldg ? 1.1 : 0.72), min_w, max_w) * ui;
+                float h = (is_bldg ? 5.0 : 3.5) * ui;
+                vec3 col = compute_bar_color(inst.hp);
+                BarGpu bg;
+                bg.rect    = vec4(bar_cx - w * 0.5, bar_cy - h * 0.5, w, h);
+                bg.color_r = col.r;
+                bg.color_g = col.g;
+                bg.color_b = col.b;
+                bg.hp      = clamp(inst.hp, 0.0, 1.0);
+                b_bars[slot] = bg;
+            }
         }
     }
 }

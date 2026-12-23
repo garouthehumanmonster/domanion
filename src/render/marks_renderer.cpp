@@ -88,10 +88,10 @@ bool MarksRenderer::init(
 }
 
 void MarksRenderer::update_ubo(const FrameUniforms& fu, float ui_scale) noexcept {
-    // 1. icon_p: {20.0f, 8.0f, 28.0f, ui_scale}
-    cpu_ubo_.icon_p[0] = 20.0f;
-    cpu_ubo_.icon_p[1] = 8.0f;
-    cpu_ubo_.icon_p[2] = 28.0f;
+    // 1. icon_p: strategic zoom-out icons only appear when entities shrink below 7 px
+    cpu_ubo_.icon_p[0] = 7.0f;
+    cpu_ubo_.icon_p[1] = 3.0f;
+    cpu_ubo_.icon_p[2] = 20.0f;
     cpu_ubo_.icon_p[3] = ui_scale;
 
     // 2. bar_p: {14.0f, 64.0f, 4.0f, 3.0f}

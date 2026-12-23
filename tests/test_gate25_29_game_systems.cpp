@@ -1,5 +1,7 @@
+#include "render/hud_art_cells.hpp"
 #include "test_framework.hpp"
 #include "bridge/hud_audio.hpp"
+#include "bridge/campaign_ctw.hpp"
 #include "bridge/sim_bridge.hpp"
 #include "bridge/replay_save.hpp"
 #include "sim/sim_world.hpp"
@@ -1151,4 +1153,763 @@ RON_TEST(Sprint8_FourPlayer20MinDeterminismSoakAndLz4Snapshot) {
 #endif
 }
 
+RON_TEST(Sprint10_RoN_Boosters_Scholars_FarmCap_Assimilation_Capital) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 9910u).is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(2u, &mem).is_ok());
+
+    SimState& st = world.state();
+    econ_init_player(st.players[0], true);
+    econ_init_player(st.players[1], true);
+    st.players[0].nation_id = static_cast<u8>(NationId::British);
+    st.players[1].nation_id = static_cast<u8>(NationId::Egyptians);
+    st.players[0].stockpile = ResourceBundle::from_units(9000, 9000, 9000, 9000, 9000, 9000);
+    st.players[1].stockpile = ResourceBundle::from_units(9000, 9000, 9000, 9000, 9000, 9000);
+    st.techs[0].current_age = 5u;
+    st.players[0].current_age = 5u;
+
+    // 1. Place Capital CityCenter for Player 0
+    auto c0 = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::CityCenter, Vec2fx{fx32::from_int(1200), fx32::from_int(1200)}, true);
+    RON_EXPECT_TRUE(c0.is_ok());
+    world.step_tick(js);
+    const u32 c0_idx = st.buildings.find_by_uid(c0.value);
+    RON_EXPECT_EQ(st.buildings.is_capital[c0_idx], 1u);
+    RON_EXPECT_EQ(compute_city_limit(st.buildings, st.techs[0], 0u), 2u);
+
+    // 2. Place 5 Farms (succeeds) and verify 6th Farm is blocked for non-Egyptians
+    for (int f = 0; f < 5; ++f) {
+        auto fr = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                 0u, BuildingType::Farm, Vec2fx{fx32::from_int(1220 + f * 14), fx32::from_int(1220)}, false);
+        RON_EXPECT_TRUE(fr.is_ok());
+    }
+    auto f6 = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::Farm, Vec2fx{fx32::from_int(1220), fx32::from_int(1240)}, false);
+    RON_EXPECT_TRUE(!f6.is_ok());
+
+    // 3. Enhancement Buildings: Granary, LumberMill, Smelter, Temple, Refinery
+    const i64 food_before = st.players[0].income_per_min.milli[static_cast<u32>(ResourceType::Food)];
+    auto gr = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::Granary, Vec2fx{fx32::from_int(1160), fx32::from_int(1200)}, true);
+    auto lm = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::LumberMill, Vec2fx{fx32::from_int(1160), fx32::from_int(1230)}, true);
+    auto sm = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::Smelter, Vec2fx{fx32::from_int(1160), fx32::from_int(1260)}, true);
+    auto tp = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::Temple, Vec2fx{fx32::from_int(1180), fx32::from_int(1160)}, true);
+    auto rf = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::Refinery, Vec2fx{fx32::from_int(1240), fx32::from_int(1160)}, true);
+    RON_EXPECT_TRUE(gr.is_ok() && lm.is_ok() && sm.is_ok() && tp.is_ok() && rf.is_ok());
+    world.step_tick(js);
+    RON_EXPECT_TRUE(st.players[0].income_per_min.milli[static_cast<u32>(ResourceType::Food)] > food_before);
+
+    // 4. University Scholars (train 1 Scholar, verify scholar_count increments & Knowledge rises)
+    auto uv = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                             0u, BuildingType::University, Vec2fx{fx32::from_int(1250), fx32::from_int(1200)}, true);
+    RON_EXPECT_TRUE(uv.is_ok());
+    RON_EXPECT_TRUE(building_enqueue_train(st.buildings, st.players, st.techs, uv.value, 0u, ARCHETYPE_SCHOLAR).is_ok());
+    for (int t = 0; t < 45; ++t) world.step_tick(js);
+    const u32 uv_idx = st.buildings.find_by_uid(uv.value);
+    RON_EXPECT_EQ(st.buildings.scholar_count[uv_idx], 1u);
+
+    // 5. Bridge Snapshot mirrors Commerce Cap, City Limit, Gatherers, and Scholars
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    sb.extract_and_publish(st, nullptr, world.compute_state_hash());
+    const auto& snap = sb.front();
+    RON_EXPECT_TRUE(snap.player_commerce_cap_pm[0][0] > 0);
+    RON_EXPECT_EQ(snap.player_cities_owned[0], 1u);
+    RON_EXPECT_EQ(snap.player_city_limit[0], 2u);
+    RON_EXPECT_TRUE(snap.player_gatherers[0][5] >= 1u);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint12_FullGame_12NationLobby_AiBoosters_ScholarAndTooltips) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(1u, &mem).is_ok());
+
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1212ull).is_ok());
+    SimState& st = world.state();
+
+    // 1. 12-Nation Skirmish Lobby config preserves Nations 0..11 (not masked by & 3u)
+    bridge::SkirmishLobbyConfig cfg{};
+    cfg.player_nation = static_cast<u8>(NationId::Egyptians); // 5
+    cfg.ai_difficulty = 2u;
+    cfg.starting_age  = 1u;
+    bridge::apply_skirmish_lobby_config(world, cfg, 2u);
+    RON_EXPECT_EQ(st.players[0].nation_id, static_cast<u8>(NationId::Egyptians));
+    RON_EXPECT_EQ(st.players[1].nation_id, static_cast<u8>(NationId::Chinese)); // (5 + 1) % 12
+
+    cfg.player_nation = static_cast<u8>(NationId::Indians); // 11
+    bridge::apply_skirmish_lobby_config(world, cfg, 2u);
+    RON_EXPECT_EQ(st.players[0].nation_id, static_cast<u8>(NationId::Indians));
+    RON_EXPECT_EQ(st.players[1].nation_id, static_cast<u8>(NationId::Romans)); // (11 + 1) % 12
+
+    // 2. Command Card tooltips report exact archetype costs for FishingBoat, Transport, Merchant, Scholar
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    sb.extract_and_publish(st, nullptr, world.compute_state_hash());
+    bridge::RtsHudController hud;
+    bridge::CommandCardTooltip tip{};
+    hud.build_command_tooltip(sb.front(), 0u, bridge::CommandCardAction::TrainFishingBoat, tip);
+    RON_EXPECT_EQ(tip.cost[1], get_unit_train_spec(ARCHETYPE_FISHING_BOAT).cost.whole_units(ResourceType::Timber));
+    hud.build_command_tooltip(sb.front(), 0u, bridge::CommandCardAction::TrainMerchant, tip);
+    RON_EXPECT_EQ(tip.cost[0], get_unit_train_spec(ARCHETYPE_MERCHANT).cost.whole_units(ResourceType::Food));
+    hud.build_command_tooltip(sb.front(), 0u, bridge::CommandCardAction::TrainScholar, tip);
+    RON_EXPECT_EQ(tip.cost[5], get_unit_train_spec(ARCHETYPE_SCHOLAR).cost.whole_units(ResourceType::Knowledge));
+
+    // 3. Strategic AI builds City Enhancement Buildings & trains University Scholars
+    const Vec2fx ai_cap{ fx32::from_int(1400), fx32::from_int(1400) };
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::CityCenter, ai_cap, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::Farm, Vec2fx{ fx32::from_int(1418), fx32::from_int(1400) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::Farm, Vec2fx{ fx32::from_int(1382), fx32::from_int(1400) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::LumberCamp, Vec2fx{ fx32::from_int(1368), fx32::from_int(1418) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::Barracks, Vec2fx{ fx32::from_int(1400), fx32::from_int(1435) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::Mine, Vec2fx{ fx32::from_int(1366), fx32::from_int(1378) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::Market, Vec2fx{ fx32::from_int(1432), fx32::from_int(1372) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::University, Vec2fx{ fx32::from_int(1372), fx32::from_int(1436) }, true).is_ok());
+    st.players[1].stockpile = ResourceBundle::from_units(3000, 3000, 3000, 1000, 3000, 3000);
+    st.techs[1].current_age = 1u;
+
+    world.step_tick(js);
+    for (u32 t = 0u; t < 300u; ++t) {
+        (void)ai_step_3tier_readonly(st, 1u, st.current_tick + 1u, world.command_bus(), nullptr);
+        world.step_tick(js);
+    }
+    bool ai_built_enhancer = false;
+    bool ai_trained_scholar = false;
+    for (u32 b = 0u; b < st.buildings.active_count; ++b) {
+        if (st.buildings.player_id[b] != 1u) continue;
+        const auto bt = static_cast<BuildingType>(st.buildings.type_id[b]);
+        if (bt == BuildingType::Granary || bt == BuildingType::LumberMill || bt == BuildingType::Smelter || bt == BuildingType::Temple) {
+            ai_built_enhancer = true;
+        }
+        if (bt == BuildingType::University && (st.buildings.scholar_count[b] > 0u || st.buildings.train_queue_count[b] > 0u)) {
+            ai_trained_scholar = true;
+        }
+    }
+    RON_EXPECT_TRUE(ai_built_enhancer);
+    RON_EXPECT_TRUE(ai_trained_scholar);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint13_UniqueCommandCardEnums_WonderSelectionAndTooltips) {
+    // 1. Verify zero enum value collisions between Sprint 10/13 actions and earlier actions
+    using Act = bridge::CommandCardAction;
+    RON_EXPECT_TRUE(static_cast<u8>(Act::BuildGranary)    != static_cast<u8>(Act::SpySabotage));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::BuildLumberMill) != static_cast<u8>(Act::SelectIdleCitizen));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::BuildSmelter)    != static_cast<u8>(Act::SelectCapital));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::BuildTemple)     != static_cast<u8>(Act::OpenTechTree));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::BuildRefinery)   != static_cast<u8>(Act::OpenDiplomacy));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::TrainScholar)    != static_cast<u8>(Act::OpenSenateModal));
+    RON_EXPECT_TRUE(static_cast<u8>(Act::OpenWondersModal)!= static_cast<u8>(Act::TrainScholar));
+
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(1u, &mem).is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1313ull).is_ok());
+    SimState& st = world.state();
+
+    for (u8 p = 0u; p < 2u; ++p) {
+        econ_init_player(st.players[p], true);
+        st.players[p].current_age = 3u;
+        st.techs[p].current_age   = 3u;
+        st.players[p].stockpile   = ResourceBundle::from_units(9000, 9000, 9000, 5000, 9000, 9000);
+    }
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   0u, BuildingType::CityCenter, Vec2fx{ fx32::from_int(1000), fx32::from_int(1000) }, true).is_ok());
+    RON_EXPECT_TRUE(building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                   1u, BuildingType::CityCenter, Vec2fx{ fx32::from_int(2200), fx32::from_int(2200) }, true).is_ok());
+    world.step_tick(js);
+
+    // 2. Select specific Wonder (Colossus) via RtsHudController and place via CommandBus
+    bridge::RtsHudController hud;
+    hud.start_wonder_build_mode(WonderType::Colossus);
+    RON_EXPECT_TRUE(hud.has_pending_build());
+    RON_EXPECT_EQ(static_cast<u8>(hud.pending_wonder()), static_cast<u8>(WonderType::Colossus));
+    RON_EXPECT_TRUE(hud.issue_build(world, 0u, hud.pending_build(), 1045.0f, 1000.0f, hud.pending_wonder()).is_ok());
+    const u32 col_ticks = get_wonder_spec(WonderType::Colossus).build_ticks + 10u;
+    for (u32 t = 0u; t < col_ticks; ++t) world.step_tick(js);
+
+    const u32 col_idx = static_cast<u32>(WonderType::Colossus);
+    RON_EXPECT_EQ(st.buildings.wonder_owner[col_idx], 0u);
+
+    // 3. Bridge snapshot mirrors wonder_owner[16] & tooltips for all enhancers/scholar/wonders are populated
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    sb.extract_and_publish(st, nullptr, world.compute_state_hash());
+    RON_EXPECT_EQ(sb.front().wonder_owner[col_idx], 0u);
+
+    const Act actions_to_check[7] = {
+        Act::BuildGranary, Act::BuildLumberMill, Act::BuildSmelter,
+        Act::BuildTemple, Act::BuildRefinery, Act::TrainScholar, Act::OpenWondersModal
+    };
+    for (Act a : actions_to_check) {
+        bridge::CommandCardTooltip tip{};
+        hud.build_command_tooltip(sb.front(), 0u, a, tip);
+        RON_EXPECT_TRUE(tip.title[0] != '\0');
+        RON_EXPECT_TRUE(tip.hint[0] != '\0');
+    }
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint14_ConquerTheWorld_12NationCampaign_InvasionAndSaveLoad) {
+    // 1. Verify CTW 12-Territory graph symmetry and full connectivity
+    for (u8 a = 0u; a < bridge::CTW_NUM_TERRITORIES; ++a) {
+        const u16 ma = bridge::ctw_territory_spec(a).adj_mask;
+        RON_EXPECT_TRUE(ma != 0u);
+        for (u8 b = 0u; b < bridge::CTW_NUM_TERRITORIES; ++b) {
+            const bool ab = (ma & static_cast<u16>(1u << b)) != 0u;
+            const bool ba = (bridge::ctw_territory_spec(b).adj_mask & static_cast<u16>(1u << a)) != 0u;
+            RON_EXPECT_EQ(ab, ba);
+        }
+    }
+    // BFS reachability from territory 0
+    u16 visited = 1u;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (u8 a = 0u; a < bridge::CTW_NUM_TERRITORIES; ++a) {
+            if ((visited & static_cast<u16>(1u << a)) != 0u) {
+                const u16 next = static_cast<u16>(visited | bridge::ctw_territory_spec(a).adj_mask);
+                if (next != visited) { visited = next; changed = true; }
+            }
+        }
+    }
+    RON_EXPECT_EQ(visited, static_cast<u16>((1u << bridge::CTW_NUM_TERRITORIES) - 1u));
+
+    // 2. Init campaign as Romans (0), verify adjacency rules & battle bonus injection
+    bridge::CtwCampaignState ctw{};
+    bridge::ctw_init(ctw, 0u, 1414ull);
+    RON_EXPECT_EQ(bridge::ctw_player_territory_count(ctw), 1u);
+    RON_EXPECT_TRUE(!bridge::ctw_can_invade(ctw, 0u)); // own homeland
+    RON_EXPECT_TRUE(bridge::ctw_can_invade(ctw, 1u));  // Central Europe adjacent to Italy
+    RON_EXPECT_TRUE(!bridge::ctw_can_invade(ctw, 3u)); // Japan not adjacent to Italy
+
+    bridge::SkirmishLobbyConfig cfg{};
+    bridge::ctw_prepare_battle_config(ctw, 1u, cfg);
+    RON_EXPECT_EQ(cfg.player_nation, 0u);
+    RON_EXPECT_EQ(cfg.player_count, 2u);
+
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, cfg.map_seed).is_ok());
+    bridge::apply_skirmish_lobby_config(world, cfg, 2u);
+    const i64 metal_before = world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Metal)];
+    bridge::ctw_apply_battle_bonuses(ctw, 1u, world);
+    RON_EXPECT_EQ(world.state().players[1].nation_id, ctw.owner[1]);
+    RON_EXPECT_TRUE(world.state().players[0].stockpile.milli[static_cast<u32>(ResourceType::Metal)] > metal_before);
+
+    // 3. Conquer territories up to Victory (8 territories)
+    while (ctw.campaign_over == 0u) {
+        u8 target = 0xFFu;
+        for (u8 t = 0u; t < bridge::CTW_NUM_TERRITORIES; ++t) {
+            if (bridge::ctw_can_invade(ctw, t)) { target = t; break; }
+        }
+        RON_EXPECT_TRUE(target < bridge::CTW_NUM_TERRITORIES);
+        bridge::ctw_resolve_battle(ctw, target, true);
+    }
+    RON_EXPECT_EQ(ctw.campaign_over, 1u);
+    RON_EXPECT_TRUE(bridge::ctw_player_territory_count(ctw) >= bridge::CTW_VICTORY_TERRITORIES);
+
+    // 4. Atomic save / load round-trip
+    const char* save_path = "test_ctw_sprint14.dat";
+    RON_EXPECT_TRUE(bridge::ctw_save_atomic(ctw, save_path).is_ok());
+    bridge::CtwCampaignState loaded{};
+    RON_EXPECT_TRUE(bridge::ctw_load_atomic(loaded, save_path).is_ok());
+    RON_EXPECT_EQ(loaded.turn_number, ctw.turn_number);
+    RON_EXPECT_EQ(loaded.battles_won, ctw.battles_won);
+    RON_EXPECT_EQ(loaded.campaign_over, 1u);
+    std::remove(save_path);
+
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint16_All8Ages_ModelEvolution_ScholarFix_EraNamesAndOrganicVat) {
+    // 1. Verify full 8-Age visual model evolution across Infantry, Cavalry/Armor, Artillery, Warship, Fighter, Scout, Buildings
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 0u).model_id, 0u);  // inf_spear
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 1u).model_id, bridge::MODEL_ID_PIKEMAN);
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 3u).model_id, 3u);  // inf_musket
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 5u).model_id, 4u);  // inf_rifle
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 6u).model_id, 5u);  // inf_at
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_INFANTRY, 7u).model_id, 6u);  // inf_special
+
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_CAVALRY, 0u).model_id, bridge::MODEL_ID_CHARIOT);
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_CAVALRY, 2u).model_id, 10u); // cav_heavy
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_CAVALRY, 5u).model_id, 14u); // veh_mbt
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_CAVALRY, 7u).model_id, 22u); // veh_ugv
+
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_MBT, 0u).model_id, 11u);     // siege_catapult
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_MBT, 3u).model_id, 12u);     // siege_cannon
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_MBT, 4u).model_id, bridge::MODEL_ID_HOWITZER);
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_MBT, 6u).model_id, 16u);     // veh_arty_sp
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_MBT, 7u).model_id, 18u);     // veh_himars
+
+    // Scholar (ARCHETYPE_SCHOLAR == 21) must NOT render as Attack Helicopter (28)!
+    RON_EXPECT_EQ(bridge::map_archetype_era_visual(ARCHETYPE_SCHOLAR, 0u).model_id, bridge::MODEL_ID_MERCHANT);
+    RON_EXPECT_TRUE(bridge::map_archetype_era_visual(ARCHETYPE_SCHOLAR, 0u).model_id != 28u);
+
+    // Distinct 3D Wonder models across visual variants 0..6
+    for (u8 wv = 0u; wv < 7u; ++wv) {
+        RON_EXPECT_EQ(bridge::map_archetype_era_visual(113u, 5u, wv).model_id, bridge::MODEL_ID_WONDER_BASE + wv);
+    }
+
+    // 2. Era-authentic unit & building names evolve across Age I -> Age VIII
+    RON_EXPECT_TRUE(std::strcmp(bridge::era_unit_name(ARCHETYPE_INFANTRY, 0u), bridge::era_unit_name(ARCHETYPE_INFANTRY, 7u)) != 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::era_unit_name(ARCHETYPE_CAVALRY, 0u),  bridge::era_unit_name(ARCHETYPE_CAVALRY, 6u)) != 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::era_unit_name(ARCHETYPE_WARSHIP, 0u),  bridge::era_unit_name(ARCHETYPE_WARSHIP, 7u)) != 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::era_building_name(BuildingType::CityCenter, 0u), bridge::era_building_name(BuildingType::CityCenter, 7u)) != 0);
+
+    // 3. Organic VAT phase desynchronization: two units spawned on same tick have distinct Idle anim_t
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1616ull).is_ok());
+    SimState& st = world.state();
+    SpawnParams sp{};
+    sp.player_id = 0u; sp.archetype_id = ARCHETYPE_INFANTRY; sp.domain = MovementDomain::Land_Infantry;
+    sp.max_hp = 100; sp.pos = Vec3fx::from_xz({fx32::from_int(800), fx32::from_int(800)}, fx32::zero());
+    RON_EXPECT_TRUE(st.entities.spawn(sp).is_ok());
+    sp.pos = Vec3fx::from_xz({fx32::from_int(812), fx32::from_int(800)}, fx32::zero());
+    RON_EXPECT_TRUE(st.entities.spawn(sp).is_ok());
+
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    sb.extract_and_publish(st, nullptr, world.compute_state_hash());
+    RON_EXPECT_TRUE(sb.front().entity_count >= 2u);
+    RON_EXPECT_TRUE(sb.front().entities[0].anim_t != sb.front().entities[1].anim_t);
+
+    mem.shutdown_all();
+}
+
+// =========================================================================
+// Sprint 17: Nation Unique Units, Terraced Costs, High-Ground, Crater Cover,
+//            Dynamic Weather, Armed Militia, Carrier Airbase & CTW Actions
+// =========================================================================
+
+RON_TEST(Sprint17_NationUniqueUnitsAndTerracedCosts) {
+    // 1. Verify all 12 nations have distinct Unique Unit specs with non-empty names
+    for (u8 n = 0u; n < 12u; ++n) {
+        const NationUniqueUnitSpec& uu = get_nation_unique_unit_spec(n);
+        RON_EXPECT_EQ(uu.nation_id, n);
+        RON_EXPECT_TRUE(uu.name != nullptr && uu.name[0] != '\0');
+        RON_EXPECT_TRUE(uu.hp_pct >= 100u && uu.dmg_pct >= 110u);
+    }
+    RON_EXPECT_TRUE(std::strcmp(get_nation_unique_unit_spec(static_cast<u8>(NationId::Romans)).name, "ROMAN LEGIONARY") == 0);
+    RON_EXPECT_TRUE(std::strcmp(get_nation_unique_unit_spec(static_cast<u8>(NationId::British)).name, "BRITISH LONGBOWMAN") == 0);
+    RON_EXPECT_TRUE(std::strcmp(get_nation_unique_unit_spec(static_cast<u8>(NationId::Indians)).name, "INDIAN WAR ELEPHANT") == 0);
+    RON_EXPECT_EQ(get_nation_unique_unit_spec(static_cast<u8>(NationId::Americans)).auto_entrench, 1u);
+
+    // 2. Verify Terraced ('Ramping') Unit Costs: +5% per existing combat unit, capped at +100%
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1701ull).is_ok());
+    SimState& st = world.state();
+
+    const ResourceBundle base = ResourceBundle::from_units(100, 0, 100, 0, 0, 0);
+    const ResourceBundle c0 = compute_ramping_unit_cost(st.entities, 0u, ARCHETYPE_INFANTRY, base);
+    RON_EXPECT_EQ(c0.whole_units(ResourceType::Food), 100LL);
+
+    SpawnParams sp{};
+    sp.player_id = 0u; sp.archetype_id = ARCHETYPE_INFANTRY; sp.domain = MovementDomain::Land_Infantry;
+    sp.max_hp = 100;
+    for (int i = 0; i < 4; ++i) {
+        sp.pos = Vec3fx::from_xz({fx32::from_int(500 + i * 6), fx32::from_int(500)}, fx32::zero());
+        RON_EXPECT_TRUE(st.entities.spawn(sp).is_ok());
+    }
+    const ResourceBundle c4 = compute_ramping_unit_cost(st.entities, 0u, ARCHETYPE_INFANTRY, base);
+    RON_EXPECT_EQ(c4.whole_units(ResourceType::Food), 120LL); // +20%
+
+    // Citizens are exempt from combat cost ramping
+    const ResourceBundle cit_cost = compute_ramping_unit_cost(st.entities, 0u, ARCHETYPE_CITIZEN, base);
+    RON_EXPECT_EQ(cit_cost.whole_units(ResourceType::Food), 100LL);
+
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint17_HighGroundCraterCoverAndWeather) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1702ull).is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(1u, &mem).is_ok());
+    SimState& st = world.state();
+
+    // 1. Record artillery crater & verify infantry inside crater gains CraterCover (-25% damage)
+    st.battlefield.record_crater(800, 800, 14u);
+    RON_EXPECT_EQ(st.battlefield.crater_count, 1u);
+    RON_EXPECT_TRUE(st.battlefield.is_in_crater(Vec2fx{fx32::from_int(804), fx32::from_int(802)}));
+
+    SpawnParams sp_cov{};
+    sp_cov.player_id = 1u; sp_cov.archetype_id = ARCHETYPE_INFANTRY; sp_cov.domain = MovementDomain::Land_Infantry;
+    sp_cov.max_hp = 200; sp_cov.pos = Vec3fx::from_xz({fx32::from_int(802), fx32::from_int(800)}, fx32::zero());
+    auto h_cov = st.entities.spawn(sp_cov);
+    RON_EXPECT_TRUE(h_cov.is_ok());
+
+    // Step to tick 20 so 1Hz battlefield pass tags CraterCover
+    for (int t = 0; t < 21; ++t) world.step_tick(js);
+    const u32 d_cov = st.entities.resolve_dense(h_cov.value);
+    RON_EXPECT_TRUE((st.entities.flags[d_cov] & EntityFlags::CraterCover) != 0u);
+
+    // 2. High-Ground unit at y = 4.0 m gets HighGround flag and +20% combat damage
+    SpawnParams sp_hi{};
+    sp_hi.player_id = 0u; sp_hi.archetype_id = ARCHETYPE_INFANTRY; sp_hi.domain = MovementDomain::Land_Infantry;
+    sp_hi.max_hp = 200; sp_hi.pos = Vec3fx{fx32::from_int(780), fx32::from_int(4), fx32::from_int(800)};
+    auto h_hi = st.entities.spawn(sp_hi);
+    RON_EXPECT_TRUE(h_hi.is_ok());
+    for (int t = 0; t < 20; ++t) world.step_tick(js);
+    const u32 d_hi = st.entities.resolve_dense(h_hi.value);
+    RON_EXPECT_TRUE((st.entities.flags[d_hi] & EntityFlags::HighGround) != 0u);
+
+    // 3. Blizzard doubles hostile territory attrition for non-Russians
+    st.players[0].alive = 1u; st.players[0].nation_id = static_cast<u8>(NationId::Romans);
+    st.players[1].alive = 1u; st.players[1].attrition_level = 5u;
+    std::memset(st.territory_owner, 2, sizeof(st.territory_owner)); // Player 1 owns map
+    st.battlefield.weather = static_cast<u8>(WeatherType::Clear);
+    const i32 hp_before_clear = st.entities.hp[d_hi];
+    (void)apply_hostile_territory_attrition(st.entities, st.territory_owner, st.players, &st.buildings, &st.battlefield);
+    const i32 dmg_clear = hp_before_clear - st.entities.hp[d_hi];
+
+    st.battlefield.weather = static_cast<u8>(WeatherType::Blizzard);
+    const i32 hp_before_blizz = st.entities.hp[d_hi];
+    (void)apply_hostile_territory_attrition(st.entities, st.territory_owner, st.players, &st.buildings, &st.battlefield);
+    const i32 dmg_blizz = hp_before_blizz - st.entities.hp[d_hi];
+    RON_EXPECT_EQ(dmg_blizz, dmg_clear * 2);
+
+    // Bridge snapshot mirrors weather/day_phase/crater_count cleanly
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    sb.extract_and_publish(st, nullptr, world.compute_state_hash());
+    RON_EXPECT_EQ(sb.front().weather_type, static_cast<u8>(WeatherType::Blizzard));
+    RON_EXPECT_EQ(sb.front().crater_count, 1u);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint17_ArmedMilitiaAndCarrierAirbase) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1703ull).is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(1u, &mem).is_ok());
+    SimState& st = world.state();
+    st.players[0].alive = 1u;
+    st.players[0].current_age = 7u;
+    st.players[0].population_cap = 200u;
+
+    // 1. Town Alarm mobilizes ungarrisoned Citizen into ArmedMilitia (+25 HP)
+    SpawnParams sp_cit{};
+    sp_cit.player_id = 0u; sp_cit.archetype_id = ARCHETYPE_CITIZEN; sp_cit.domain = MovementDomain::Land_Infantry;
+    sp_cit.max_hp = 50; sp_cit.pos = Vec3fx::from_xz({fx32::from_int(600), fx32::from_int(600)}, fx32::zero());
+    auto h_cit = st.entities.spawn(sp_cit);
+    RON_EXPECT_TRUE(h_cit.is_ok());
+    const u32 mobilized = trigger_town_alarm(st.buildings, st.entities, st.players, 0u, 1u);
+    RON_EXPECT_EQ(mobilized, 1u);
+    const u32 d_cit = st.entities.resolve_dense(h_cit.value);
+    RON_EXPECT_TRUE((st.entities.flags[d_cit] & EntityFlags::ArmedMilitia) != 0u);
+    RON_EXPECT_EQ(st.entities.max_hp[d_cit], 75);
+
+    (void)trigger_town_alarm(st.buildings, st.entities, st.players, 0u, 0u);
+    RON_EXPECT_TRUE((st.entities.flags[d_cit] & EntityFlags::ArmedMilitia) == 0u);
+    RON_EXPECT_EQ(st.entities.max_hp[d_cit], 50);
+
+    // 2. Age VIII Aircraft Carrier launches mobile Fighter sortie automatically on tick 300
+    SpawnParams sp_cv{};
+    sp_cv.player_id = 0u; sp_cv.archetype_id = ARCHETYPE_WARSHIP; sp_cv.domain = MovementDomain::Naval_Deep;
+    sp_cv.max_hp = 800; sp_cv.pos = Vec3fx::from_xz({fx32::from_int(200), fx32::from_int(200)}, fx32::zero());
+    RON_EXPECT_TRUE(st.entities.spawn(sp_cv).is_ok());
+
+    st.current_tick = 300u;
+    world.step_tick(js);
+    u32 fighters = 0u;
+    for (u32 d = 0u; d < st.entities.active_count; ++d) {
+        if ((st.entities.flags[d] & EntityFlags::Alive) != 0u && st.entities.archetype_id[d] == ARCHETYPE_FIGHTER) {
+            fighters++;
+        }
+    }
+    RON_EXPECT_TRUE(fighters >= 1u);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint17_CtwStrategicNukesEspionageAndRaze) {
+    bridge::CtwCampaignState ctw{};
+    bridge::ctw_init(ctw, 0u, 1717ull);
+    // Find an enemy territory with strength >= 2
+    u8 target = 1u;
+    ctw.strength[target] = 4u;
+    RON_EXPECT_TRUE(bridge::ctw_spy_sabotage(ctw, target));
+    RON_EXPECT_EQ(ctw.strength[target], 3u);
+    RON_EXPECT_EQ(ctw.spy_ops_used, 1u);
+
+    // Strategic nuke requires turn >= 4
+    RON_EXPECT_TRUE(!bridge::ctw_strategic_nuke(ctw, target));
+    ctw.turn_number = 4u;
+    RON_EXPECT_TRUE(bridge::ctw_strategic_nuke(ctw, target));
+    RON_EXPECT_EQ(ctw.strength[target], 1u);
+    RON_EXPECT_EQ(ctw.nuke_cooldown, 3u);
+    RON_EXPECT_EQ(ctw.armageddon_tension, 1u);
+    // Cooldown prevents immediate second nuke
+    RON_EXPECT_TRUE(!bridge::ctw_strategic_nuke(ctw, target));
+
+    // Raze mode resets conquered territory strength to 1 and increments raze_count
+    bridge::ctw_resolve_battle_mode(ctw, target, true, true);
+    RON_EXPECT_EQ(ctw.owner[target], ctw.player_nation);
+    RON_EXPECT_EQ(ctw.strength[target], 1u);
+    RON_EXPECT_EQ(ctw.raze_count, 1u);
+
+    // Atomic save/load roundtrip preserves all Sprint 17 fields
+    const char* path = "test_ctw_s17.dat";
+    RON_EXPECT_TRUE(bridge::ctw_save_atomic(ctw, path).is_ok());
+    bridge::CtwCampaignState loaded{};
+    RON_EXPECT_TRUE(bridge::ctw_load_atomic(loaded, path).is_ok());
+    RON_EXPECT_EQ(loaded.spy_ops_used, 1u);
+    RON_EXPECT_EQ(loaded.armageddon_tension, 1u);
+    RON_EXPECT_EQ(loaded.raze_count, 1u);
+    std::remove(path);
+}
+
+RON_TEST(Sprint18_RenderSnapshotTacticalFlags) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1801ull).is_ok());
+    SimState& st = world.state();
+
+    SpawnParams sp{};
+    sp.player_id = 0u; sp.archetype_id = ARCHETYPE_INFANTRY; sp.domain = MovementDomain::Land_Infantry;
+    sp.max_hp = 120; sp.pos = Vec3fx{fx32::from_int(100), fx32::from_int(3), fx32::from_int(100)};
+    auto h = st.entities.spawn(sp);
+    RON_EXPECT_TRUE(h.is_ok());
+    const u32 d = st.entities.resolve_dense(h.value);
+    st.entities.flags[d] |= EntityFlags::HighGround | EntityFlags::CraterCover | EntityFlags::Entrenched | EntityFlags::ArmedMilitia | EntityFlags::StealthActive;
+
+    bridge::SimBridge br;
+    RON_EXPECT_TRUE(br.init(mem.permanent).is_ok());
+    bridge::SelectionSet sel{};
+    sel.add(h.value);
+    br.extract_and_publish(st, &sel, world.compute_state_hash());
+    const auto& snap = br.front();
+    bool found = false;
+    for (u32 i = 0u; i < snap.entity_count; ++i) {
+        if (snap.entity_handles[i] == h.value) {
+            const u32 rf = snap.entities[i].flags();
+            RON_EXPECT_TRUE((rf & render::FLAG_SELECTED) != 0u);
+            RON_EXPECT_TRUE((rf & render::FLAG_HIGH_GROUND) != 0u);
+            RON_EXPECT_TRUE((rf & render::FLAG_CRATER_COVER) != 0u);
+            RON_EXPECT_TRUE((rf & render::FLAG_ENTRENCHED) != 0u);
+            RON_EXPECT_TRUE((rf & render::FLAG_ARMED_MILITIA) != 0u);
+            RON_EXPECT_TRUE((rf & render::FLAG_CLOAKED) != 0u);
+            found = true;
+            break;
+        }
+    }
+    RON_EXPECT_TRUE(found);
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint18_NationUniqueNamesAndWeatherLabels) {
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 0u, 0u), "ROMAN LEGIONARY") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 5u, 1u), "GERMAN TIGER") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 3u, 3u), "JAPANESE SAMURAI") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 2u, 7u), "BRITISH LONGBOWMAN") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 3u, 10u), "TURKISH JANISSARY") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 2u, 11u), "INDIAN WAR ELEPHANT") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::weather_display_name(static_cast<u8>(WeatherType::Clear)), "CLEAR") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::weather_display_name(static_cast<u8>(WeatherType::Rainstorm)), "RAIN") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::weather_display_name(static_cast<u8>(WeatherType::Blizzard)), "BLIZZARD") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::weather_display_name(static_cast<u8>(WeatherType::Fog)), "FOG") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::day_phase_label(16u), "NIGHT") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::day_phase_label(48u), "DAWN") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::day_phase_label(120u), "DAY") == 0);
+    RON_EXPECT_TRUE(std::strcmp(bridge::day_phase_label(180u), "DUSK") == 0);
+}
+
+RON_TEST(Sprint18_BuildingInternalEconomicUpgrades) {
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, 1802ull).is_ok());
+    SimState& st = world.state();
+    st.players[0].alive = 1u;
+    st.players[0].current_age = 5u;
+    st.techs[0].current_age = 5u;
+    st.players[0].stockpile = ResourceBundle::from_units(2000, 2000, 2000, 2000, 2000, 2000);
+    std::memset(st.territory_owner, 1, sizeof(st.territory_owner)); // Player 0 owns territory
+
+    // Without Granary, CropRotation must fail
+    RON_EXPECT_TRUE(!tech_try_research(st.players[0], st.techs[0], TechBit::CropRotation, nullptr, &st.buildings, 0u).is_ok());
+
+    // Place and complete a Farm + Granary
+    auto f_res = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                0u, BuildingType::Farm, Vec2fx{fx32::from_int(120), fx32::from_int(120)}, true);
+    RON_EXPECT_TRUE(f_res.is_ok());
+
+    auto g_res = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                0u, BuildingType::Granary, Vec2fx{fx32::from_int(160), fx32::from_int(160)}, true);
+    RON_EXPECT_TRUE(g_res.is_ok());
+
+    buildings_step_tick(st.buildings, st.entities, st.players, st.techs, st.territory_owner);
+    const i64 food_before = st.players[0].income_per_min.get(ResourceType::Food);
+
+    RON_EXPECT_TRUE(tech_try_research(st.players[0], st.techs[0], TechBit::CropRotation, nullptr, &st.buildings, 0u).is_ok());
+    RON_EXPECT_TRUE(st.techs[0].has_tech(TechBit::CropRotation));
+
+    buildings_step_tick(st.buildings, st.entities, st.players, st.techs, st.territory_owner);
+    const i64 food_after = st.players[0].income_per_min.get(ResourceType::Food);
+    RON_EXPECT_TRUE(food_after > food_before);
+    mem.shutdown_all();
+}
+
+RON_TEST(Sprint18_HudStatusAndUniqueUnitTooltips) {
+    bridge::RenderSnapshot snap{};
+    snap.player_age[0] = 7u;
+    snap.player_nation[0] = 2u; // Americans -> AMERICAN MARINE
+    snap.weather_type = static_cast<u8>(WeatherType::Blizzard);
+    snap.day_phase = 210u; // NIGHT
+    snap.armageddon_clock = 9u;
+
+    bridge::RtsHudController hud;
+    char status[256]{};
+    hud.format_hud_status(snap, 0u, status, sizeof(status));
+    RON_EXPECT_TRUE(std::strstr(status, "BLIZZARD") != nullptr);
+    RON_EXPECT_TRUE(std::strstr(status, "NIGHT") != nullptr);
+
+    bridge::CommandCardTooltip tip{};
+    hud.build_command_tooltip(snap, 0u, bridge::CommandCardAction::TrainLightInf, tip);
+    RON_EXPECT_TRUE(std::strcmp(tip.title, "AMERICAN MARINE") == 0);
+    RON_EXPECT_TRUE(std::strstr(tip.hint, "AUTO-ENTRENCH") != nullptr);
+
+    hud.build_command_tooltip(snap, 0u, bridge::CommandCardAction::TrainWarship, tip);
+    RON_EXPECT_TRUE(std::strcmp(tip.title, "SUPERCARRIER") == 0);
+    RON_EXPECT_TRUE(std::strstr(tip.hint, "2 Fighters") != nullptr);
+}
+
+RON_TEST(Sprint19_HudArtAtlas8x8AndAssetPack) {
+    // Verify 8x8 UV bounds for all 64 cells: strictly inside [0, 1] and non-overlapping
+    for (u32 c = 0u; c < render::HUD_ART_CELLS; ++c) {
+        float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+        render::hud_art_icon_uv(c, u0, v0, u1, v1);
+        RON_EXPECT_TRUE(u0 > 0.0f && u1 < 1.0f && u1 > u0);
+        RON_EXPECT_TRUE(v0 > 0.0f && v1 < 1.0f && v1 > v0);
+    }
+    RON_EXPECT_EQ(render::HudArtCell::ResFood, 0u);
+    RON_EXPECT_EQ(render::HudArtCell::AgeAncient + 7u, 31u);
+    RON_EXPECT_EQ(render::HudArtCell::CtwRaze, 49u);
+
+    // Verify packed runtime 1024x1024 P6 PPM atlas exists with valid header
+    FILE* f = std::fopen("assets/source/ui_icons_2026.ppm", "rb");
+    RON_EXPECT_TRUE(f != nullptr);
+    if (f) {
+        char magic[4]{};
+        int w = 0, h = 0, mv = 0;
+        const int parsed = std::fscanf(f, "%3s %d %d %d", magic, &w, &h, &mv);
+        std::fclose(f);
+        RON_EXPECT_EQ(parsed, 4);
+        RON_EXPECT_TRUE(magic[0] == 'P' && magic[1] == '6');
+        RON_EXPECT_EQ(w, 1024);
+        RON_EXPECT_EQ(h, 1024);
+        RON_EXPECT_EQ(mv, 255);
+    }
+}
+
+RON_TEST(Sprint20_EndToEndPlayableCampaignAndSkirmishLoop) {
+    // 1. Start a 12-nation Conquer the World campaign as Romans (0)
+    bridge::CtwCampaignState ctw{};
+    bridge::ctw_init(ctw, 0u, 202620ull);
+    u8 target = 0xFFu;
+    for (u8 t = 0u; t < bridge::CTW_NUM_TERRITORIES; ++t) {
+        if (bridge::ctw_can_invade(ctw, t)) { target = t; break; }
+    }
+    RON_EXPECT_TRUE(target < bridge::CTW_NUM_TERRITORIES);
+    ctw.strength[target] = 3u;
+    RON_EXPECT_TRUE(bridge::ctw_spy_sabotage(ctw, target));
+    RON_EXPECT_EQ(ctw.strength[target], 2u);
+
+    // 2. Prepare live skirmish match from CTW battle config
+    bridge::SkirmishLobbyConfig cfg{};
+    bridge::ctw_prepare_battle_config(ctw, target, cfg);
+
+    EngineMemory mem;
+    RON_EXPECT_TRUE(mem.init_all().is_ok());
+    SimWorld world;
+    RON_EXPECT_TRUE(world.init(mem.match, cfg.map_seed).is_ok());
+    JobSystem js;
+    RON_EXPECT_TRUE(js.init(1u, &mem).is_ok());
+    bridge::apply_skirmish_lobby_config(world, cfg, cfg.player_count);
+    bridge::ctw_apply_battle_bonuses(ctw, target, world);
+
+    // 3. Exercise full playable vertical slice: economy, building tech, unique unit, militia, AI, bridge & HUD
+    SimState& st = world.state();
+    st.players[0].current_age = 7u;
+    st.techs[0].current_age = 7u;
+    st.players[0].stockpile = ResourceBundle::from_units(4000, 4000, 4000, 4000, 4000, 4000);
+    std::memset(st.territory_owner, 1, sizeof(st.territory_owner));
+
+    auto g_res = building_place(st.buildings, st.entities, st.players, st.techs, st.territory_owner,
+                                0u, BuildingType::Granary, Vec2fx{fx32::from_int(180), fx32::from_int(180)}, true);
+    RON_EXPECT_TRUE(g_res.is_ok());
+    RON_EXPECT_TRUE(tech_try_research(st.players[0], st.techs[0], TechBit::CropRotation, nullptr, &st.buildings, 0u).is_ok());
+
+    SpawnParams sp_uu{};
+    sp_uu.player_id = 0u; sp_uu.archetype_id = ARCHETYPE_UNIQUE; sp_uu.domain = MovementDomain::Land_Infantry;
+    sp_uu.max_hp = 150; sp_uu.pos = Vec3fx{fx32::from_int(220), fx32::from_int(4), fx32::from_int(220)};
+    auto h_uu = st.entities.spawn(sp_uu);
+    RON_EXPECT_TRUE(h_uu.is_ok());
+
+    for (u32 t = 0u; t < 100u; ++t) {
+        world.step_tick(js);
+    }
+
+    bridge::SimBridge sb;
+    RON_EXPECT_TRUE(sb.init(mem.permanent).is_ok());
+    bridge::SelectionSet sel{};
+    sel.add(h_uu.value);
+    sb.extract_and_publish(st, &sel, world.compute_state_hash());
+
+    bridge::RtsHudController hud;
+    char status[256]{};
+    hud.format_hud_status(sb.front(), 0u, status, sizeof(status));
+    RON_EXPECT_TRUE(std::strstr(status, "DOMINION 2026") != nullptr);
+    RON_EXPECT_TRUE(std::strcmp(bridge::nation_unit_name(ARCHETYPE_UNIQUE, 7u, 0u), "ROMAN LEGIONARY") == 0);
+
+    // 4. Resolve CTW victory & verify atomic persistence
+    bridge::ctw_resolve_battle_mode(ctw, target, true, false);
+    RON_EXPECT_EQ(ctw.owner[target], ctw.player_nation);
+    RON_EXPECT_EQ(ctw.battles_won, 1u);
+
+    js.shutdown();
+    mem.shutdown_all();
+}
+
 } // namespace ron
+
+

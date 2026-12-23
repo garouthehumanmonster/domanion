@@ -154,12 +154,95 @@ void territory_rasterize_fixed(
 // Query 1-based owner (0 = neutral, 1..8 = player_id + 1) at world XZ meters.
 u8 territory_owner_at_world(const u8 (&owner_grid)[TERRITORY_CELLS], Vec2fx pos_xz) noexcept;
 
+// -------------------------------------------------------------------------
+// Sprint 17: Dynamic Weather, Day/Night & Persistent Tactical Crater Field
+// -------------------------------------------------------------------------
+enum class WeatherType : u8 {
+    Clear     = 0,
+    Rainstorm = 1, // -10% ranged/air damage & visibility
+    Blizzard  = 2, // 2x hostile territory attrition (Russians immune)
+    Fog       = 3, // -25% stealth detection radius
+};
+
+inline constexpr u32 MAX_TACTICAL_CRATERS = 32u;
+
+struct CraterRecord {
+    i16 x_m{0};
+    i16 z_m{0};
+    u16 radius_m{0u};
+    u16 age_ticks{0u};
+};
+static_assert(sizeof(CraterRecord) == 8);
+static_assert(std::is_trivially_copyable_v<CraterRecord>);
+static_assert(std::has_unique_object_representations_v<CraterRecord>);
+
+struct RON_CACHE_ALIGN TacticalBattlefieldState {
+    u8  weather{0u};                // WeatherType
+    u8  day_phase{64u};             // 0..255 (0..159 Day, 160..255 Night)
+    u16 crater_count{0u};           // Active craters [0..32]
+    u16 crater_write_idx{0u};       // Ring buffer cursor
+    u16 weather_ticks_left{1200u};  // Ticks until deterministic weather transition
+    u8  pad_hdr[56]{};
+    CraterRecord craters[MAX_TACTICAL_CRATERS]{};
+
+    void init() noexcept {
+        weather = 0u;
+        day_phase = 64u;
+        crater_count = 0u;
+        crater_write_idx = 0u;
+        weather_ticks_left = 1200u;
+        for (u32 i = 0u; i < 56u; ++i) pad_hdr[i] = 0u;
+        for (u32 i = 0u; i < MAX_TACTICAL_CRATERS; ++i) craters[i] = CraterRecord{};
+    }
+
+    bool is_night() const noexcept { return day_phase >= 160u; }
+
+    void record_crater(i16 x_m, i16 z_m, u16 radius_m) noexcept {
+        const u16 r = (radius_m < 4u) ? 4u : ((radius_m > 32u) ? 32u : radius_m);
+        const u32 slot = crater_write_idx % MAX_TACTICAL_CRATERS;
+        craters[slot] = CraterRecord{ x_m, z_m, r, 0u };
+        crater_write_idx = static_cast<u16>((crater_write_idx + 1u) % MAX_TACTICAL_CRATERS);
+        if (crater_count < MAX_TACTICAL_CRATERS) crater_count++;
+    }
+
+    bool is_in_crater(Vec2fx pos_xz) const noexcept {
+        const i64 px = static_cast<i64>(pos_xz.x.raw >> 16);
+        const i64 pz = static_cast<i64>(pos_xz.z.raw >> 16);
+        const u32 cnt = (crater_count < MAX_TACTICAL_CRATERS) ? crater_count : MAX_TACTICAL_CRATERS;
+        for (u32 i = 0u; i < cnt; ++i) {
+            const i64 dx = px - static_cast<i64>(craters[i].x_m);
+            const i64 dz = pz - static_cast<i64>(craters[i].z_m);
+            const i64 rr = static_cast<i64>(craters[i].radius_m);
+            if (dx * dx + dz * dz <= rr * rr) return true;
+        }
+        return false;
+    }
+
+    void step_1hz(u32 current_tick) noexcept {
+        day_phase = static_cast<u8>((day_phase + 1u) & 0xFFu);
+        if (weather_ticks_left > 20u) {
+            weather_ticks_left = static_cast<u16>(weather_ticks_left - 20u);
+        } else {
+            weather = static_cast<u8>((weather + 1u + ((current_tick / 1200u) & 1u)) % 4u);
+            weather_ticks_left = 1200u;
+        }
+        const u32 cnt = (crater_count < MAX_TACTICAL_CRATERS) ? crater_count : MAX_TACTICAL_CRATERS;
+        for (u32 i = 0u; i < cnt; ++i) {
+            if (craters[i].age_ticks < 60000u) craters[i].age_ticks = static_cast<u16>(craters[i].age_ticks + 20u);
+        }
+    }
+};
+static_assert(sizeof(TacticalBattlefieldState) == 320);
+static_assert(std::is_trivially_copyable_v<TacticalBattlefieldState>);
+static_assert(std::has_unique_object_representations_v<TacticalBattlefieldState>);
+
 // Apply hostile-territory attrition once per second (call when current_tick % 20 == 0).
 u32 apply_hostile_territory_attrition(
     EntityStore& entities,
     const u8 (&owner_grid)[TERRITORY_CELLS],
     const PlayerEconState (&players)[MAX_PLAYERS],
-    const BuildingStore* buildings_or_null = nullptr) noexcept;
+    const BuildingStore* buildings_or_null = nullptr,
+    const TacticalBattlefieldState* battlefield_or_null = nullptr) noexcept;
 
 inline constexpr u32 MAX_RESOURCE_NODES       = 128u;
 inline constexpr u16 ARCHETYPE_INFANTRY       = 0u;
@@ -183,7 +266,12 @@ inline constexpr u16 ARCHETYPE_UNIQUE         = 17u;
 inline constexpr u16 ARCHETYPE_MERCHANT       = 18u; // Market Rare-Resource trader (Sprint 6)
 inline constexpr u16 ARCHETYPE_FISHING_BOAT   = 19u; // Dock coastal Food harvester (Sprint 7)
 inline constexpr u16 ARCHETYPE_NAVAL_TRANSPORT= 20u; // Dock amphibious 8-unit transport (Sprint 7)
-inline constexpr u16 ARCHETYPE_COUNT          = 21u;
+inline constexpr u16 ARCHETYPE_SCHOLAR        = 21u; // University Scholar (up to 7 per University, +10 Knowledge/min)
+inline constexpr u16 ARCHETYPE_COUNT          = 22u;
+
+inline constexpr u8  MAX_UNIVERSITY_SCHOLARS  = 7u;
+inline constexpr u16 CITY_ASSIMILATION_TICKS  = 600u;  // 30 s assimilation after city capture
+inline constexpr u32 CAPITAL_COUNTDOWN_TICKS  = 1800u; // 90 s capital recapture countdown
 
 inline constexpr i32 SUPPLY_WAGON_AURA_M      = 48;
 inline constexpr i32 GENERAL_AURA_M           = 38;

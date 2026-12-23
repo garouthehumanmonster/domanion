@@ -160,7 +160,7 @@ void HudRenderer::destroy() noexcept {
     count_ = 0u;
 }
 
-static bool upload_ppm_to_rgba8(VramLedger& ledger, GpuTexture& dst, const char* name, const char* path) noexcept {
+static bool upload_ppm_to_rgba8(VramLedger& ledger, GpuTexture& dst, const char* name, const char* path, bool key_studio_bg = false) noexcept {
     if (!path || path[0] == '\0') return false;
     FILE* f = std::fopen(path, "rb");
     if (!f) return false;
@@ -181,10 +181,21 @@ static bool upload_ppm_to_rgba8(VramLedger& ledger, GpuTexture& dst, const char*
     std::fclose(f);
     std::vector<u8> rgba(static_cast<usize>(w) * static_cast<usize>(h) * 4u);
     for (usize i = 0u, j = 0u; i < rgb_bytes; i += 3u, j += 4u) {
-        rgba[j + 0u] = rgb[i + 0u];
-        rgba[j + 1u] = rgb[i + 1u];
-        rgba[j + 2u] = rgb[i + 2u];
-        rgba[j + 3u] = 255u;
+        const u8 r = rgb[i + 0u];
+        const u8 g = rgb[i + 1u];
+        const u8 b = rgb[i + 2u];
+        rgba[j + 0u] = r;
+        rgba[j + 1u] = g;
+        rgba[j + 2u] = b;
+        if (key_studio_bg) {
+            const int dr = static_cast<int>(r) - 12;
+            const int dg = static_cast<int>(g) - 14;
+            const int db = static_cast<int>(b) - 19;
+            const int d = (dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db);
+            rgba[j + 3u] = (d <= 14) ? 0u : ((d >= 34) ? 255u : static_cast<u8>(((d - 14) * 255) / 20));
+        } else {
+            rgba[j + 3u] = 255u;
+        }
     }
     if (!dst.create_2d(ledger, VramCat::UiAtlas, name, TexFmt::RGBA8, static_cast<u32>(w), static_cast<u32>(h), 1u)) {
         return false;
@@ -198,18 +209,15 @@ static bool upload_ppm_to_rgba8(VramLedger& ledger, GpuTexture& dst, const char*
 }
 
 bool HudRenderer::load_art_textures(VramLedger& ledger, const char* icons_ppm_path, const char* title_ppm_path) noexcept {
-    bool ok_icons = upload_ppm_to_rgba8(ledger, art_icons_tex_, "HudArtIcons2026", icons_ppm_path);
-    bool ok_title = upload_ppm_to_rgba8(ledger, title_art_tex_, "HudTitleArt2026", title_ppm_path);
+    bool ok_icons = upload_ppm_to_rgba8(ledger, art_icons_tex_, "HudArtIcons2026", icons_ppm_path, true);
+    bool ok_title = upload_ppm_to_rgba8(ledger, title_art_tex_, "HudTitleArt2026", title_ppm_path, false);
     return ok_icons || ok_title;
 }
 
-void HudRenderer::art_icon(float x, float y, float size, u32 cell_0_to_15, Vec4 tint) noexcept {
+void HudRenderer::art_icon(float x, float y, float size, u32 cell_0_to_63, Vec4 tint) noexcept {
     if (art_icons_tex_.id() == 0u || size <= 0.0f) return;
-    const u32 c = cell_0_to_15 & 15u;
-    const float u0 = static_cast<float>(c % 4u) * 0.25f + 0.004f;
-    const float v0 = static_cast<float>(c / 4u) * 0.25f + 0.004f;
-    const float u1 = u0 + 0.242f;
-    const float v1 = v0 + 0.242f;
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+    art_icon_uv(cell_0_to_63, u0, v0, u1, v1);
     HudQuad q{};
     q.rect[0]  = x;          q.rect[1]  = y;          q.rect[2]  = size;       q.rect[3]  = size;
     q.uv[0]    = 2.0f + u0;  q.uv[1]    = 2.0f + v0;  q.uv[2]    = 2.0f + u1;  q.uv[3]    = 2.0f + v1;
@@ -253,6 +261,19 @@ void HudRenderer::rect_outline(float x, float y, float w, float h, float thickne
     rect(x, y + h - thickness, w, thickness, color);
     rect(x, y + thickness, thickness, h - 2.0f * thickness, color);
     rect(x + w - thickness, y + thickness, thickness, h - 2.0f * thickness, color);
+}
+
+void HudRenderer::line(float x0, float y0, float x1, float y1, float thickness, Vec4 color) noexcept {
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist < 0.5f) return;
+    const float t = (thickness > 0.5f) ? thickness : 1.0f;
+    const u32 steps = std::min<u32>(96u, std::max<u32>(2u, static_cast<u32>(dist / (t * 2.2f))));
+    for (u32 i = 0u; i <= steps; ++i) {
+        const float f = static_cast<float>(i) / static_cast<float>(steps);
+        rect(x0 + dx * f - t * 0.5f, y0 + dy * f - t * 0.5f, t, t, color);
+    }
 }
 
 void HudRenderer::panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px) noexcept {
@@ -374,59 +395,83 @@ void HudRenderer::text(float x, float y, float scale, Vec4 color, const char* st
 void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
     if (btn.w <= 0.0f || btn.h <= 0.0f) return;
 
-    Vec4 bg     = {0.07f, 0.10f, 0.15f, 0.90f};
-    Vec4 border = {0.36f, 0.44f, 0.54f, 0.85f};
-    Vec4 fg     = {0.93f, 0.94f, 0.92f, 1.0f};
-    Vec4 hk_col = {0.86f, 0.76f, 0.42f, 0.96f};
-    Vec4 ic_col = {0.88f, 0.82f, 0.64f, 0.95f};
+    // Atmospheric Elevation tokens (#08090e obsidian canvas, #141925 interactive surface, 1px hairline border)
+    Vec4 bg     = {0.078f, 0.098f, 0.145f, 0.95f};
+    Vec4 border = {1.000f, 1.000f, 1.000f, 0.13f};
+    Vec4 fg     = {0.949f, 0.961f, 0.984f, 1.00f}; // WCAG AA primary (#f2f5fb)
+    Vec4 hk_col = {0.960f, 0.820f, 0.420f, 1.00f}; // High-contrast brass hotkey
+    Vec4 ic_col = {0.940f, 0.960f, 0.990f, 1.00f}; // Crisp readable icon glyph
 
     if (!btn.enabled) {
-        bg     = {0.05f, 0.06f, 0.09f, 0.78f};
-        border = {0.22f, 0.25f, 0.30f, 0.60f};
-        fg     = {0.48f, 0.50f, 0.54f, 0.82f};
-        hk_col = {0.40f, 0.42f, 0.46f, 0.75f};
-        ic_col = {0.42f, 0.44f, 0.48f, 0.62f};
+        bg     = {0.043f, 0.051f, 0.078f, 0.86f};
+        border = {1.000f, 1.000f, 1.000f, 0.08f};
+        fg     = {0.540f, 0.585f, 0.665f, 0.94f};
+        hk_col = {0.500f, 0.545f, 0.625f, 0.88f};
+        ic_col = {0.560f, 0.605f, 0.685f, 0.82f};
     } else if (btn.active) {
-        bg     = {0.14f, 0.28f, 0.20f, 0.95f};
-        border = {0.42f, 0.94f, 0.56f, 1.0f};
-        fg     = {0.98f, 1.00f, 0.96f, 1.0f};
-        hk_col = {0.72f, 1.00f, 0.78f, 1.0f};
-        ic_col = {0.66f, 0.98f, 0.74f, 1.0f};
+        bg     = {0.075f, 0.205f, 0.145f, 0.96f};
+        border = {0.204f, 0.827f, 0.478f, 0.96f}; // Emerald active (#34d37a)
+        fg     = {0.965f, 0.995f, 0.975f, 1.00f};
+        hk_col = {0.520f, 0.960f, 0.680f, 1.00f};
+        ic_col = {0.440f, 0.940f, 0.640f, 1.00f};
     } else if (btn.accent) {
-        bg     = {btn.accent_color.x * 0.22f, btn.accent_color.y * 0.22f, btn.accent_color.z * 0.22f, 0.94f};
-        border = btn.accent_color;
-        fg     = {0.99f, 0.96f, 0.88f, 1.0f};
+        bg     = {btn.accent_color.x * 0.20f, btn.accent_color.y * 0.20f, btn.accent_color.z * 0.20f, 0.96f};
+        border = {btn.accent_color.x, btn.accent_color.y, btn.accent_color.z, 0.85f};
+        fg     = {0.985f, 0.965f, 0.905f, 1.00f};
         ic_col = btn.accent_color;
     }
 
     if (btn.hovered) {
         if (btn.enabled) {
-            bg.x += 0.08f; bg.y += 0.10f; bg.z += 0.12f;
-            border = {0.96f, 0.84f, 0.46f, 1.0f};
+            bg     = btn.active ? Vec4{0.095f, 0.245f, 0.175f, 0.98f}
+                   : (btn.accent ? Vec4{btn.accent_color.x * 0.28f, btn.accent_color.y * 0.28f, btn.accent_color.z * 0.28f, 0.98f}
+                                 : Vec4{0.110f, 0.137f, 0.204f, 0.98f});
+            border = btn.active ? Vec4{0.340f, 0.940f, 0.600f, 1.00f}
+                                : Vec4{0.878f, 0.722f, 0.329f, 0.92f};
         } else {
-            border = {0.58f, 0.34f, 0.34f, 0.88f};
+            border = {0.937f, 0.302f, 0.275f, 0.48f};
         }
     }
 
     rect(btn.x, btn.y, btn.w, btn.h, bg);
     if (btn.enabled) {
-        rect(btn.x + 1.5f, btn.y + 1.5f, btn.w - 3.0f, 1.0f,
-             btn.hovered ? Vec4{1.0f, 0.94f, 0.72f, 0.36f} : Vec4{0.92f, 0.88f, 0.78f, 0.14f});
+        rect(btn.x + 1.0f, btn.y + 1.0f, btn.w - 2.0f, 1.0f,
+             btn.hovered ? Vec4{1.0f, 0.96f, 0.84f, 0.24f} : Vec4{1.0f, 1.0f, 1.0f, 0.07f});
     }
-    rect_outline(btn.x, btn.y, btn.w, btn.h, btn.hovered || btn.active ? 2.0f : 1.25f, border);
+    rect_outline(btn.x, btn.y, btn.w, btn.h, (btn.hovered || btn.active) ? 1.5f : 1.0f, border);
 
-    const bool has_icon = (btn.icon_idx < 32u) && has_msdf_atlas();
+    const bool has_art  = (btn.art_cell < HUD_ART_CELLS) && has_art_icons();
+    const bool has_icon = !has_art && (btn.icon_idx < 32u) && has_msdf_atlas();
     const bool has_hk   = (btn.hotkey != nullptr && btn.hotkey[0] != '\0');
     const bool has_lbl  = (btn.label != nullptr && btn.label[0] != '\0');
 
     if (has_hk) {
         const float hk_scale = (btn.h >= 34.0f) ? 1.05f : 0.95f;
         const float hkw = text_width(btn.hotkey, hk_scale);
-        text(btn.x + btn.w - hkw - 4.0f, btn.y + 3.0f, hk_scale, hk_col, btn.hotkey);
+        const float hkh = text_height(hk_scale);
+        if (btn.h >= 34.0f) {
+            const float bx_p = btn.x + btn.w - hkw - 8.0f;
+            const float by_p = btn.y + 3.0f;
+            rect(bx_p, by_p, hkw + 6.0f, hkh + 4.0f, {0.031f, 0.035f, 0.055f, 0.92f});
+            rect_outline(bx_p, by_p, hkw + 6.0f, hkh + 4.0f, 1.0f,
+                         btn.enabled ? Vec4{0.878f, 0.722f, 0.329f, 0.52f} : Vec4{1.0f, 1.0f, 1.0f, 0.12f});
+            text(bx_p + 3.0f, by_p + 2.0f, hk_scale, hk_col, btn.hotkey);
+        } else {
+            text(btn.x + btn.w - hkw - 4.0f, btn.y + 3.0f, hk_scale, hk_col, btn.hotkey);
+        }
     }
 
-    if (has_icon) {
-        const float icon_sz = (btn.h >= 36.0f) ? 14.0f : ((btn.h >= 24.0f) ? 12.0f : 10.0f);
+    if (has_art) {
+        const float art_sz = (btn.h >= 36.0f) ? 20.0f : ((btn.h >= 24.0f) ? 16.0f : 12.0f);
+        const Vec4 art_tint = btn.enabled ? Vec4{1.0f, 1.0f, 1.0f, 1.0f}
+                                          : Vec4{0.52f, 0.56f, 0.62f, 0.78f};
+        if (btn.h >= 34.0f) {
+            art_icon(btn.x + 5.0f, btn.y + 3.0f, art_sz, btn.art_cell, art_tint);
+        } else {
+            art_icon(btn.x + 4.0f, btn.y + (btn.h - art_sz) * 0.5f, art_sz, btn.art_cell, art_tint);
+        }
+    } else if (has_icon) {
+        const float icon_sz = (btn.h >= 36.0f) ? 18.0f : ((btn.h >= 24.0f) ? 13.0f : 11.0f);
         if (btn.h >= 34.0f) {
             icon(btn.x + 5.0f, btn.y + 3.5f, icon_sz, btn.icon_idx, ic_col);
         } else {
@@ -439,7 +484,9 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
         const float ty = (btn.h >= 34.0f)
             ? (btn.y + btn.h - text_height(lbl_scale) - 5.0f)
             : (btn.y + (btn.h - text_height(lbl_scale)) * 0.5f);
-        const float tx = (has_icon && btn.h < 34.0f) ? (btn.x + 21.0f) : (btn.x + 5.0f);
+        const float tx = (btn.h < 34.0f)
+            ? (has_art ? (btn.x + 23.0f) : (has_icon ? (btn.x + 21.0f) : (btn.x + 5.0f)))
+            : (btn.x + 5.0f);
         text(tx, ty, lbl_scale, fg, btn.label);
     }
 }
@@ -522,9 +569,11 @@ void HudRenderer::draw_tooltip_card(float anchor_x, float anchor_y, const HudToo
         ty = static_cast<float>(win_h_) - card_h - 8.0f;
     }
 
-    const Vec4 border = has_dis ? Vec4{0.88f, 0.32f, 0.28f, 0.96f}
-                                : Vec4{0.84f, 0.70f, 0.36f, 0.95f};
-    panel(tx, ty, card_w, card_h, {0.03f, 0.05f, 0.09f, 0.96f}, border, 1.5f);
+    const Vec4 border = has_dis ? Vec4{0.937f, 0.302f, 0.275f, 0.88f}
+                                : Vec4{1.000f, 1.000f, 1.000f, 0.16f};
+    panel(tx, ty, card_w, card_h, {0.031f, 0.035f, 0.055f, 0.97f}, border, 1.0f);
+    rect(tx + 1.0f, ty + 1.0f, card_w - 2.0f, 1.0f,
+         has_dis ? Vec4{0.937f, 0.302f, 0.275f, 0.65f} : Vec4{0.878f, 0.722f, 0.329f, 0.55f});
 
     float cy = ty + 8.0f;
     text(tx + 10.0f, cy, 1.32f, {0.98f, 0.93f, 0.76f, 1.0f}, tip.title);
@@ -577,7 +626,8 @@ void HudRenderer::draw_production_queue(float x, float y, float w, float h,
                                         float active_progress,
                                         u32 total_queued) noexcept {
     if (w <= 0.0f || h <= 0.0f) return;
-    panel(x, y, w, h, {0.035f, 0.055f, 0.090f, 0.90f}, {0.74f, 0.60f, 0.28f, 0.86f}, 1.25f);
+    panel(x, y, w, h, {0.051f, 0.063f, 0.094f, 0.95f}, {1.000f, 1.000f, 1.000f, 0.13f}, 1.0f);
+    rect(x + 1.0f, y + 1.0f, w - 2.0f, 1.0f, {0.878f, 0.722f, 0.329f, 0.42f});
 
     const float clamped_prog = (active_progress < 0.0f) ? 0.0f : ((active_progress > 1.0f) ? 1.0f : active_progress);
 

@@ -1,5 +1,9 @@
 #include "arena.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 namespace ron {
 
@@ -49,6 +53,7 @@ Result<void> MemoryArena::init(usize reserve_bytes, usize initial_commit_bytes, 
         initial_commit_bytes = reserve_bytes;
     }
 
+#if defined(_WIN32)
     void* res_ptr = VirtualAlloc(nullptr, reserve_bytes, MEM_RESERVE, PAGE_NOACCESS);
     if (!res_ptr) {
         return Result<void>::err(ErrorCode::OutOfMemory);
@@ -61,6 +66,18 @@ Result<void> MemoryArena::init(usize reserve_bytes, usize initial_commit_bytes, 
             return Result<void>::err(ErrorCode::OutOfMemory);
         }
     }
+#else
+    void* res_ptr = mmap(nullptr, reserve_bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (res_ptr == MAP_FAILED) {
+        return Result<void>::err(ErrorCode::OutOfMemory);
+    }
+    if (initial_commit_bytes > 0) {
+        if (mprotect(res_ptr, initial_commit_bytes, PROT_READ | PROT_WRITE) != 0) {
+            munmap(res_ptr, reserve_bytes);
+            return Result<void>::err(ErrorCode::OutOfMemory);
+        }
+    }
+#endif
 
     base_ = static_cast<u8*>(res_ptr);
     reserved_ = reserve_bytes;
@@ -73,7 +90,11 @@ Result<void> MemoryArena::init(usize reserve_bytes, usize initial_commit_bytes, 
 
 void MemoryArena::shutdown() noexcept {
     if (base_ != nullptr) {
+#if defined(_WIN32)
         VirtualFree(base_, 0, MEM_RELEASE);
+#else
+        munmap(base_, reserved_);
+#endif
         base_ = nullptr;
     }
     reserved_ = 0;
@@ -102,8 +123,13 @@ void* MemoryArena::alloc_raw(usize size, usize alignment) noexcept {
             new_commit = reserved_;
         }
         const usize additional = new_commit - committed_;
+#if defined(_WIN32)
         void* ptr = VirtualAlloc(base_ + committed_, additional, MEM_COMMIT, PAGE_READWRITE);
         RON_ALWAYS_ASSERT(ptr != nullptr, "VirtualAlloc MEM_COMMIT failed in arena");
+#else
+        int rc = mprotect(base_ + committed_, additional, PROT_READ | PROT_WRITE);
+        RON_ALWAYS_ASSERT(rc == 0, "mprotect commit failed in arena");
+#endif
         committed_ = new_commit;
     }
 
@@ -127,7 +153,12 @@ void MemoryArena::reset(bool decommit_excess) noexcept {
     }
     offset_ = 0;
     if (decommit_excess && committed_ > OS_PAGE_GRANULARITY && base_ != nullptr) {
+#if defined(_WIN32)
         VirtualFree(base_ + OS_PAGE_GRANULARITY, committed_ - OS_PAGE_GRANULARITY, MEM_DECOMMIT);
+#else
+        madvise(base_ + OS_PAGE_GRANULARITY, committed_ - OS_PAGE_GRANULARITY, MADV_DONTNEED);
+        mprotect(base_ + OS_PAGE_GRANULARITY, committed_ - OS_PAGE_GRANULARITY, PROT_NONE);
+#endif
         committed_ = OS_PAGE_GRANULARITY;
     }
 }

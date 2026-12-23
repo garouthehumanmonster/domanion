@@ -6,12 +6,12 @@
 #include "render/vram_ledger.hpp"
 #include "render/shader_library.hpp"
 #include "render/overlay_types.hpp"
+#include "render/hud_art_cells.hpp"
 #include <type_traits>
 
 namespace ron::render {
 
 constexpr u32 HUD_MAX_QUADS = 6144u;
-
 struct alignas(16) HudQuad {
     float rect[4];  // x, y, w, h in top-down window pixels
     float uv[4];    // u0, v0, u1, v1 (uv[0] <= -1.5 => ring; uv[0] < 0 => solid; uv[3] < 0 => bitmap; else => MSDF)
@@ -29,6 +29,7 @@ struct HudButtonDesc {
     const char* label{""};
     const char* hotkey{""};
     u32         icon_idx{0xFFFFFFFFu};
+    u32         art_cell{0xFFFFFFFFu};
     bool        enabled{true};
     bool        active{false};
     bool        hovered{false};
@@ -78,13 +79,17 @@ public:
     void begin(int win_w, int win_h) noexcept;
     void rect(float x, float y, float w, float h, Vec4 color) noexcept;
     void rect_outline(float x, float y, float w, float h, float thickness, Vec4 color) noexcept;
+    void line(float x0, float y0, float x1, float y1, float thickness, Vec4 color) noexcept;
     void panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px = 1.5f) noexcept;
     void ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept;
     void icon(float x, float y, float size, u32 icon_idx, Vec4 color) noexcept;
     bool load_art_textures(VramLedger& ledger, const char* icons_ppm_path, const char* title_ppm_path) noexcept;
     bool has_art_icons() const noexcept { return art_icons_tex_.id() != 0u; }
     bool has_title_art() const noexcept { return title_art_tex_.id() != 0u; }
-    void art_icon(float x, float y, float size, u32 cell_0_to_15, Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept;
+    static constexpr void art_icon_uv(u32 cell_0_to_63, float& u0, float& v0, float& u1, float& v1) noexcept {
+        hud_art_icon_uv(cell_0_to_63, u0, v0, u1, v1);
+    }
+    void art_icon(float x, float y, float size, u32 cell_0_to_63, Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept;
     void title_backdrop(float x, float y, float w, float h, Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept;
     void text(float x, float y, float scale, Vec4 color, const char* str) noexcept;
     void flush(const ShaderLibrary& shaders) noexcept;

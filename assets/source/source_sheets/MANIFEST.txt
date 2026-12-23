@@ -1,0 +1,19 @@
+DOMINION 2026 - UI ICONS 2026 PACK MANIFEST
+===========================================
+
+Packed 1024x1024 8x8 Runtime Atlas:
+  assets/source/ui_icons_2026.ppm  (P6 RGB, loaded into TEX_HUD_ART)
+  assets/source/ui_icons_2026.png  (PNG preview of identical 8x8 atlas)
+
+11 Locked Source Studio Sheets (exact filenames used by tools/pack_ui_icons_2026.py):
+  resources  [1x6] -> source_sheets/watermarked_img_14201245721530690227.png
+  tactical   [1x6] -> source_sheets/watermarked_img_10720514227711460147.png
+  weather    [1x6] -> source_sheets/watermarked_img_17643351885041467841.png
+  commands   [1x6] -> source_sheets/watermarked_img_7114279645088065582.png
+  ages       [2x4] -> source_sheets/watermarked_img_932159746919186669.png
+  senate     [1x6] -> source_sheets/watermarked_img_5585176377132900591.png
+  library    [1x6] -> source_sheets/watermarked_img_10244793462669846001.png
+  diplomacy  [1x6] -> source_sheets/watermarked_img_5372970219884508237.png
+  wonders    [1x6] -> source_sheets/watermarked_img_2851539014427723510.png
+  units_a    [1x6] -> source_sheets/watermarked_img_11083635409765566167.png
+  units_b    [1x6] -> source_sheets/watermarked_img_16854266965472956179.png

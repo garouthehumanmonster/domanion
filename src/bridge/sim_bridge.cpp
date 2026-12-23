@@ -14,48 +14,60 @@ float angle16_to_rad(Angle16 a) noexcept {
 }
 
 VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant) noexcept {
-    // Era tiers: Ancient/Classical/Medieval (0..2), Gunpowder/Enlightenment (3..4), Industrial/Modern/Info (5..7)
+    // Full 8-Age visual progression (Ages 0..7 -> Ancient through Information Age)
     switch (arch) {
-        case 0u: // Heavy Infantry: Spear -> Pikeman -> Musket -> Rifle
-            if (owner_age >= 5u) return { 4u, 2.25f };
-            if (owner_age >= 3u) return { 3u, 2.25f };
-            if (owner_age >= 1u) return { MODEL_ID_PIKEMAN, 2.15f };
-            return { 0u, 2.25f };
-        case 1u: // Cavalry / Armor: Chariot -> Knight -> Early Tank -> MBT
-            if (owner_age >= 5u) return { 14u, 1.15f };
-            if (owner_age >= 4u) return { 13u, 1.15f };
-            if (owner_age >= 2u) return { 10u, 1.75f };
-            if (owner_age == 0u) return { MODEL_ID_CHARIOT, 1.65f };
-            return { 9u, 1.75f };
-        case 2u: // Siege / Artillery: Catapult -> Cannon -> Howitzer -> SP Artillery
-            if (owner_age >= 6u) return { 16u, 1.10f };
+        case 0u: // Infantry: Spear -> Pikeman -> Musket -> Rifle -> AT/Modern -> Exo-Special
+            if (owner_age >= 7u) return { 6u, 3.40f };
+            if (owner_age >= 6u) return { 5u, 3.38f };
+            if (owner_age >= 5u) return { 4u, 3.35f };
+            if (owner_age >= 3u) return { 3u, 3.35f };
+            if (owner_age >= 1u) return { MODEL_ID_PIKEMAN, 3.25f };
+            return { 0u, 3.35f };
+        case 1u: // Cavalry / Armor: Chariot -> Light Cav -> Heavy Knight -> Early Tank -> MBT -> Future UGV
+            if (owner_age >= 7u) return { 22u, 1.45f };
+            if (owner_age >= 5u) return { 14u, 1.38f };
+            if (owner_age >= 4u) return { 13u, 1.38f };
+            if (owner_age >= 2u) return { 10u, 2.35f };
+            if (owner_age == 0u) return { MODEL_ID_CHARIOT, 2.25f };
+            return { 9u, 2.35f };
+        case 2u: // Siege / Artillery: Catapult -> Cannon -> Howitzer -> SP Arty -> HIMARS Rocket
+            if (owner_age >= 7u) return { 18u, 1.18f };
+            if (owner_age >= 6u) return { 16u, 1.12f };
             if (owner_age >= 4u) return { MODEL_ID_HOWITZER, 1.15f };
             if (owner_age >= 3u) return { 12u, 1.15f };
             return { 11u, 1.15f };
-        case 3u:  return { 19u, 1.10f }; // SHORAD -> veh_sam
-        case 4u:  return { (owner_age >= 6u) ? 25u : (owner_age >= 5u ? 24u : 23u), 1.05f }; // Fighter/UCAV
+        case 3u:  return { (owner_age >= 6u) ? 19u : 17u, 1.12f }; // SHORAD: APC -> SAM
+        case 4u:  return { (owner_age >= 7u) ? 28u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.08f }; // UCAV/Helo
         case 5u:  return { 29u, 2.60f }; // FPV Swarm -> air_fpv
-        case 6u:  return { (owner_age >= 5u) ? 22u : 21u, (owner_age >= 5u) ? 1.35f : 1.25f }; // Supply Wagon/Truck
-        case 7u:  return { 26u, 1.05f }; // Stealth -> air_stealth
-        case 8u:  return { 7u,  2.15f }; // Citizen -> inf_worker
-        case 9u:  return { (owner_age >= 4u) ? 21u : 9u, (owner_age >= 4u) ? 1.10f : 1.60f }; // Caravan
-        case 10u: return { MODEL_ID_GENERAL, 2.20f }; // General Hero
-        case 11u: return { MODEL_ID_PATRIOT, 2.30f }; // Patriot Hero
-        case 12u: return { 6u,  2.00f }; // Spy
-        case 13u: return { 1u,  2.05f }; // Scout
+        case 6u:  return { (owner_age >= 5u) ? 21u : 21u, (owner_age >= 5u) ? 1.35f : 1.25f }; // Supply Wagon/Truck
+        case 7u:  return { (owner_age >= 7u) ? 26u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.10f }; // Fighter: Biplane -> Prop -> Jet -> Stealth
+        case 8u:  return { 7u,  3.15f }; // Citizen -> inf_worker
+        case 9u:  return { (owner_age >= 4u) ? 21u : 9u, (owner_age >= 4u) ? 1.35f : 2.15f }; // Caravan -> Horse / Truck
+        case 10u: return { MODEL_ID_GENERAL, 3.55f }; // General Hero
+        case 11u: return { MODEL_ID_PATRIOT, 3.65f }; // Patriot Hero
+        case 12u: return { 6u,  3.05f }; // Spy
+        case 13u: // Scout: Bow -> Light Horse -> Recon APC -> Drone Operator
+            if (owner_age >= 7u) return { 8u,  3.20f };
+            if (owner_age >= 5u) return { 17u, 1.20f };
+            if (owner_age >= 3u) return { 9u,  2.20f };
+            return { 1u, 3.10f };
         case 14u: // Warship line: Galley -> Galleon -> Ironclad -> Destroyer -> Carrier
-            if (owner_age >= 7u) return { 34u, 0.45f };
-            if (owner_age >= 5u) return { 33u, 0.70f };
-            if (owner_age >= 4u) return { 32u, 0.90f };
+            if (owner_age >= 7u) return { 34u, 0.50f };
+            if (owner_age >= 5u) return { 33u, 0.72f };
+            if (owner_age >= 4u) return { 32u, 0.92f };
             if (owner_age >= 2u) return { 31u, 1.05f };
             return { 30u, 1.25f };
-        case 15u: return { 35u, 0.85f }; // Submarine -> nav_sub
-        case 16u: return { 27u, 1.15f }; // Strategic Bomber -> air_bomber
-        case 17u: return { (owner_age >= 5u) ? 14u : 2u, (owner_age >= 5u) ? 1.25f : 2.40f }; // Unique Unit
-        case 18u: return { MODEL_ID_MERCHANT, 2.15f };        // Merchant
+        case 15u: return { 35u, 0.88f }; // Submarine -> nav_sub
+        case 16u: return { (owner_age >= 6u) ? 27u : 24u, 1.18f }; // Bomber: Heavy Prop -> Strategic Bomber
+        case 17u: // Unique Unit: Swordsman -> Musketeer -> IFV -> Elite Special Forces
+            if (owner_age >= 7u) return { 6u,  3.50f };
+            if (owner_age >= 5u) return { 15u, 1.35f };
+            if (owner_age >= 3u) return { 3u,  3.45f };
+            return { 2u, 3.55f };
+        case 18u: return { MODEL_ID_MERCHANT, 3.15f };        // Merchant
         case 19u: return { MODEL_ID_FISHING_BOAT, 1.25f };    // Fishing Boat
-        case 20u: return { MODEL_ID_NAVAL_TRANSPORT, 1.05f }; // Amphibious Naval Transport
-        case 21u: return { 28u, 1.15f };                      // Attack Helicopter -> air_helo
+        case 20u: return { MODEL_ID_NAVAL_TRANSPORT, 1.08f }; // Amphibious Naval Transport
+        case 21u: return { MODEL_ID_MERCHANT, 3.05f };        // University Scholar (ARCHETYPE_SCHOLAR = 21)
 
         // Buildings with full Ancient -> Gunpowder -> Modern Era architectural progression
         case 100u: return { (owner_age >= 5u) ? 38u : (owner_age >= 3u ? 37u : 36u), 1.00f }; // CityCenter
@@ -73,7 +85,122 @@ VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_va
         case 112u: return { MODEL_ID_SENATE, 1.05f }; // Senate Capitol
         case 113u: return { MODEL_ID_WONDER_BASE + (static_cast<u32>(wonder_variant) % 7u), 1.05f }; // National Wonder
         case 114u: return { (owner_age >= 5u) ? 84u : (owner_age >= 3u ? 83u : 47u), 1.05f }; // Dock
+        case 115u: return { (owner_age >= 5u) ? 80u : 40u, 1.15f }; // Granary
+        case 116u: return { 41u, 1.20f }; // LumberMill
+        case 117u: return { 42u, 1.20f }; // Smelter
+        case 118u: return { MODEL_ID_SENATE, 0.90f }; // Temple
+        case 119u: return { 53u, 1.25f }; // Refinery
         default:   return { (arch < CATALOG_MODEL_COUNT) ? arch : 4u, 1.00f };
+    }
+}
+
+const char* era_unit_name(u16 archetype_id, u8 age) noexcept {
+    const u8 a = (age < 8u) ? age : 7u;
+    switch (archetype_id) {
+        case ARCHETYPE_INFANTRY: {
+            static constexpr const char* N[8] = {
+                "HOPLITE", "PHALANX", "PIKEMAN", "MUSKETEER",
+                "FUSILIER", "RIFLEMAN", "ASSAULT INF", "EXO-INFANTRY"
+            };
+            return N[a];
+        }
+        case ARCHETYPE_CAVALRY: {
+            static constexpr const char* N[8] = {
+                "CHARIOT", "HORSEMAN", "KNIGHT", "CUIRASSIER",
+                "LIGHT TANK", "BATTLE TANK", "MAIN BATTLE TANK", "FUTURE UGV"
+            };
+            return N[a];
+        }
+        case ARCHETYPE_MBT: {
+            static constexpr const char* N[8] = {
+                "CATAPULT", "TREBUCHET", "BOMBARD", "CANNON",
+                "FIELD ARTY", "HOWITZER", "SP ARTILLERY", "HIMARS ROCKET"
+            };
+            return N[a];
+        }
+        case ARCHETYPE_SHORAD:        return (a >= 6u) ? "SAM BATTERY" : "FLAK HALFTRACK";
+        case ARCHETYPE_UCAV:          return (a >= 7u) ? "ATTACK HELO" : ((a >= 6u) ? "LOYAL UCAV" : "BIPLANE");
+        case ARCHETYPE_FPV:           return "FPV DRONE SWARM";
+        case ARCHETYPE_SUPPLY_WAGON:  return (a >= 5u) ? "SUPPLY TRUCK" : "SUPPLY WAGON";
+        case ARCHETYPE_FIGHTER: {
+            static constexpr const char* N[8] = {
+                "BIPLANE", "BIPLANE", "BIPLANE", "BIPLANE",
+                "BIPLANE", "FIGHTER PROP", "JET FIGHTER", "STEALTH 6G"
+            };
+            return N[a];
+        }
+        case ARCHETYPE_CITIZEN:       return "CITIZEN";
+        case ARCHETYPE_CARAVAN:       return (a >= 4u) ? "SUPPLY CONVOY" : "TRADE CARAVAN";
+        case ARCHETYPE_GENERAL:       return "GENERAL";
+        case ARCHETYPE_PATRIOT:       return "PATRIOT";
+        case ARCHETYPE_SPY:           return "SPY";
+        case ARCHETYPE_SCOUT:         return (a >= 7u) ? "DRONE SCOUT" : ((a >= 5u) ? "RECON APC" : ((a >= 3u) ? "OUTRIDER" : "SCOUT"));
+        case ARCHETYPE_WARSHIP: {
+            static constexpr const char* N[8] = {
+                "GALLEY", "TRIREME", "CARAVEL", "GALLEON",
+                "IRONCLAD", "DREADNOUGHT", "DESTROYER", "SUPERCARRIER"
+            };
+            return N[a];
+        }
+        case ARCHETYPE_SUBMARINE:     return (a >= 7u) ? "NUCLEAR SUB" : "SUBMARINE";
+        case ARCHETYPE_BOMBER:        return (a >= 6u) ? "STEALTH BOMBER" : "HEAVY BOMBER";
+        case ARCHETYPE_UNIQUE:        return (a >= 7u) ? "CYBER GUARD" : ((a >= 5u) ? "ELITE IFV" : ((a >= 3u) ? "ROYAL GUARD" : "ELITE LEGION"));
+        case ARCHETYPE_MERCHANT:      return "MERCHANT";
+        case ARCHETYPE_FISHING_BOAT:  return (a >= 5u) ? "TRAWLER" : "FISHING BOAT";
+        case ARCHETYPE_NAVAL_TRANSPORT: return (a >= 5u) ? "LANDING CRAFT" : "TRANSPORT SHIP";
+        case ARCHETYPE_SCHOLAR:       return "SCHOLAR";
+        default:                      return "UNIT";
+    }
+}
+
+const char* nation_unit_name(u16 archetype_id, u8 age, u8 nation_id) noexcept {
+    if (archetype_id == ARCHETYPE_UNIQUE) {
+        return get_nation_unique_unit_spec(nation_id).name;
+    }
+    return era_unit_name(archetype_id, age);
+}
+
+const char* weather_display_name(u8 weather_type) noexcept {
+    switch (static_cast<WeatherType>(weather_type)) {
+        case WeatherType::Rainstorm: return "RAIN";
+        case WeatherType::Blizzard:  return "BLIZZARD";
+        case WeatherType::Fog:       return "FOG";
+        case WeatherType::Clear:
+        default:                     return "CLEAR";
+    }
+}
+
+const char* day_phase_label(u8 day_phase) noexcept {
+    if (day_phase >= 200u || day_phase < 32u) return "NIGHT";
+    if (day_phase < 64u)  return "DAWN";
+    if (day_phase < 168u) return "DAY";
+    return "DUSK";
+}
+
+const char* era_building_name(BuildingType type, u8 age) noexcept {
+    const u8 a = (age < 8u) ? age : 7u;
+    switch (type) {
+        case BuildingType::CityCenter:   return (a >= 6u) ? "METROPOLIS" : ((a >= 3u) ? "CITY CENTER" : "SETTLEMENT");
+        case BuildingType::Farm:         return (a >= 5u) ? "AGRI-FARM" : "FARM";
+        case BuildingType::LumberCamp:   return "WOODCUTTER CAMP";
+        case BuildingType::Mine:         return (a >= 5u) ? "INDUSTRIAL MINE" : "MINE";
+        case BuildingType::OilWell:      return "OIL WELL";
+        case BuildingType::Market:       return (a >= 6u) ? "TRADE EXCHANGE" : "MARKET";
+        case BuildingType::University:   return (a >= 3u) ? "UNIVERSITY" : "LIBRARY";
+        case BuildingType::Barracks:     return (a >= 5u) ? "MILITARY BASE" : "BARRACKS";
+        case BuildingType::ArmorFactory: return (a >= 5u) ? "AUTO PLANT" : ((a >= 3u) ? "SIEGE FACTORY" : "STABLE");
+        case BuildingType::Airbase:      return "AIRBASE";
+        case BuildingType::Fort:         return (a >= 6u) ? "FORTRESS" : ((a >= 3u) ? "KEEP" : "FORT");
+        case BuildingType::MissileSilo:  return "MISSILE SILO";
+        case BuildingType::Senate:       return "SENATE";
+        case BuildingType::Wonder:       return "NATIONAL WONDER";
+        case BuildingType::Dock:         return (a >= 5u) ? "NAVAL YARD" : "DOCK";
+        case BuildingType::Granary:      return "GRANARY";
+        case BuildingType::LumberMill:   return "LUMBER MILL";
+        case BuildingType::Smelter:      return "SMELTER";
+        case BuildingType::Temple:       return "TEMPLE";
+        case BuildingType::Refinery:     return "REFINERY";
+        default:                         return "BUILDING";
     }
 }
 
@@ -201,6 +328,21 @@ void SimBridge::extract_and_publish(
         if ((eflags & EntityFlags::HitFlash) != 0u) {
             render_flags |= render::FLAG_HIT_FLASH;
         }
+        if ((eflags & EntityFlags::HighGround) != 0u) {
+            render_flags |= render::FLAG_HIGH_GROUND;
+        }
+        if ((eflags & EntityFlags::CraterCover) != 0u) {
+            render_flags |= render::FLAG_CRATER_COVER;
+        }
+        if ((eflags & EntityFlags::Entrenched) != 0u) {
+            render_flags |= render::FLAG_ENTRENCHED;
+        }
+        if ((eflags & EntityFlags::ArmedMilitia) != 0u) {
+            render_flags |= render::FLAG_ARMED_MILITIA;
+        }
+        if ((eflags & EntityFlags::StealthActive) != 0u) {
+            render_flags |= render::FLAG_CLOAKED;
+        }
 
         const u32 model_id = static_cast<u32>(es.archetype_id[d]) % render::MAX_MODELS;
         const u32 owner_id = static_cast<u32>(es.player_id[d]) & 0x0Fu;
@@ -257,7 +399,8 @@ void SimBridge::extract_and_publish(
             }
             const u64 elapsed = (sim.current_tick >= tr.clip_start_tick)
                               ? (sim.current_tick - tr.clip_start_tick) : 0u;
-            out.anim_t = static_cast<float>(elapsed) * static_cast<float>(BRIDGE_SIM_TICK_DT_S);
+            const float phase_off = (clip <= 1u) ? (static_cast<float>((slot * 37u) % 23u) * 0.047f) : 0.0f;
+            out.anim_t = static_cast<float>(elapsed) * static_cast<float>(BRIDGE_SIM_TICK_DT_S) + phase_off;
 
             tr.last_seen_epoch = epoch;
             tr.last_pos[0]     = out.pos_curr[0];
@@ -423,17 +566,26 @@ void SimBridge::extract_and_publish(
         bi.max_hp         = static_cast<u16>(std::clamp(sim.buildings.max_hp[i], 0, 65535));
         bi.player_id      = sim.buildings.player_id[i];
         bi.type_id        = static_cast<u8>(sim.buildings.type_id[i]);
-        bi.garrison_count = sim.buildings.garrison_count[i];
-        bi.completed      = sim.buildings.completed[i];
-        bi.pad_b          = 0u;
+        bi.garrison_count     = sim.buildings.garrison_count[i];
+        bi.completed          = sim.buildings.completed[i];
+        bi.wonder_type        = sim.buildings.wonder_type[i];
+        bi.is_capital         = sim.buildings.is_capital[i];
+        bi.assimilation_ticks = sim.buildings.assimilation_ticks[i];
+        bi.city_tier          = sim.buildings.city_tier[i];
+        bi.scholar_count      = sim.buildings.scholar_count[i];
     }
     for (u32 pid = 0u; pid < MAX_PLAYERS; ++pid) {
         const PlayerEconState& pe = sim.players[pid];
         for (u32 r = 0u; r < NUM_RESOURCES; ++r) {
-            dst.player_resources[pid][r] = pe.stockpile.milli[r] / ECON_MILLI_UNIT;
-            dst.player_income_pm[pid][r] = pe.income_per_min.milli[r] / ECON_MILLI_UNIT;
+            dst.player_resources[pid][r]       = pe.stockpile.milli[r] / ECON_MILLI_UNIT;
+            dst.player_income_pm[pid][r]       = pe.income_per_min.milli[r] / ECON_MILLI_UNIT;
+            dst.player_commerce_cap_pm[pid][r] = pe.commerce_cap_per_min.milli[r] / ECON_MILLI_UNIT;
+            dst.player_gatherers[pid][r]       = 0u;
         }
-        dst.player_pop_used[pid]        = pe.population_used;
+        dst.player_cities_owned[pid]      = pe.cities_owned;
+        dst.player_city_limit[pid]        = compute_city_limit(sim.buildings, sim.techs[pid], static_cast<u8>(pid));
+        dst.player_capital_countdown[pid] = pe.capital_countdown_ticks;
+        dst.player_pop_used[pid]          = pe.population_used;
         dst.player_pop_cap[pid]         = pe.population_cap;
         dst.player_territory_cells[pid] = pe.territory_cells;
         dst.player_age[pid]               = pe.current_age;
@@ -456,18 +608,42 @@ void SimBridge::extract_and_publish(
         dst.player_idle_citizens[pid]     = 0u;
         for (u32 m = 0u; m < 4u; ++m) dst.player_market_price[pid][m] = pe.market_price[m];
     }
+    dst.weather_type              = sim.battlefield.weather;
+    dst.day_phase                 = sim.battlefield.day_phase;
+    dst.crater_count              = sim.battlefield.crater_count;
     dst.victory_reason            = sim.strategic.victory_reason;
     dst.wonder_victory_player     = sim.strategic.wonder_victory_player;
     dst.wonder_countdown_ticks    = sim.strategic.wonder_countdown_ticks;
+    for (u32 w = 0u; w < 16u; ++w) dst.wonder_owner[w] = sim.buildings.wonder_owner[w];
     dst.territory_leader          = sim.strategic.territory_leader;
     dst.territory_countdown_ticks = sim.strategic.territory_countdown_ticks;
+    // Tally gatherers per resource (Buildings + University Scholars + Citizens + Caravans + Merchants)
+    for (u32 b = 0u; b < sim.buildings.active_count; ++b) {
+        if (sim.buildings.completed[b] == 0u) continue;
+        const u8 bpid = sim.buildings.player_id[b];
+        if (bpid >= MAX_PLAYERS) continue;
+        const auto bt = static_cast<BuildingType>(sim.buildings.type_id[b]);
+        if (bt == BuildingType::Farm) dst.player_gatherers[bpid][0]++;
+        else if (bt == BuildingType::LumberCamp) dst.player_gatherers[bpid][1]++;
+        else if (bt == BuildingType::Mine) dst.player_gatherers[bpid][2]++;
+        else if (bt == BuildingType::OilWell) dst.player_gatherers[bpid][3]++;
+        else if (bt == BuildingType::University) dst.player_gatherers[bpid][5] = static_cast<u16>(dst.player_gatherers[bpid][5] + sim.buildings.scholar_count[b]);
+    }
     for (u32 d = 0u; d < es.active_count; ++d) {
         if ((es.flags[d] & EntityFlags::Alive) == 0u) continue;
-        if (es.archetype_id[d] == ARCHETYPE_CITIZEN &&
-            es.current_order[d] == static_cast<u8>(OrderType::Idle) &&
-            (es.flags[d] & (EntityFlags::Garrisoned | EntityFlags::Gathering)) == 0u &&
-            es.player_id[d] < MAX_PLAYERS) {
-            dst.player_idle_citizens[es.player_id[d]]++;
+        const u8 epid = es.player_id[d];
+        if (epid >= MAX_PLAYERS) continue;
+        if (es.archetype_id[d] == ARCHETYPE_CARAVAN || es.archetype_id[d] == ARCHETYPE_MERCHANT) {
+            dst.player_gatherers[epid][4]++;
+        } else if (es.archetype_id[d] == ARCHETYPE_FISHING_BOAT) {
+            dst.player_gatherers[epid][0]++;
+        } else if (es.archetype_id[d] == ARCHETYPE_CITIZEN) {
+            if (es.current_order[d] == static_cast<u8>(OrderType::Idle) &&
+                (es.flags[d] & (EntityFlags::Garrisoned | EntityFlags::Gathering)) == 0u) {
+                dst.player_idle_citizens[epid]++;
+            } else if ((es.flags[d] & EntityFlags::Gathering) != 0u) {
+                dst.player_gatherers[epid][1]++;
+            }
         }
     }
 

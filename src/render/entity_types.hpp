@@ -39,8 +39,13 @@ constexpr ClipDesc ENTITY_CLIPS[4] = {
 };
 
 // Flags (§1): FLAG_SELECTED = 1<<0, FLAG_HIT_FLASH = 1<<1 (flags occupy ids bits 20..27)
-constexpr u32 FLAG_SELECTED  = 1u << 0;
-constexpr u32 FLAG_HIT_FLASH = 1u << 1;
+constexpr u32 FLAG_SELECTED      = 1u << 0;
+constexpr u32 FLAG_HIT_FLASH     = 1u << 1;
+constexpr u32 FLAG_HIGH_GROUND   = 1u << 2;
+constexpr u32 FLAG_CRATER_COVER  = 1u << 3;
+constexpr u32 FLAG_ENTRENCHED    = 1u << 4;
+constexpr u32 FLAG_ARMED_MILITIA = 1u << 5;
+constexpr u32 FLAG_CLOAKED       = 1u << 6;
 
 // Packing helpers: model_id bits 0..15, owner bits 16..19, flags bits 20..27, bits 28..31 zero
 inline constexpr u32 entity_pack_ids(u32 model, u32 owner, u32 flags) noexcept {

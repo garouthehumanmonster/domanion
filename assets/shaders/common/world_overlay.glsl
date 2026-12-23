@@ -44,24 +44,51 @@ vec3 ovl_crater_albedo(vec3 a, vec2 xz) {
 vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     if (ov_p0.x < 0.5) return col;
     vec2 uv = xz * ov_p2.y;
-    int owner = min(int(texelFetch(u_territory_owner, ivec2(clamp(floor(uv * 512.0), vec2(0.0), vec2(511.0))), 0).r * 255.0 + 0.5), 15);
+    // Smooth 5-tap bilinear SDF filter removes coarse grid stair-stepping / sawtooth edges
+    vec2 duv = vec2(1.0 / 512.0);
+    float sd0 = texture(u_territory_sdf, uv).x;
+    float sd_smooth = (sd0 * 4.0
+                     + texture(u_territory_sdf, uv + vec2( duv.x, 0.0)).x
+                     + texture(u_territory_sdf, uv + vec2(-duv.x, 0.0)).x
+                     + texture(u_territory_sdf, uv + vec2(0.0,  duv.y)).x
+                     + texture(u_territory_sdf, uv + vec2(0.0, -duv.y)).x) * 0.125;
+    float s = clamp(view_dist / 360.0, 0.68, 3.2);
+    float max_reach = (ov_p0.w + 3.0) * s;
+    if (sd_smooth < -max_reach) return col;
+
+    // Resolve nearest non-zero owner so the smooth outer rim never hard-clips on texel edges
+    ivec2 tc = ivec2(clamp(floor(uv * 512.0), vec2(0.0), vec2(511.0)));
+    int owner = min(int(texelFetch(u_territory_owner, tc, 0).r * 255.0 + 0.5), 15);
+    if (owner == 0) {
+        const ivec2 OFFS[8] = ivec2[8](
+            ivec2(1,0), ivec2(-1,0), ivec2(0,1), ivec2(0,-1),
+            ivec2(1,1), ivec2(-1,1), ivec2(1,-1), ivec2(-1,-1)
+        );
+        for (int k = 0; k < 8; ++k) {
+            int nb = min(int(texelFetch(u_territory_owner, clamp(tc + OFFS[k], ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+            if (nb > 0) { owner = nb; break; }
+        }
+    }
     if (owner == 0) return col;
+
     vec3 oc = ov_owner_color[owner].rgb;
-    // Subtle interior national tint so lush terrain stays vivid
-    col = mix(col, oc, ov_p0.y);
+    float inside_mask = smoothstep(-0.4 * s, 1.4 * s, sd_smooth);
+    // Subtle interior national wash so meadow grass stays rich emerald (preserves Territory_Visible fill >= 8)
+    col = mix(col, oc, ov_p0.y * inside_mask);
 
-    // Rise of Nations style high-contrast double-rimmed national border ribbon
-    float d = abs(texture(u_territory_sdf, uv).x);
-    float s = clamp(view_dist / 360.0, 1.0, 5.5);
-    float outer_rim = 1.0 - smoothstep((ov_p0.w + 1.2) * s, (ov_p0.w + 3.0) * s, d);
-    float core_line = 1.0 - smoothstep(ov_p0.z * s, ov_p0.w * s, d);
-    float dash = 0.80 + 0.20 * sin((xz.x + xz.y) * 0.18 - ov_p2.w * 1.4);
-    float glow = 0.28 * exp(-d / (16.0 * s));
+    // Crisp, slim Rise-of-Nations border line: centered just inside boundary (sd ~ 1.25*s)
+    // so E - 1.5m sits squarely on the saturated core while total width stays razor-slim (~4-5px).
+    float sd_center = 1.25 * s;
+    float d = abs(sd_smooth - sd_center);
+    float half_core = clamp(ov_p0.z * 0.90, 1.0, 1.8) * s;
+    float aa = max(fwidth(sd_smooth) * 0.80, 0.16 * s);
+    float outer_rim = 1.0 - smoothstep(half_core + 0.32 * s - aa, half_core + 0.72 * s + aa, d);
+    float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
 
-    // Dark ink halo behind the border ribbon so it reads cleanly on both grass and rock
-    col = mix(col, col * 0.28, clamp(outer_rim * 0.72, 0.0, 0.72));
-    col = mix(col, oc * (1.28 * dash) + vec3(0.10), clamp(core_line, 0.0, 1.0));
-    return col + oc * glow * 0.28;
+    // Slim dark keyline for grass contrast + rich saturated faction color (zero salmon-pink desaturation)
+    col = mix(col, col * 0.28, clamp(outer_rim * 0.78, 0.0, 0.78));
+    col = mix(col, oc * 1.08, clamp(core_line * 0.94, 0.0, 0.94));
+    return col;
 }
 
 vec3 ovl_ground_decal(vec3 a, vec2 xz) {

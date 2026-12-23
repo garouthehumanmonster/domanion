@@ -327,6 +327,12 @@ void apply_damage_to_entity(
         dmg = (dmg * 70) / 100;
         if (dmg < 1) dmg = 1;
     }
+    // Sprint 17: Persistent artillery/nuke Crater Cover grants infantry -25% incoming damage
+    if ((entities.flags[d] & EntityFlags::CraterCover) != 0u &&
+        static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Land_Infantry) {
+        dmg = (dmg * 75) / 100;
+        if (dmg < 1) dmg = 1;
+    }
     entities.flags[d] |= EntityFlags::HitFlash;
     if (players_or_null != nullptr) {
         const u8 victim_pid = entities.player_id[d];
@@ -355,7 +361,8 @@ void step_projectiles_tick(
     CombatTickStats& stats,
     PlayerEconState* players_or_null,
     u32 current_tick,
-    const BuildingStore* buildings_or_null) noexcept
+    const BuildingStore* buildings_or_null,
+    TacticalBattlefieldState* battlefield_or_null) noexcept
 {
     u32 hits[64]{};
     (void)buildings_or_null;
@@ -406,6 +413,15 @@ void step_projectiles_tick(
             stats.push_event(projectiles.pos[i], is_splash ? 2u : 1u, shooter_pid, mag_m);
             const fx32 splash = projectiles.splash_radius[i];
             if (splash.raw > 0) {
+                if (battlefield_or_null != nullptr) {
+                    const auto pk = static_cast<ProjectileKind>(projectiles.kind[i]);
+                    if (pk == ProjectileKind::Artillery || pk == ProjectileKind::CruiseMissile || pk == ProjectileKind::NuclearIcbm) {
+                        battlefield_or_null->record_crater(
+                            static_cast<i16>(projectiles.pos[i].x.raw >> 16),
+                            static_cast<i16>(projectiles.pos[i].z.raw >> 16),
+                            mag_m);
+                    }
+                }
                 const u32 splash_n = grid.query_radius(entities, p_xz, splash, hits, 64u);
                 for (u32 k = 0u; k < splash_n; ++k) {
                     const u32 td = hits[k];
@@ -464,7 +480,8 @@ void step_unit_weapons_tick(
     CombatTickStats& stats,
     const StrategicState* strategic_or_null,
     const PlayerEconState* players_or_null,
-    const db::GameDb* game_db_or_null) noexcept
+    const db::GameDb* game_db_or_null,
+    const TacticalBattlefieldState* battlefield_or_null) noexcept
 {
     u32 candidates[32]{};
     const u32 n = entities.active_count;
@@ -504,6 +521,11 @@ void step_unit_weapons_tick(
             case ARCHETYPE_WARSHIP:   range_m = fx32::from_int(95); dmg = 55; cd = 32u; pkind = ProjectileKind::Artillery; splash = fx32::from_int(8); can_int = true; break;
             case ARCHETYPE_SUBMARINE: range_m = fx32::from_int(72); dmg = 50; cd = 34u; pkind = ProjectileKind::Atgm; break;
             case ARCHETYPE_UNIQUE:    range_m = fx32::from_int(56); dmg = 32; cd = 18u; break;
+            case ARCHETYPE_CITIZEN:
+                if ((entities.flags[d] & EntityFlags::ArmedMilitia) != 0u) {
+                    range_m = fx32::from_int(38); dmg = 14; cd = 22u;
+                }
+                break;
             default: break;
         }
 
@@ -532,6 +554,21 @@ void step_unit_weapons_tick(
         // Apply +15% Patriot 44 m aura damage bonus
         if (is_unit_in_patriot_aura(entities, d)) {
             dmg = (dmg * 115) / 100;
+        }
+        // Sprint 17: 12 Nation-Specific Unique Unit combat profiles
+        if (arch == ARCHETYPE_UNIQUE && players_or_null != nullptr && pid < MAX_PLAYERS) {
+            const NationUniqueUnitSpec& uu = get_nation_unique_unit_spec(players_or_null[pid].nation_id);
+            dmg = (dmg * static_cast<i32>(uu.dmg_pct)) / 100;
+            if (uu.range_bonus_m != 0) range_m = range_m + fx32::from_int(uu.range_bonus_m);
+        }
+        // Sprint 17: High-Ground elevation range bonus (+15% when elevated >= 1.5 m)
+        if ((entities.flags[d] & EntityFlags::HighGround) != 0u) {
+            range_m = fx32::from_raw(static_cast<i32>((static_cast<i64>(range_m.raw) * 115LL) / 100LL));
+        }
+        // Sprint 17: Dynamic Rainstorm slightly dampens ranged/air damage (-10%)
+        if (battlefield_or_null != nullptr && battlefield_or_null->weather == static_cast<u8>(WeatherType::Rainstorm)) {
+            dmg = (dmg * 90) / 100;
+            if (dmg < 1) dmg = 1;
         }
         // Japanese Nation perk: +12% military damage
         if (players_or_null != nullptr && pid < MAX_PLAYERS &&
@@ -580,7 +617,10 @@ void step_unit_weapons_tick(
                             (entities.flags[det] & EntityFlags::RadarActive) == 0u) continue;
                         const i64 ddx = static_cast<i64>(entities.curr_pos[det].x.raw >> 16) - tx;
                         const i64 ddz = static_cast<i64>(entities.curr_pos[det].z.raw >> 16) - tz;
-                        const i64 det_r = (da == ARCHETYPE_WARSHIP) ? 110LL : ((da == ARCHETYPE_SHORAD) ? 160LL : 90LL);
+                        i64 det_r = (da == ARCHETYPE_WARSHIP) ? 110LL : ((da == ARCHETYPE_SHORAD) ? 160LL : 90LL);
+                        if (battlefield_or_null != nullptr && (battlefield_or_null->weather == static_cast<u8>(WeatherType::Fog) || battlefield_or_null->is_night())) {
+                            det_r = (det_r * 75LL) / 100LL;
+                        }
                         if (ddx * ddx + ddz * ddz <= det_r * det_r) { detected = true; break; }
                     }
                     if (!detected) continue;
@@ -613,6 +653,10 @@ void step_unit_weapons_tick(
         }
 
         if (target_d == INVALID_DENSE_IDX) continue;
+        // Sprint 17: True 3D High-Ground tactical advantage (+20% damage when attacker is >= 1.5 m above target)
+        if ((entities.curr_pos[d].y.raw - entities.curr_pos[target_d].y.raw) >= 98304) {
+            dmg = (dmg * 120) / 100;
+        }
 
         // Sprint 7: Apply 10x10 Combined-Arms Counter Matrix
         {

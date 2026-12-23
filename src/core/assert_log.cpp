@@ -1,17 +1,29 @@
 #include "assert_log.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 #include <cstdio>
 #include <cstdarg>
 
 namespace ron {
 
+#if defined(_WIN32)
 static SRWLOCK g_log_lock = SRWLOCK_INIT;
+static inline void log_lock() noexcept { AcquireSRWLockExclusive(&g_log_lock); }
+static inline void log_unlock() noexcept { ReleaseSRWLockExclusive(&g_log_lock); }
+#else
+static pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
+static inline void log_lock() noexcept { pthread_mutex_lock(&g_log_lock); }
+static inline void log_unlock() noexcept { pthread_mutex_unlock(&g_log_lock); }
+#endif
 static LogLevel g_min_level = LogLevel::Info;
 
 void log_set_min_level(LogLevel level) noexcept {
-    AcquireSRWLockExclusive(&g_log_lock);
+    log_lock();
     g_min_level = level;
-    ReleaseSRWLockExclusive(&g_log_lock);
+    log_unlock();
 }
 
 static const char* log_level_str(LogLevel level) noexcept {
@@ -58,10 +70,10 @@ void log_msg(LogLevel level, const char* file, int line, const char* fmt, ...) n
 
     FILE* out_stream = (level >= LogLevel::Warn) ? stderr : stdout;
 
-    AcquireSRWLockExclusive(&g_log_lock);
+    log_lock();
     std::fwrite(buffer, 1, total_len, out_stream);
     std::fflush(out_stream);
-    ReleaseSRWLockExclusive(&g_log_lock);
+    log_unlock();
 }
 
 [[noreturn]] void panic_abort(const char* expr, const char* file, int line, const char* msg) noexcept {
@@ -70,10 +82,10 @@ void log_msg(LogLevel level, const char* file, int line, const char* fmt, ...) n
                             "[FATAL] Assertion failed: %s at %s:%d: %s\n",
                             expr, file, line, msg ? msg : "");
     if (len > 0) {
-        AcquireSRWLockExclusive(&g_log_lock);
+        log_lock();
         std::fwrite(buffer, 1, static_cast<usize>(len), stderr);
         std::fflush(stderr);
-        ReleaseSRWLockExclusive(&g_log_lock);
+        log_unlock();
     }
     __builtin_trap();
 }

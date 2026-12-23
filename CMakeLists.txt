@@ -67,7 +67,7 @@ target_compile_definitions(ron_core PUBLIC
 if(WIN32)
     target_link_libraries(ron_core PUBLIC lz4_static kernel32)
 else()
-    target_link_libraries(ron_core PUBLIC lz4_static)
+    target_link_libraries(ron_core PUBLIC lz4_static pthread)
 endif()
 
 # C++ target ron_sim (STATIC library containing src/sim/*.cpp)
@@ -143,6 +143,7 @@ set(RON_BRIDGE_SOURCES
     src/bridge/sim_bridge.cpp
     src/bridge/hud_audio.cpp
     src/bridge/replay_save.cpp
+    src/bridge/campaign_ctw.cpp
 )
 
 add_library(ron_bridge STATIC ${RON_BRIDGE_SOURCES})

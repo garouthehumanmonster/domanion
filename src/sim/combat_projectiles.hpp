@@ -134,6 +134,7 @@ namespace db { class GameDb; }
 struct StrategicState;
 struct BuildingStore;
 struct PlayerEconState;
+struct TacticalBattlefieldState;
 
 // Compute final damage after directional armor multiplier (Heavy land units only;
 // soft infantry/air/buildings take 100% baseline).
@@ -161,7 +162,8 @@ void step_projectiles_tick(
     CombatTickStats& stats,
     PlayerEconState* players_or_null = nullptr,
     u32 current_tick = 0u,
-    const BuildingStore* buildings_or_null = nullptr) noexcept;
+    const BuildingStore* buildings_or_null = nullptr,
+    TacticalBattlefieldState* battlefield_or_null = nullptr) noexcept;
 
 // Auto-fire weapons for alive units that have an enemy in range (AttackTarget / AttackMove / Aggressive).
 void step_unit_weapons_tick(
@@ -171,6 +173,7 @@ void step_unit_weapons_tick(
     CombatTickStats& stats,
     const StrategicState* strategic_or_null = nullptr,
     const PlayerEconState* players_or_null = nullptr,
-    const db::GameDb* game_db_or_null = nullptr) noexcept;
+    const db::GameDb* game_db_or_null = nullptr,
+    const TacticalBattlefieldState* battlefield_or_null = nullptr) noexcept;
 
 } // namespace ron

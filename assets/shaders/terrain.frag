@@ -113,10 +113,11 @@ void main() {
     vec3 albedo = vec3(0.0);
     vec2 normal_rg = vec2(0.0);
 
-    float w00 = (1.0 - w.x) * (1.0 - w.y);
-    float w10 = w.x * (1.0 - w.y);
-    float w01 = (1.0 - w.x) * w.y;
-    float w11 = w.x * w.y;
+    vec2 ws = w * w * (3.0 - 2.0 * w);
+    float w00 = (1.0 - ws.x) * (1.0 - ws.y);
+    float w10 = ws.x * (1.0 - ws.y);
+    float w01 = (1.0 - ws.x) * ws.y;
+    float w11 = ws.x * ws.y;
 
     if (l00 == l10 && l00 == l01 && l00 == l11) {
         sample_layer(l00, uv_detail, uv_macro, albedo, normal_rg);
@@ -140,25 +141,27 @@ void main() {
     float tuft_n   = vnoise(v_world.xz * 0.46);
     float blade_n  = vnoise(v_world.xz * 1.42);
 
-    float shore_w     = 1.0 - smoothstep(0.0, 2.3, v_world.y);
-    float damp_bank_w = smoothstep(1.5, 2.6, v_world.y) * (1.0 - smoothstep(3.8, 6.2, v_world.y));
-    float meadow_w    = smoothstep(2.0, 4.5, v_world.y) * (1.0 - smoothstep(205.0, 265.0, v_world.y));
-    float alpine_w    = smoothstep(240.0, 330.0, v_world.y);
+    // Noise-perturbed elevation bands matching continent_2026 (rolling heartland plateaus sit at 120..300m)
+    float h_jit       = (macro_n - 0.5) * 28.0 + (mid_n - 0.5) * 12.0;
+    float shore_w     = 1.0 - smoothstep(0.0, 2.4, v_world.y);
+    float damp_bank_w = smoothstep(1.5, 2.8, v_world.y) * (1.0 - smoothstep(4.0, 6.8, v_world.y));
+    float meadow_w    = smoothstep(2.0, 4.8, v_world.y) * (1.0 - smoothstep(325.0, 385.0, v_world.y + h_jit));
+    float alpine_w    = smoothstep(345.0, 400.0, v_world.y + h_jit * 0.85);
 
-    vec3 deep_emerald = vec3(0.044, 0.152, 0.030);
-    vec3 lush_meadow  = vec3(0.092, 0.256, 0.048);
-    vec3 clover_patch = vec3(0.162, 0.312, 0.064);
-    vec3 warm_moss    = vec3(0.128, 0.224, 0.042);
-    vec3 rich_soil    = vec3(0.132, 0.096, 0.050);
+    vec3 deep_emerald = vec3(0.036, 0.185, 0.046);
+    vec3 lush_meadow  = vec3(0.068, 0.295, 0.068);
+    vec3 clover_patch = vec3(0.118, 0.355, 0.082);
+    vec3 warm_moss    = vec3(0.092, 0.268, 0.058);
+    vec3 rich_soil    = vec3(0.115, 0.128, 0.052);
 
-    vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.20, 0.78, macro_n));
-    meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.36, 0.76, mid_n * 0.62 + clover_n * 0.38) * 0.62);
-    meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.34);
-    meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.74, 0.93, macro_n) * 0.22);
+    vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
+    meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);
+    meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.30);
+    meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
     meadow_col     *= mix(0.86, 1.15, tuft_n * 0.58 + blade_n * 0.42);
 
-    float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.85 + 0.62, 0.78, 1.18);
-    albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.94);
+    float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.55 + 0.72, 0.84, 1.14);
+    albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.96);
 
     // Darker damp riverbanks & shoreline sedge (2.0..6.0m)
     vec3 damp_bank_col = mix(vec3(0.058, 0.105, 0.036), vec3(0.095, 0.078, 0.044), smoothstep(0.35, 0.75, mid_n)) * tex_luma;
@@ -173,7 +176,7 @@ void main() {
     float hill_ao = mix(0.80, 1.03, smoothstep(0.66, 0.98, clamp(Ng.y, 0.0, 1.0)));
     albedo *= hill_ao;
 
-    vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(310.0, 385.0, v_world.y));
+    vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(372.0, 412.0, v_world.y + h_jit * 0.5));
     albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
 
     // Crisp stratified cliff rock on steep slopes

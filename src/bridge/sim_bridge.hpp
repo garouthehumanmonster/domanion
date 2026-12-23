@@ -42,6 +42,11 @@ struct VisualModelMapping {
 
 // Maps (archetype_id, owner_age, wonder_variant) -> GPU catalog model_id + world scale.
 VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant = 0u) noexcept;
+const char* era_unit_name(u16 archetype_id, u8 age) noexcept;
+const char* nation_unit_name(u16 archetype_id, u8 age, u8 nation_id) noexcept;
+const char* weather_display_name(u8 weather_type) noexcept;
+const char* day_phase_label(u8 day_phase) noexcept;
+const char* era_building_name(BuildingType type, u8 age) noexcept;
 
 // -------------------------------------------------------------------------
 // Per-Entity Bridge-Side VAT Animation State & Dying Corpse Pool

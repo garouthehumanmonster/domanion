@@ -102,10 +102,18 @@ enum class FormationType : u8 {
 // Nation / Government / Diplomacy / AI Difficulty Enums
 // -------------------------------------------------------------------------
 enum class NationId : u8 {
-    Romans    = 0, // +10% Infantry HP, Caesar Legionary Unique Unit, +15% City Border
-    Germans   = 1, // +15% Industry/Timber/Metal gather, Panzer Unique Unit
-    Americans = 2, // +15% Commerce Cap & Wealth income, Marine Unique Unit
-    Japanese  = 3, // +12% Military damage & training speed, Samurai Unique Unit
+    Romans    = 0,  // Power of Caesar: +10% Infantry HP, +30m City/Fort Border, Legionary UU
+    Germans   = 1,  // Power of Industry: +20% Timber/Metal/Industry gather, Panzer UU
+    Americans = 2,  // Power of Innovation: +15% Commerce Cap & Wealth, Marine UU
+    Japanese  = 3,  // Power of Honour: +25% Farm Food, faster/cheaper Barracks units, Samurai UU
+    Greeks    = 4,  // Power of Philosophy: +20% Knowledge, faster University Scholars, Companion UU
+    Egyptians = 5,  // Power of the Nile: 7 Farms/City, Farms +2 Wealth, +10% Food cap, 25% cheaper Wonders
+    Chinese   = 6,  // Power of Culture: 35% faster Citizens, +10% Knowledge, Fire Lance UU
+    British   = 7,  // Power of Empire: +25% Commerce Cap, 2x Temple Taxation income, Longbow UU
+    French    = 8,  // Power of Leadership: +10% Timber cap, 2x Supply Wagon heal, Chevalier UU
+    Russians  = 9,  // Power of Motherland: 2x hostile attrition damage, +20% Oil gather, Cossack UU
+    Turks     = 10, // Power of Siege: 33% faster City Assimilation, cheaper Siege, Janissary UU
+    Indians   = 11, // Power of Majesty: +15% City economic radius & cheaper Civic buildings, War Elephant UU
 };
 
 enum class GovernmentType : u8 {
@@ -162,6 +170,9 @@ namespace EntityFlags {
     inline constexpr u32 AirRtb            = 1u << 13; // Aircraft returning to base for refuel
     inline constexpr u32 Gathering         = 1u << 14; // Citizen actively harvesting
     inline constexpr u32 HitFlash          = 1u << 15; // Recently damaged (render flash pulse)
+    inline constexpr u32 CraterCover       = 1u << 16; // Sprint 17: Infantry foxhole cover in shell crater (-25% dmg)
+    inline constexpr u32 HighGround        = 1u << 17; // Sprint 17: Elevated terrain advantage (+20% dmg, +15% range)
+    inline constexpr u32 ArmedMilitia      = 1u << 18; // Sprint 17: Citizen mobilized by Town Alarm ('To Arms!')
 }
 
 } // namespace ron

@@ -40,6 +40,7 @@ struct RON_CACHE_ALIGN SimState {
     FowGrid          fow;
     ResourceNodeStore resource_nodes;
     TransportCargoStore transports;
+    TacticalBattlefieldState battlefield;
     u8               territory_owner[TERRITORY_CELLS];
 };
 

@@ -13,11 +13,17 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <process.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#include <time.h>
+#endif
 #include <emmintrin.h>
 
 namespace ron {
@@ -65,10 +71,15 @@ public:
     static constexpr u32 DEQUE_MASK = DEQUE_CAPACITY - 1;
 
     WorkStealingDeque() noexcept {
+#if defined(_WIN32)
         InitializeSRWLock(&lock_);
+#else
+        pthread_mutex_init(&lock_, nullptr);
+#endif
     }
 
     bool push_bottom(const Job& job) noexcept {
+#if defined(_WIN32)
         AcquireSRWLockExclusive(&lock_);
         if ((bottom_ - top_) >= static_cast<i32>(DEQUE_CAPACITY)) {
             ReleaseSRWLockExclusive(&lock_);
@@ -78,9 +89,21 @@ public:
         bottom_++;
         ReleaseSRWLockExclusive(&lock_);
         return true;
+#else
+        pthread_mutex_lock(&lock_);
+        if ((bottom_ - top_) >= static_cast<i32>(DEQUE_CAPACITY)) {
+            pthread_mutex_unlock(&lock_);
+            return false;
+        }
+        buffer_[bottom_ & DEQUE_MASK] = job;
+        bottom_++;
+        pthread_mutex_unlock(&lock_);
+        return true;
+#endif
     }
 
     bool pop_bottom(Job& out_job) noexcept {
+#if defined(_WIN32)
         AcquireSRWLockExclusive(&lock_);
         if (bottom_ <= top_) {
             ReleaseSRWLockExclusive(&lock_);
@@ -90,9 +113,21 @@ public:
         out_job = buffer_[bottom_ & DEQUE_MASK];
         ReleaseSRWLockExclusive(&lock_);
         return true;
+#else
+        pthread_mutex_lock(&lock_);
+        if (bottom_ <= top_) {
+            pthread_mutex_unlock(&lock_);
+            return false;
+        }
+        bottom_--;
+        out_job = buffer_[bottom_ & DEQUE_MASK];
+        pthread_mutex_unlock(&lock_);
+        return true;
+#endif
     }
 
     bool try_steal_top(Job& out_job) noexcept {
+#if defined(_WIN32)
         if (!TryAcquireSRWLockExclusive(&lock_)) {
             return false;
         }
@@ -104,6 +139,19 @@ public:
         top_++;
         ReleaseSRWLockExclusive(&lock_);
         return true;
+#else
+        if (pthread_mutex_trylock(&lock_) != 0) {
+            return false;
+        }
+        if (top_ >= bottom_) {
+            pthread_mutex_unlock(&lock_);
+            return false;
+        }
+        out_job = buffer_[top_ & DEQUE_MASK];
+        top_++;
+        pthread_mutex_unlock(&lock_);
+        return true;
+#endif
     }
 
     i32 count() const noexcept {
@@ -111,7 +159,11 @@ public:
     }
 
 private:
+#if defined(_WIN32)
     RON_CACHE_ALIGN SRWLOCK lock_{};
+#else
+    RON_CACHE_ALIGN pthread_mutex_t lock_{};
+#endif
     i32 top_{0};
     i32 bottom_{0};
     Job buffer_[DEQUE_CAPACITY]{};
@@ -176,9 +228,15 @@ public:
         }
 
         approx_queued_jobs_.fetch_add(1, std::memory_order_relaxed);
+#if defined(_WIN32)
         AcquireSRWLockExclusive(&wake_lock_);
         ReleaseSRWLockExclusive(&wake_lock_);
         WakeConditionVariable(&wake_cv_);
+#else
+        pthread_mutex_lock(&wake_lock_);
+        pthread_mutex_unlock(&wake_lock_);
+        pthread_cond_signal(&wake_cv_);
+#endif
     }
 
     void wait(JobCounter& counter) noexcept;
@@ -256,9 +314,15 @@ public:
             }
         }
 
+#if defined(_WIN32)
         AcquireSRWLockExclusive(&wake_lock_);
         ReleaseSRWLockExclusive(&wake_lock_);
         WakeAllConditionVariable(&wake_cv_);
+#else
+        pthread_mutex_lock(&wake_lock_);
+        pthread_mutex_unlock(&wake_lock_);
+        pthread_cond_broadcast(&wake_cv_);
+#endif
 
         // Calling thread participates directly
         runner(&payload, current_worker_index());
@@ -296,28 +360,49 @@ public:
     }
 
 private:
+#if defined(_WIN32)
     static unsigned __stdcall worker_thread_main(void* user_data);
+#else
+    static void* worker_thread_main(void* user_data);
+#endif
 
     struct WorkerContext {
         JobSystem* sys{nullptr};
         u32 worker_idx{0};
+#if defined(_WIN32)
         HANDLE startup_event{nullptr};
+#else
+        std::atomic<bool>* startup_flag{nullptr};
+#endif
     };
 
     EngineMemory* engine_mem_{nullptr};
     u32 worker_count_{1};
     WorkStealingDeque* deques_{nullptr};
+#if defined(_WIN32)
     HANDLE thread_handles_[MAX_WORKER_THREADS]{};
+#else
+    pthread_t thread_handles_[MAX_WORKER_THREADS]{};
+    bool thread_started_[MAX_WORKER_THREADS]{};
+#endif
     WorkerContext worker_contexts_[MAX_WORKER_THREADS]{};
 
     std::atomic<bool> shutdown_{false};
     std::atomic<i32> approx_queued_jobs_{0};
 
+#if defined(_WIN32)
     RON_CACHE_ALIGN SRWLOCK wake_lock_{};
     CONDITION_VARIABLE wake_cv_{};
 
     RON_CACHE_ALIGN SRWLOCK done_lock_{};
     CONDITION_VARIABLE done_cv_{};
+#else
+    RON_CACHE_ALIGN pthread_mutex_t wake_lock_ = PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t wake_cv_ = PTHREAD_COND_INITIALIZER;
+
+    RON_CACHE_ALIGN pthread_mutex_t done_lock_ = PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t done_cv_ = PTHREAD_COND_INITIALIZER;
+#endif
 };
 
 } // namespace ron

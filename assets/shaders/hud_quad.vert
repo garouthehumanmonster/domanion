@@ -36,7 +36,10 @@ void main() {
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_local = c * 2.0 - 1.0;
     v_ring = vec2(q.uv.z, q.uv.w);
-    if (q.uv.x <= -1.5) {
+    if (q.uv.x <= -2.5) {
+        v_uv = vec2(0.0);
+        v_mode = 6.0;
+    } else if (q.uv.x <= -1.5) {
         v_uv = vec2(0.0);
         v_mode = 1.0;
     } else if (q.uv.x < 0.0) {

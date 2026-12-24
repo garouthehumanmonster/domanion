@@ -52,6 +52,25 @@ void main() {
         // 2026 Painted 4x4 RTS Icon Atlas (TEX_HUD_ART)
         vec4 texel = texture(u_hud_art, v_uv);
         frag_color = texel * v_color;
+    } else if (v_mode > 5.5) {
+        // Procedural historical 45-deg chamfer + top-left warm brass bevel / bottom-right dark recess
+        vec2 p = abs(v_local);
+        vec2 fw = max(fwidth(v_local), vec2(0.004));
+        float aa = max(fw.x, fw.y);
+        float chamfer = (v_ring.y > 0.0) ? clamp(v_ring.y, 0.0, 0.45) : 0.08;
+        float d_box = max(p.x - 1.0, p.y - 1.0);
+        float d_chamfer = (p.x + p.y - (2.0 - chamfer)) * 0.70710678;
+        float sd = max(d_box, d_chamfer);
+        if (sd > aa) discard;
+        float edge_alpha = 1.0 - smoothstep(-aa, aa, sd);
+        float bevel_w = (v_ring.x > 0.0) ? clamp(v_ring.x, 0.005, 0.35) : max(aa * 2.5, 0.035);
+        float border = smoothstep(-bevel_w - aa, -bevel_w + aa, sd);
+        float diag = (v_local.x + v_local.y) * 0.5;
+        vec3 brass = vec3(0.76, 0.62, 0.34);
+        vec3 recess = vec3(0.08, 0.07, 0.05);
+        vec3 rim_col = mix(brass, recess, smoothstep(-0.35, 0.35, diag));
+        vec3 col = mix(v_color.rgb, rim_col, border * 0.85);
+        frag_color = vec4(col, v_color.a * edge_alpha);
     } else {
         // 2026 Painted Title Screen Key Art (TEX_HUD_TITLE)
         vec4 texel = texture(u_hud_title, v_uv);

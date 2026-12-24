@@ -67,8 +67,9 @@ RON_TEST(Combat_ParabolicTrajectoryAndSplashDamage) {
 
     RON_EXPECT_EQ(world.state().projectiles.active_count, 0u);
     RON_EXPECT_EQ(world.state().projectiles.total_impacts, 1u);
-    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h1.value)], 40);
-    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h2.value)], 40);
+    // Artillery travels +X hitting default East-facing infantry from Rear (Wave-14: 60 * 130% = 78 dmg -> 22 HP)
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h1.value)], 22);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h2.value)], 22);
 
     mem.shutdown_all();
 }
@@ -191,6 +192,95 @@ RON_TEST(Combat_AutoWeaponFireKillsEnemy) {
     RON_EXPECT_TRUE(!world.entities().is_alive(h1.value));
 
     js.shutdown();
+    mem.shutdown_all();
+}
+
+RON_TEST(Combat_Wave14FlankingFordAndCohesionShock) {
+    EngineMemory mem;
+    RON_CHECK(mem.init_all(1).is_ok());
+
+    SimWorld world;
+    RON_CHECK(world.init(mem.match, 2214ull).is_ok());
+
+    auto spawn_inf = [&](i32 x, i32 z, i32 max_hp, u16 cd = 0u, bool entrenched = false) -> EntityHandle {
+        SpawnParams p{};
+        p.player_id = 1u;
+        p.domain = MovementDomain::Land_Infantry;
+        p.max_hp = max_hp;
+        p.pos = Vec3fx::from_xz({ fx32::from_int(x), fx32::from_int(z) }, fx32::zero());
+        auto h = world.entities().spawn(p);
+        RON_CHECK(h.is_ok());
+        const u32 d = world.entities().resolve_dense(h.value);
+        world.entities().curr_heading[d] = Angle16{0}; // Facing East (+X)
+        world.entities().weapon_cooldown_ticks[d] = cd;
+        if (entrenched) world.entities().flags[d] |= EntityFlags::Entrenched;
+        return h.value;
+    };
+
+    auto fire_direct = [&](EntityHandle target, Vec3fx start, Vec3fx vel, i32 dmg, const u8* surf = nullptr) {
+        RON_CHECK(world.state().projectiles.spawn(
+            NULL_ENTITY, target, 0u, ProjectileKind::Bullet,
+            start, vel, fx32::zero(), dmg, fx32::zero(), 20u, false).is_ok());
+        CombatTickStats stats{};
+        for (u32 t = 0u; t < 10u && world.state().projectiles.active_count > 0u; ++t) {
+            step_projectiles_tick(world.state().projectiles, world.entities(), world.spatial_grid(),
+                                  stats, nullptr, 100u, nullptr, nullptr, surf);
+        }
+    };
+
+    // (a) Non-heavy flanking: Front 100%, Side 115%, Rear 130%
+    const EntityHandle h_front = spawn_inf(500, 500, 200);
+    const EntityHandle h_side  = spawn_inf(700, 500, 200);
+    const EntityHandle h_rear  = spawn_inf(900, 500, 200);
+    // (b) River-ford shallow water (+25% incoming damage on ground units)
+    const EntityHandle h_ford  = spawn_inf(1100, 500, 200);
+    // (c) Cohesion shock: rear hit (caps at 60), big front hit (>=35% HP), General aura suppresses
+    const EntityHandle h_shock_rear = spawn_inf(1300, 500, 200, 58u, true);
+    const EntityHandle h_shock_big  = spawn_inf(1500, 500, 200, 10u, true);
+    const EntityHandle h_in_aura    = spawn_inf(1700, 500, 200, 10u, true);
+    SpawnParams gen{};
+    gen.player_id = 1u;
+    gen.archetype_id = ARCHETYPE_GENERAL;
+    gen.domain = MovementDomain::Land_Infantry;
+    gen.max_hp = 300;
+    gen.pos = Vec3fx::from_xz({ fx32::from_int(1700), fx32::from_int(500) }, fx32::zero());
+    RON_CHECK(world.entities().spawn(gen).is_ok());
+
+    world.spatial_grid().build(world.entities());
+
+    fire_direct(h_front, { fx32::from_int(505), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(-60), fx32::zero(), fx32::zero() }, 100);
+    fire_direct(h_side,  { fx32::from_int(700), fx32::zero(), fx32::from_int(495) }, { fx32::zero(), fx32::zero(), fx32::from_int(60) }, 100);
+    fire_direct(h_rear,  { fx32::from_int(895), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(60), fx32::zero(), fx32::zero() }, 100);
+
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_front)], 100); // 100%
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_side)],   85); // 115%
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_rear)],   70); // 130%
+
+    u8* surf = mem.match.alloc<u8>(FLOW_CELL_COUNT);
+    RON_CHECK(surf != nullptr);
+    for (u32 i = 0u; i < FLOW_CELL_COUNT; ++i) surf[i] = FLOW_SURF_LAND;
+    surf[flow_cell_index(flow_coord(fx32::from_int(1100)), flow_coord(fx32::from_int(500)))] = FLOW_SURF_SHALLOW_WATER;
+    fire_direct(h_ford, { fx32::from_int(1105), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(-60), fx32::zero(), fx32::zero() }, 100, surf);
+    RON_EXPECT_EQ(world.entities().hp[world.entities().resolve_dense(h_ford)], 75); // 125%
+
+    // Rear hit outside aura: cd 58+8 -> capped at 60, Entrenched stripped
+    fire_direct(h_shock_rear, { fx32::from_int(1295), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(60), fx32::zero(), fx32::zero() }, 20);
+    const u32 dr = world.entities().resolve_dense(h_shock_rear);
+    RON_EXPECT_EQ(world.entities().weapon_cooldown_ticks[dr], 60u);
+    RON_EXPECT_TRUE((world.entities().flags[dr] & EntityFlags::Entrenched) == 0u);
+
+    // Big front hit (>=35% max_hp after entrench -30%: 120*0.7=84 >= 70) outside aura: cd 10+8=18, Entrenched stripped
+    fire_direct(h_shock_big, { fx32::from_int(1505), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(-60), fx32::zero(), fx32::zero() }, 120);
+    const u32 db = world.entities().resolve_dense(h_shock_big);
+    RON_EXPECT_EQ(world.entities().weapon_cooldown_ticks[db], 18u);
+    RON_EXPECT_TRUE((world.entities().flags[db] & EntityFlags::Entrenched) == 0u);
+
+    // Rear hit inside General aura: shock suppressed (cd stays 10, Entrenched stays set)
+    fire_direct(h_in_aura, { fx32::from_int(1695), fx32::zero(), fx32::from_int(500) }, { fx32::from_int(60), fx32::zero(), fx32::zero() }, 20);
+    const u32 da = world.entities().resolve_dense(h_in_aura);
+    RON_EXPECT_EQ(world.entities().weapon_cooldown_ticks[da], 10u);
+    RON_EXPECT_TRUE((world.entities().flags[da] & EntityFlags::Entrenched) != 0u);
+
     mem.shutdown_all();
 }
 

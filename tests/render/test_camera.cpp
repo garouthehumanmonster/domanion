@@ -124,14 +124,14 @@ RON_TEST(Cam_Matrices) {
     RON_CHECK(std::abs(vf0.x) < 1e-3f && std::abs(vf0.y) < 1e-3f && std::abs(vf0.z - (-200.0f)) < 1e-3f);
 
     // 2. camera_pitch checks
-    float rad28 = 28.0f * (std::numbers::pi_v<float> / 180.0f);
+    float rad48 = 48.0f * (std::numbers::pi_v<float> / 180.0f);
     float rad62 = 62.0f * (std::numbers::pi_v<float> / 180.0f);
-    float rad45 = 45.0f * (std::numbers::pi_v<float> / 180.0f);
+    float rad55 = 55.0f * (std::numbers::pi_v<float> / 180.0f);
     float deg_tol = 0.01f * (std::numbers::pi_v<float> / 180.0f);
 
-    RON_CHECK(std::abs(camera_pitch(30.0f) - rad28) < deg_tol);
+    RON_CHECK(std::abs(camera_pitch(30.0f) - rad48) < deg_tol);
     RON_CHECK(std::abs(camera_pitch(1500.0f) - rad62) < deg_tol);
-    RON_CHECK(std::abs(camera_pitch(std::sqrt(30.0f * 1500.0f)) - rad45) < deg_tol);
+    RON_CHECK(std::abs(camera_pitch(std::sqrt(30.0f * 1500.0f)) - rad55) < deg_tol);
 
     float prev_pitch = 0.0f;
     for (int i = 0; i < 20; ++i) {
@@ -326,6 +326,19 @@ RON_TEST(Cam_Control) {
     camera_snap(c_lift, &s100);
     Vec3 eye = camera_eye(c_lift, &s100);
     RON_CHECK(eye.y >= 104.0f - 0.01f);
+
+    // Trauma shake: clamp <= 1.0, non-zero view offset, decays back to 0 (with trauma_time reset)
+    Mat4 v_base = camera_view(c_lift, &s100);
+    camera_add_trauma(c_lift, ShakeEvent::Nuke);
+    camera_add_trauma(c_lift, ShakeEvent::Nuke);
+    RON_CHECK(c_lift.trauma <= 1.0f && c_lift.trauma > 0.9f);
+    camera_update(c_lift, CameraInput{}, 1.0f / 60.0f, &s100);
+    Mat4 v_shake = camera_view(c_lift, &s100);
+    RON_CHECK(std::memcmp(&v_base, &v_shake, sizeof(Mat4)) != 0);
+    for (int step = 0; step < 60; ++step) {
+        camera_update(c_lift, CameraInput{}, 1.0f / 60.0f, &s100);
+    }
+    RON_CHECK(c_lift.trauma == 0.0f && c_lift.trauma_time == 0.0f);
 }
 
 RON_TEST(Cam_PickFrustum) {

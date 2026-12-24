@@ -99,7 +99,7 @@ void main() {
     float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
     vec3 rim_tint = mix(u_ambient_sky.rgb * 0.95, u_sun_color.rgb * 0.60, sun_facing * 0.65);
     float unit_k = is_prop ? 0.30 : 1.0;
-    color += albedo * u_ambient_ground.rgb * (0.12 * unit_k * ao);
+    color += albedo * u_ambient_ground.rgb * (0.04 * unit_k * ao);
     color += rim_tint * (0.16 * unit_k * rim * ao);
     color += albedo * emissive * 2.0;
 #else

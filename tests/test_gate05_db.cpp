@@ -198,6 +198,7 @@ RON_TEST(Db_CorruptionAndVersionRejected) {
     // Read original binary directly to manipulate
     FILE* f = fopen(get_dbbin_path(), "rb");
     RON_CHECK(f != nullptr);
+    if (!f) return;
     fseek(f, 0, SEEK_END);
     const long sz = ftell(f);
     fseek(f, 0, SEEK_SET);

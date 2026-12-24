@@ -79,6 +79,17 @@ RON_TEST(Cull_MatchesCpu) {
         test_height_callback,
         const_cast<HeightSampler*>(&sampler));
 
+    // At 48 deg near-camera pitch the ground frustum ends ~210m out, so explicitly
+    // include tiny-scale in-frustum instances to keep size-cull coverage active.
+    const float focus_y = sampler.height_m(focus_x, focus_z) + 2.0f;
+    for (u32 i = N - 300u; i < N; ++i) {
+        auto& inst = instances[i];
+        inst.pos_prev[0] = inst.pos_curr[0] = focus_x + (static_cast<float>(i % 20u) - 10.0f) * 1.5f;
+        inst.pos_prev[1] = inst.pos_curr[1] = focus_y;
+        inst.pos_prev[2] = inst.pos_curr[2] = focus_z + (static_cast<float>((i / 20u) % 15u) - 7.0f) * 1.5f;
+        inst.scale = 0.02f;
+    }
+
     renderer.begin_frame(0);
     for (const auto& inst : instances) {
         renderer.feed().add(inst);

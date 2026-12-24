@@ -257,10 +257,10 @@ void main() {
     vec3 radiance = albedo * (direct + ambient);
 #endif
 
-    // Warm-cool atmospheric perspective haze
+    // Crisp sunlit atmospheric perspective haze (unified with entity_common.glsl)
     float d = length(v_world - u_cam_pos.xyz);
     float fog = 1.0 - exp(-d * 0.00022);
-    vec3 haze_col = mix(vec3(0.56, 0.58, 0.54), vec3(0.40, 0.52, 0.68), clamp(v_world.y / 240.0, 0.0, 1.0));
+    vec3 haze_col = mix(vec3(0.48, 0.56, 0.62), vec3(0.36, 0.50, 0.70), clamp(v_world.y / 240.0, 0.0, 1.0));
     vec3 color = mix(radiance, haze_col, fog * 0.65);
 
 #if RON_OVERLAYS

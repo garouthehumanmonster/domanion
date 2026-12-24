@@ -1910,6 +1910,57 @@ RON_TEST(Sprint20_EndToEndPlayableCampaignAndSkirmishLoop) {
     mem.shutdown_all();
 }
 
+RON_TEST(Game_Wave14AudioAntiFatigueAndDetune) {
+    bridge::SfxMixer64 mixer;
+    auto push_and_consume = [&](bridge::SimEventType type, u32 tick) -> u32 {
+        bridge::SimEventRing ring{};
+        bridge::SimEvent ev{};
+        ev.type = type;
+        ev.tick = tick;
+        ev.magnitude = 1.0f;
+        ring.push(ev);
+        return mixer.consume_events(ring, 0.0f, 0.0f);
+    };
+
+    // Cooldowns: OrderAck >= 6 ticks, AlertUnderAttack >= 100 ticks, TownAlarm >= 100 ticks
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::OrderAck, 10u), 1u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::OrderAck, 15u), 0u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::OrderAck, 16u), 1u);
+
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::AlertUnderAttack, 100u), 1u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::AlertUnderAttack, 199u), 0u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::AlertUnderAttack, 200u), 1u);
+
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::TownAlarm, 300u), 1u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::TownAlarm, 399u), 0u);
+    RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::TownAlarm, 400u), 1u);
+
+    // Guaranteed no-repeat 3-variant pitch detune on consecutive OrderAck events
+    mixer.reset();
+    float stereo[4096 * 2]{};
+    int prev_zc = -1;
+    bool seen_low = false, seen_mid = false, seen_high = false;
+    for (u32 k = 0u; k < 12u; ++k) {
+        RON_EXPECT_EQ(push_and_consume(bridge::SimEventType::OrderAck, 10u + k * 10u), 1u);
+        std::memset(stereo, 0, sizeof(stereo));
+        mixer.mix_stereo_f32(stereo, 4096u, 48000u);
+        int zc = 0;
+        for (u32 i = 1u; i < 4000u; ++i) {
+            if ((stereo[(i - 1u) * 2u] <= 0.0f && stereo[i * 2u] > 0.0f)) ++zc;
+        }
+        // OrderAck freqs: 620.4 / 660.0 / 699.6 Hz over 4000 samples (~83.3 ms) -> ~52, ~55, ~58 positive zero-crossings
+        if (zc <= 53) seen_low = true;
+        else if (zc <= 56) seen_mid = true;
+        else seen_high = true;
+        if (prev_zc >= 0) {
+            RON_EXPECT_TRUE(std::abs(zc - prev_zc) >= 2);
+        }
+        prev_zc = zc;
+    }
+    RON_EXPECT_TRUE(seen_low || seen_mid);
+    RON_EXPECT_TRUE(seen_mid || seen_high);
+}
+
 } // namespace ron
 
 

@@ -125,6 +125,10 @@ void main() {
         c = clamp(c, 0.0, 1.0);
     }
 
+    if ((u_flags & 16u) != 0u) {
+        c = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    }
+
     // Exact IEC 61966-2-1 sRGB encode (GL_FRAMEBUFFER_SRGB OFF)
     vec3 srgb;
     srgb.r = (c.r <= 0.0031308) ? (12.92 * c.r) : (1.055 * pow(c.r, 1.0 / 2.4) - 0.055);

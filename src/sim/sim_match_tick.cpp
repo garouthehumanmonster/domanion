@@ -47,14 +47,15 @@ void SimWorld::step_match_tick(
             (void)apply_hostile_territory_attrition(
                 state_->entities, state_->territory_owner, state_->players,
                 &state_->buildings, &state_->battlefield);
-            (void)step_supply_wagon_resupply_tick(state_->entities);
+            (void)step_supply_wagon_resupply_tick(state_->entities, &state_->buildings);
             const CaravanTickResult ctr = step_trade_caravans_tick(
                 state_->entities, state_->buildings, state_->players, state_->techs);
             out.caravans_spawned += ctr.spawned;
         }
         (void)step_citizen_auto_gather_tick(state_->entities, state_->resource_nodes);
         out.ruins_claimed += step_resource_nodes_tick(
-            state_->resource_nodes, state_->entities, state_->players);
+            state_->resource_nodes, state_->entities, state_->players,
+            state_->techs, nullptr, &state_->buildings);
         fow_update_tick(state_->fow, state_->entities, state_->buildings);
         strategic_evaluate_victory(
             state_->strategic, state_->entities, state_->buildings, state_->players);

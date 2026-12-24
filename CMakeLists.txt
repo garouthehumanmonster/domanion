@@ -218,6 +218,14 @@ if(MINGW)
     target_link_options(ron_tests PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
 endif()
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3/CMakeLists.txt")
+    set(RON_BUILD_RENDER_DEFAULT ON)
+else()
+    set(RON_BUILD_RENDER_DEFAULT OFF)
+endif()
+option(RON_BUILD_RENDER "Build SDL3/OpenGL rendering targets" ${RON_BUILD_RENDER_DEFAULT})
+
+if(RON_BUILD_RENDER)
 # --- SDL3 & glad dependencies ---
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
@@ -416,6 +424,7 @@ endif()
 if(MINGW)
     target_link_options(ron_view PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
 endif()
+endif()
 
 
 
@@ -459,6 +468,7 @@ target_compile_definitions(ron_app PRIVATE
 )
 target_link_libraries(ron_app PUBLIC ron_bridge ron_sim ron_core)
 
+if(RON_BUILD_RENDER)
 # Gate 25-30: Playable 3D RTS Game Executable (dominion)
 add_executable(dominion
     src/app/dominion_main.cpp
@@ -492,4 +502,5 @@ if(WIN32)
 endif()
 if(MINGW)
     target_link_options(dominion PRIVATE -Wl,--stack,16777216 -static -static-libgcc -static-libstdc++)
+endif()
 endif()

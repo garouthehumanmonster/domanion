@@ -163,7 +163,8 @@ void step_projectiles_tick(
     PlayerEconState* players_or_null = nullptr,
     u32 current_tick = 0u,
     const BuildingStore* buildings_or_null = nullptr,
-    TacticalBattlefieldState* battlefield_or_null = nullptr) noexcept;
+    TacticalBattlefieldState* battlefield_or_null = nullptr,
+    const u8* surface_grid_or_null = nullptr) noexcept;
 
 // Auto-fire weapons for alive units that have an enemy in range (AttackTarget / AttackMove / Aggressive).
 void step_unit_weapons_tick(

@@ -94,11 +94,12 @@ const ClipDesc ENTITY_CLIPS[4] = ClipDesc[4](
     ClipDesc(32u, 12u, 0u)
 );
 
-// Distance fog (must stay identical to terrain; unify in Gate 13)
+// Distance fog (unified with terrain.frag)
 vec3 entity_distance_fog(vec3 radiance, vec3 world_pos, vec3 cam_pos) {
     float d = length(world_pos - cam_pos);
-    float fog = 1.0 - exp(-d * 0.0003);
-    return mix(radiance, vec3(0.50, 0.62, 0.80), fog);
+    float fog = 1.0 - exp(-d * 0.00022);
+    vec3 haze_col = mix(vec3(0.48, 0.56, 0.62), vec3(0.36, 0.50, 0.70), clamp(world_pos.y / 240.0, 0.0, 1.0));
+    return mix(radiance, haze_col, fog * 0.65);
 }
 
 #endif // ENTITY_COMMON_GLSL

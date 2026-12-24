@@ -645,7 +645,7 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
             step_active_defense_intercepts(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats);
             step_projectiles_tick(world->state_->projectiles, world->state_->entities, *world->spatial_grid_, cstats,
                                   world->state_->players, world->state_->current_tick, &world->state_->buildings,
-                                  &world->state_->battlefield);
+                                  &world->state_->battlefield, world->surface_grid_);
         }
         world->state_->total_destroyed += world->state_->entities.sweep_pending_destroys();
         world->state_->total_spawned += buildings_step_tick(
@@ -736,12 +736,12 @@ Result<void> SimWorld::init(MemoryArena& match_arena, u64 match_seed) noexcept {
                 for (u32 b = 0u; b < bldgs.active_count; ++b) {
                     if (bldgs.player_id[b] != pid || bldgs.completed[b] == 0u) continue;
                     const auto bt = static_cast<BuildingType>(bldgs.type_id[b]);
-                    if (bt != BuildingType::Airbase && bt != BuildingType::CityCenter) continue;
+                    if (bt != BuildingType::Airbase) continue;
                     const i64 dx = static_cast<i64>(bldgs.pos[b].x.raw >> 16) - ux;
                     const i64 dz = static_cast<i64>(bldgs.pos[b].z.raw >> 16) - uz;
                     const i64 dsq = dx * dx + dz * dz;
-                    if (dsq <= 40LL * 40LL && bt == BuildingType::Airbase) near_airbase = true;
-                    if (bt == BuildingType::Airbase && dsq < best_dsq) { best_dsq = dsq; nearest_ab = bldgs.pos[b].xz(); }
+                    if (dsq <= 40LL * 40LL) near_airbase = true;
+                    if (dsq < best_dsq) { best_dsq = dsq; nearest_ab = bldgs.pos[b].xz(); }
                 }
                 if (near_airbase) {
                     i32 f = ents.capacitor_energy[d] + 15;

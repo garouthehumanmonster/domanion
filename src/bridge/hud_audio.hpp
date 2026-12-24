@@ -64,6 +64,8 @@ private:
     bool     music_enabled_{false};
     u8       music_age_{0u};
     u64      music_sample_idx_{0u};
+    u32      last_kind_tick_[16]{};
+    u8       last_variant_[16]{};
 };
 
 // -------------------------------------------------------------------------

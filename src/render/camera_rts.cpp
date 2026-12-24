@@ -11,6 +11,8 @@ void camera_init(CameraRts& cam, float x, float z, float yaw, float dist) {
     cam.target_yaw = cam.yaw = yaw;
     cam.target_dist = cam.dist = dist;
     cam.y = 0.0f;
+    cam.trauma = 0.0f;
+    cam.trauma_time = 0.0f;
 }
 
 void camera_snap(CameraRts& cam, const HeightSampler* sampler) {
@@ -19,6 +21,20 @@ void camera_snap(CameraRts& cam, const HeightSampler* sampler) {
     cam.yaw = cam.target_yaw;
     cam.dist = cam.target_dist;
     cam.y = (sampler != nullptr) ? std::max(0.0f, sampler->height_m(cam.x, cam.z)) : 0.0f;
+    cam.trauma = 0.0f;
+    cam.trauma_time = 0.0f;
+}
+
+void camera_add_trauma(CameraRts& cam, ShakeEvent ev) {
+    float bump = 0.0f;
+    switch (ev) {
+        case ShakeEvent::ArtilleryImpact:  bump = 0.25f; break;
+        case ShakeEvent::BuildingCollapse: bump = 0.45f; break;
+        case ShakeEvent::Nuke:             bump = 0.90f; break;
+        case ShakeEvent::None:
+        default: return;
+    }
+    cam.trauma = std::clamp(cam.trauma + bump, 0.0f, 1.0f);
 }
 
 float camera_pitch(float dist) {
@@ -42,15 +58,22 @@ void camera_update(CameraRts& cam, const CameraInput& in, float dt, const Height
     cam.target_yaw += in.rotate * 1.6f * dt;
     cam.target_dist = std::clamp(cam.target_dist * std::pow(0.85f, in.zoom_steps), CAM_DIST_MIN, CAM_DIST_MAX);
 
-    float alpha_horiz = 1.0f - std::exp(-12.0f * dt);
-    cam.x += (cam.target_x - cam.x) * alpha_horiz;
-    cam.z += (cam.target_z - cam.z) * alpha_horiz;
-    cam.yaw += (cam.target_yaw - cam.yaw) * alpha_horiz;
-    cam.dist += (cam.target_dist - cam.dist) * alpha_horiz;
+    float alpha_pan = 1.0f - std::exp(-CAM_K_PAN * dt);
+    float alpha_zoom = 1.0f - std::exp(-CAM_K_ZOOM * dt);
+    cam.x += (cam.target_x - cam.x) * alpha_pan;
+    cam.z += (cam.target_z - cam.z) * alpha_pan;
+    cam.yaw += (cam.target_yaw - cam.yaw) * alpha_pan;
+    cam.dist += (cam.target_dist - cam.dist) * alpha_zoom;
 
     float target_y = (sampler != nullptr) ? std::max(0.0f, sampler->height_m(cam.x, cam.z)) : 0.0f;
     float alpha_y = 1.0f - std::exp(-8.0f * dt);
     cam.y += (target_y - cam.y) * alpha_y;
+
+    if (cam.trauma > 0.0f) {
+        cam.trauma_time += dt;
+        cam.trauma = std::max(0.0f, cam.trauma - 1.6f * dt);
+        if (cam.trauma <= 0.0f) cam.trauma_time = 0.0f;
+    }
 }
 
 Vec3 camera_eye(const CameraRts& cam, const HeightSampler* sampler) {
@@ -73,6 +96,18 @@ Vec3 camera_eye(const CameraRts& cam, const HeightSampler* sampler) {
 Mat4 camera_view(const CameraRts& cam, const HeightSampler* sampler) {
     Vec3 eye = camera_eye(cam, sampler);
     Vec3 target(cam.x, cam.y, cam.z);
+    if (cam.trauma > 0.0f) {
+        float shake = cam.trauma * cam.trauma;
+        float max_offset = std::min(6.0f, 0.012f * cam.dist);
+        float tt = cam.trauma_time;
+        Vec3 off(
+            std::sin(tt * 47.0f) * shake * max_offset,
+            std::cos(tt * 53.0f) * shake * (max_offset * 0.6f),
+            std::sin(tt * 37.0f + 1.3f) * shake * max_offset
+        );
+        eye = eye + off;
+        target = target + off;
+    }
     Vec3 up(0.0f, 1.0f, 0.0f);
     return mat4_look_at(eye, target, up);
 }

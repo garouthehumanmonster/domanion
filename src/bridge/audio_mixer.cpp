@@ -11,6 +11,10 @@ namespace ron::bridge {
 
 void SfxMixer64::reset() noexcept {
     for (auto& v : voices_) v = SfxVoice{};
+    for (u32 i = 0u; i < 16u; ++i) {
+        last_kind_tick_[i] = 0xFFFFFFFFu;
+        last_variant_[i]   = 0u;
+    }
     next_steal_ = 0u;
 }
 
@@ -29,6 +33,17 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
     for (u32 i = 0u; i < count; ++i) {
         const SimEvent& ev = ring.events[i];
         if (ev.type == SimEventType::None) continue;
+
+        const u32 kind_idx = static_cast<u32>(ev.type) & 15u;
+        const u32 cooldown = (ev.type == SimEventType::OrderAck) ? 6u
+                           : (ev.type == SimEventType::AlertUnderAttack || ev.type == SimEventType::TownAlarm) ? 100u
+                           : 0u;
+        if (cooldown > 0u && last_kind_tick_[kind_idx] != 0xFFFFFFFFu &&
+            ev.tick >= last_kind_tick_[kind_idx] &&
+            (ev.tick - last_kind_tick_[kind_idx]) < cooldown) {
+            continue;
+        }
+        last_kind_tick_[kind_idx] = ev.tick;
 
         const bool global_cue =
             (ev.type == SimEventType::OrderAck) ||
@@ -79,24 +94,40 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
         v.gain_r    = gr;
         v.rng_state = (static_cast<u32>(ev.tick) * 747796405u + i * 2891336453u) | 1u;
 
+        static constexpr float K_DETUNE[3] = { 0.94f, 1.00f, 1.06f };
+        const u8 var = static_cast<u8>((last_variant_[kind_idx] + 1u + (v.rng_state % 2u)) % 3u);
+        float detune = 1.0f;
         switch (ev.type) {
             case SimEventType::WeaponFired:
-                v.freq_hz      = 190.0f;
+            case SimEventType::Explosion:
+            case SimEventType::HitImpact:
+            case SimEventType::OrderAck:
+            case SimEventType::UnitDestroyed:
+                last_variant_[kind_idx] = var;
+                detune = K_DETUNE[var];
+                break;
+            default:
+                break;
+        }
+
+        switch (ev.type) {
+            case SimEventType::WeaponFired:
+                v.freq_hz      = 190.0f * detune;
                 v.decay        = 0.9990f;
                 v.samples_left = 4800u;
                 break;
             case SimEventType::Explosion:
-                v.freq_hz      = (ev.magnitude >= 5.0f) ? 48.0f : 65.0f;
+                v.freq_hz      = ((ev.magnitude >= 5.0f) ? 48.0f : 65.0f) * detune;
                 v.decay        = (ev.magnitude >= 5.0f) ? 0.9999f : 0.9997f;
                 v.samples_left = (ev.magnitude >= 5.0f) ? 48000u : 24000u;
                 break;
             case SimEventType::HitImpact:
-                v.freq_hz      = 420.0f;
+                v.freq_hz      = 420.0f * detune;
                 v.decay        = 0.9985f;
                 v.samples_left = 3600u;
                 break;
             case SimEventType::OrderAck:
-                v.freq_hz      = 660.0f;
+                v.freq_hz      = 660.0f * detune;
                 v.decay        = 0.9992f;
                 v.samples_left = 4000u;
                 break;
@@ -106,7 +137,7 @@ u32 SfxMixer64::consume_events(const SimEventRing& ring, float listener_x, float
                 v.samples_left = 7200u;
                 break;
             case SimEventType::UnitDestroyed:
-                v.freq_hz      = 110.0f;  // descending thud + debris crunch
+                v.freq_hz      = 110.0f * detune;  // descending thud + debris crunch
                 v.decay        = 0.9995f;
                 v.samples_left = 14400u;
                 break;
@@ -312,21 +343,30 @@ void SfxMixer64::mix_stereo_f32(float* out_interleaved_lr, u32 frame_count, u32 
         const float m_gain = 0.14f * music_vol_ * master_vol_;
         const float beat_sec = (music_age_ <= 2u) ? 0.65f : ((music_age_ <= 4u) ? 0.55f : 0.50f);
 
+        constexpr double K_TWO_PI_D = 6.28318530717958647692;
+        const double inv_sr_d = 1.0 / static_cast<double>(sample_rate_hz);
+        auto wrap_sin = [&](double phase_rad) noexcept -> float {
+            return std::sin(static_cast<float>(std::fmod(phase_rad, K_TWO_PI_D)));
+        };
+
         for (u32 s = 0u; s < frame_count; ++s) {
-            const double t = static_cast<double>(music_sample_idx_++) * static_cast<double>(inv_sr);
+            const double t = static_cast<double>(music_sample_idx_++) * inv_sr_d;
             const double beat_pos = t / static_cast<double>(beat_sec);
             const u32 step = static_cast<u32>(beat_pos) & 7u;
             const float local_t = static_cast<float>(beat_pos - static_cast<double>(static_cast<u64>(beat_pos)));
             const float pluck_env = std::exp(-local_t * ((music_age_ <= 3u) ? 5.2f : 3.2f));
             const float note_hz = scale[step];
 
-            const float pad_l = 0.42f * std::sin(static_cast<float>(t * root_hz * K_TWO_PI))
-                              + 0.24f * std::sin(static_cast<float>(t * fifth_hz * K_TWO_PI));
-            const float pad_r = 0.40f * std::sin(static_cast<float>(t * root_hz * K_TWO_PI + 0.35))
-                              + 0.26f * std::sin(static_cast<float>(t * fifth_hz * K_TWO_PI + 0.60));
+            const double root_ph  = t * static_cast<double>(root_hz) * K_TWO_PI_D;
+            const double fifth_ph = t * static_cast<double>(fifth_hz) * K_TWO_PI_D;
+            const double mel_ph   = t * static_cast<double>(note_hz) * K_TWO_PI_D;
+            const float pad_l = 0.42f * wrap_sin(root_ph)
+                              + 0.24f * wrap_sin(fifth_ph);
+            const float pad_r = 0.40f * wrap_sin(root_ph + 0.35)
+                              + 0.26f * wrap_sin(fifth_ph + 0.60);
             const float mel = pluck_env * (
-                0.55f * std::sin(static_cast<float>(t * note_hz * K_TWO_PI)) +
-                0.22f * std::sin(static_cast<float>(t * note_hz * 2.0f * K_TWO_PI)));
+                0.55f * wrap_sin(mel_ph) +
+                0.22f * wrap_sin(mel_ph * 2.0));
 
             out_interleaved_lr[s * 2u + 0u] += (pad_l + mel * 0.85f) * m_gain;
             out_interleaved_lr[s * 2u + 1u] += (pad_r + mel * 0.95f) * m_gain;

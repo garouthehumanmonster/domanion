@@ -11,8 +11,12 @@ inline constexpr float CAM_DIST_MAX = 1500.0f;
 inline constexpr float CAM_FOV_Y_DEG = 45.0f;
 inline constexpr float CAM_NEAR = 1.0f;
 inline constexpr float CAM_FAR = 16000.0f;
-inline constexpr float CAM_PITCH_NEAR_DEG = 28.0f;
+inline constexpr float CAM_PITCH_NEAR_DEG = 48.0f;
 inline constexpr float CAM_PITCH_FAR_DEG = 62.0f;
+inline constexpr float CAM_K_PAN = 12.0f;
+inline constexpr float CAM_K_ZOOM = 10.0f;
+
+enum class ShakeEvent : u8 { None, ArtilleryImpact, BuildingCollapse, Nuke };
 
 struct CameraRts {
     float target_x{2048.0f};
@@ -24,6 +28,8 @@ struct CameraRts {
     float yaw{0.0f};
     float dist{300.0f};
     float y{0.0f};
+    float trauma{0.0f};
+    float trauma_time{0.0f};
 };
 
 struct CameraInput {
@@ -35,6 +41,7 @@ struct CameraInput {
 
 void camera_init(CameraRts& cam, float x, float z, float yaw, float dist);
 void camera_snap(CameraRts& cam, const HeightSampler* sampler);
+void camera_add_trauma(CameraRts& cam, ShakeEvent ev);
 void camera_update(CameraRts& cam, const CameraInput& in, float dt, const HeightSampler* sampler);
 float camera_pitch(float dist); // radians
 Vec3 camera_eye(const CameraRts& cam, const HeightSampler* sampler);

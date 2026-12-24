@@ -1,11 +1,23 @@
 #include "combat_projectiles.hpp"
 #include "buildings_tech.hpp"
 #include "economy_territory.hpp"
+#include "flowfield.hpp"
 #include "game_db.hpp"
 #include "strategic_ai.hpp"
+#include <climits>
 #include <cstring>
 
 namespace ron {
+
+namespace {
+constexpr i32 scale_dmg_pct(i32 dmg, i32 pct) noexcept {
+    if (dmg <= 0) return 0;
+    const i64 v = (static_cast<i64>(dmg) * static_cast<i64>(pct)) / 100LL;
+    if (v < 1LL) return 1;
+    if (v > INT32_MAX) return INT32_MAX;
+    return static_cast<i32>(v);
+}
+} // namespace
 
 void ProjectileStore::init() noexcept {
 #if defined(__GNUC__) || defined(__clang__)
@@ -175,10 +187,10 @@ i32 apply_directional_armor(i32 base_damage, MovementDomain target_domain, Armor
         return base_damage;
     }
     switch (facing) {
-        case ArmorFacing::Front: return (base_damage * 50) / 100;
+        case ArmorFacing::Front: return scale_dmg_pct(base_damage, 50);
         case ArmorFacing::Side:  return base_damage;
-        case ArmorFacing::Rear:  return (base_damage * 150) / 100;
-        case ArmorFacing::Top:   return (base_damage * 175) / 100;
+        case ArmorFacing::Rear:  return scale_dmg_pct(base_damage, 150);
+        case ArmorFacing::Top:   return scale_dmg_pct(base_damage, 175);
     }
     return base_damage;
 }
@@ -218,7 +230,7 @@ i32 apply_counter_triangle(
     } else if (attacker_archetype == ARCHETYPE_UNIQUE) {
         if (tgt_inf || tgt_cav) pct = 125;
     }
-    return (base_damage * pct) / 100;
+    return scale_dmg_pct(base_damage, pct);
 }
 
 void step_active_defense_intercepts(
@@ -307,31 +319,66 @@ void step_active_defense_intercepts(
 
 namespace {
 
+i32 compute_hit_damage(
+    i32 base_dmg,
+    MovementDomain dom,
+    ArmorFacing facing,
+    Vec2fx target_xz,
+    const u8* surface_grid_or_null) noexcept
+{
+    i32 final_dmg = apply_directional_armor(base_dmg, dom, facing);
+    // Wave-12: Non-Land_Heavy facing-angle flanking bonus (Rear 130%, Side 115%, Front/Top 100%)
+    if (dom != MovementDomain::Land_Heavy && dom != MovementDomain::Static_Building) {
+        if (facing == ArmorFacing::Rear) final_dmg = scale_dmg_pct(final_dmg, 130);
+        else if (facing == ArmorFacing::Side) final_dmg = scale_dmg_pct(final_dmg, 115);
+    }
+    // Wave-12: River-ford vulnerability (125% incoming damage on shallow water for ground units)
+    if (surface_grid_or_null != nullptr &&
+        (dom == MovementDomain::Land_Infantry ||
+         dom == MovementDomain::Land_Heavy))
+    {
+        if (surface_grid_or_null[flow_cell_index(flow_coord(target_xz.x), flow_coord(target_xz.z))] == FLOW_SURF_SHALLOW_WATER) {
+            final_dmg = scale_dmg_pct(final_dmg, 125);
+        }
+    }
+    return final_dmg;
+}
+
 void apply_damage_to_entity(
     EntityStore& entities,
     u32 d,
     i32 dmg,
+    ArmorFacing facing,
     CombatTickStats& stats,
     PlayerEconState* players_or_null,
     u32 current_tick) noexcept
 {
     if (dmg <= 0 || (entities.flags[d] & EntityFlags::PendingDestroy) != 0u) return;
     // General 38 m golden aura grants -20% incoming damage armor bonus
-    if (is_unit_in_general_aura(entities, d)) {
-        dmg = (dmg * 80) / 100;
-        if (dmg < 1) dmg = 1;
+    const bool in_gen_aura = is_unit_in_general_aura(entities, d);
+    if (in_gen_aura) {
+        dmg = scale_dmg_pct(dmg, 80);
     }
     // General Entrench grants -30% incoming damage while stationary
     if ((entities.flags[d] & EntityFlags::Entrenched) != 0u &&
         (entities.flags[d] & EntityFlags::Moving) == 0u) {
-        dmg = (dmg * 70) / 100;
-        if (dmg < 1) dmg = 1;
+        dmg = scale_dmg_pct(dmg, 70);
     }
     // Sprint 17: Persistent artillery/nuke Crater Cover grants infantry -25% incoming damage
+    const auto dom = static_cast<MovementDomain>(entities.domain[d]);
     if ((entities.flags[d] & EntityFlags::CraterCover) != 0u &&
-        static_cast<MovementDomain>(entities.domain[d]) == MovementDomain::Land_Infantry) {
-        dmg = (dmg * 75) / 100;
-        if (dmg < 1) dmg = 1;
+        dom == MovementDomain::Land_Infantry) {
+        dmg = scale_dmg_pct(dmg, 75);
+    }
+    // Wave-12: Cohesion shock on Rear hit or single hit >= 35% max_hp outside General aura
+    const bool big_hit = (entities.max_hp[d] > 0) &&
+        (static_cast<i64>(dmg) * 100LL >= static_cast<i64>(entities.max_hp[d]) * 35LL);
+    if (dom != MovementDomain::Static_Building && !in_gen_aura &&
+        (facing == ArmorFacing::Rear || big_hit))
+    {
+        const u32 shocked_cd = static_cast<u32>(entities.weapon_cooldown_ticks[d]) + 8u;
+        entities.weapon_cooldown_ticks[d] = static_cast<u16>(shocked_cd > 60u ? 60u : shocked_cd);
+        entities.flags[d] &= ~EntityFlags::Entrenched;
     }
     entities.flags[d] |= EntityFlags::HitFlash;
     if (players_or_null != nullptr) {
@@ -362,7 +409,8 @@ void step_projectiles_tick(
     PlayerEconState* players_or_null,
     u32 current_tick,
     const BuildingStore* buildings_or_null,
-    TacticalBattlefieldState* battlefield_or_null) noexcept
+    TacticalBattlefieldState* battlefield_or_null,
+    const u8* surface_grid_or_null) noexcept
 {
     u32 hits[64]{};
     (void)buildings_or_null;
@@ -426,17 +474,20 @@ void step_projectiles_tick(
                 for (u32 k = 0u; k < splash_n; ++k) {
                     const u32 td = hits[k];
                     if ((entities.flags[td] & EntityFlags::Alive) == 0u) continue;
+                    if ((entities.flags[td] & EntityFlags::PendingDestroy) != 0u) continue;
                     if (entities.player_id[td] == shooter_pid) continue;
                     const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[td]);
-                    const i32 final_dmg = apply_directional_armor(
-                        projectiles.damage[i], static_cast<MovementDomain>(entities.domain[td]), facing);
-                    apply_damage_to_entity(entities, td, final_dmg, stats, players_or_null, current_tick);
+                    const i32 final_dmg = compute_hit_damage(
+                        projectiles.damage[i], static_cast<MovementDomain>(entities.domain[td]),
+                        facing, entities.curr_pos[td].xz(), surface_grid_or_null);
+                    apply_damage_to_entity(entities, td, final_dmg, facing, stats, players_or_null, current_tick);
                 }
             } else if (direct_hit_d != INVALID_DENSE_IDX) {
                 const ArmorFacing facing = classify_armor_facing(projectiles.vel[i], entities.curr_heading[direct_hit_d]);
-                const i32 final_dmg = apply_directional_armor(
-                    projectiles.damage[i], static_cast<MovementDomain>(entities.domain[direct_hit_d]), facing);
-                apply_damage_to_entity(entities, direct_hit_d, final_dmg, stats, players_or_null, current_tick);
+                const i32 final_dmg = compute_hit_damage(
+                    projectiles.damage[i], static_cast<MovementDomain>(entities.domain[direct_hit_d]),
+                    facing, entities.curr_pos[direct_hit_d].xz(), surface_grid_or_null);
+                apply_damage_to_entity(entities, direct_hit_d, final_dmg, facing, stats, players_or_null, current_tick);
             }
             projectiles.remove_at_dense(i);
             continue;
@@ -522,9 +573,8 @@ void step_unit_weapons_tick(
             case ARCHETYPE_SUBMARINE: range_m = fx32::from_int(72); dmg = 50; cd = 34u; pkind = ProjectileKind::Atgm; break;
             case ARCHETYPE_UNIQUE:    range_m = fx32::from_int(56); dmg = 32; cd = 18u; break;
             case ARCHETYPE_CITIZEN:
-                if ((entities.flags[d] & EntityFlags::ArmedMilitia) != 0u) {
-                    range_m = fx32::from_int(38); dmg = 14; cd = 22u;
-                }
+                if ((entities.flags[d] & EntityFlags::ArmedMilitia) == 0u) continue;
+                range_m = fx32::from_int(38); dmg = 14; cd = 22u;
                 break;
             default: break;
         }
@@ -549,16 +599,16 @@ void step_unit_weapons_tick(
 
         // Apply +20% General 38 m golden command aura damage bonus
         if (is_unit_in_general_aura(entities, d)) {
-            dmg = (dmg * 120) / 100;
+            dmg = scale_dmg_pct(dmg, 120);
         }
         // Apply +15% Patriot 44 m aura damage bonus
         if (is_unit_in_patriot_aura(entities, d)) {
-            dmg = (dmg * 115) / 100;
+            dmg = scale_dmg_pct(dmg, 115);
         }
         // Sprint 17: 12 Nation-Specific Unique Unit combat profiles
         if (arch == ARCHETYPE_UNIQUE && players_or_null != nullptr && pid < MAX_PLAYERS) {
             const NationUniqueUnitSpec& uu = get_nation_unique_unit_spec(players_or_null[pid].nation_id);
-            dmg = (dmg * static_cast<i32>(uu.dmg_pct)) / 100;
+            dmg = scale_dmg_pct(dmg, static_cast<i32>(uu.dmg_pct));
             if (uu.range_bonus_m != 0) range_m = range_m + fx32::from_int(uu.range_bonus_m);
         }
         // Sprint 17: High-Ground elevation range bonus (+15% when elevated >= 1.5 m)
@@ -567,13 +617,12 @@ void step_unit_weapons_tick(
         }
         // Sprint 17: Dynamic Rainstorm slightly dampens ranged/air damage (-10%)
         if (battlefield_or_null != nullptr && battlefield_or_null->weather == static_cast<u8>(WeatherType::Rainstorm)) {
-            dmg = (dmg * 90) / 100;
-            if (dmg < 1) dmg = 1;
+            dmg = scale_dmg_pct(dmg, 90);
         }
         // Japanese Nation perk: +12% military damage
         if (players_or_null != nullptr && pid < MAX_PLAYERS &&
             players_or_null[pid].nation_id == static_cast<u8>(NationId::Japanese)) {
-            dmg = (dmg * 112) / 100;
+            dmg = scale_dmg_pct(dmg, 112);
         }
 
         // Prefer explicit enemy target_entity if alive and in range (skip if Guarding a friendly VIP)
@@ -655,7 +704,7 @@ void step_unit_weapons_tick(
         if (target_d == INVALID_DENSE_IDX) continue;
         // Sprint 17: True 3D High-Ground tactical advantage (+20% damage when attacker is >= 1.5 m above target)
         if ((entities.curr_pos[d].y.raw - entities.curr_pos[target_d].y.raw) >= 98304) {
-            dmg = (dmg * 120) / 100;
+            dmg = scale_dmg_pct(dmg, 120);
         }
 
         // Sprint 7: Apply 10x10 Combined-Arms Counter Matrix
@@ -671,8 +720,7 @@ void step_unit_weapons_tick(
             } else if (arch == ARCHETYPE_UCAV && (def_cls == UnitClass::Armor || def_cls == UnitClass::Cavalry)) {
                 mult_pct = 160;
             }
-            dmg = (dmg * mult_pct) / 100;
-            if (dmg < 1) dmg = 1;
+            dmg = scale_dmg_pct(dmg, mult_pct);
         }
 
         // Sprint 7: Aircraft sortie payload fuel expenditure -> triggers automatic RTB to rearm
@@ -687,11 +735,9 @@ void step_unit_weapons_tick(
         const Vec3fx start_pos{ entities.curr_pos[d].x, entities.curr_pos[d].y + fx32::from_int(2), entities.curr_pos[d].z };
         const Vec3fx vel{ dir.x * proj_speed, fx32::from_int(2), dir.z * proj_speed };
 
-        const i32 final_shot_dmg = apply_counter_triangle(
-            dmg, arch, entities.archetype_id[target_d], static_cast<MovementDomain>(entities.domain[target_d]));
         auto res = projectiles.spawn(
             entities.handle[d], entities.handle[target_d], pid, pkind,
-            start_pos, vel, fx32::from_int(4), final_shot_dmg, splash, 60u, can_int);
+            start_pos, vel, fx32::from_int(4), dmg, splash, 60u, can_int);
         if (res.is_ok()) {
             entities.weapon_cooldown_ticks[d] = cd;
             entities.turret_yaw[d] = Vec2fx::heading_of(to_target);

@@ -113,7 +113,9 @@ void strategic_evaluate_victory(
         }
         if (!has_assets) {
             for (u32 d = 0u; d < entities.active_count; ++d) {
-                if ((entities.flags[d] & EntityFlags::Alive) != 0u && entities.player_id[d] == pid) {
+                if ((entities.flags[d] & EntityFlags::Alive) != 0u &&
+                    (entities.flags[d] & EntityFlags::PendingDestroy) == 0u &&
+                    entities.player_id[d] == pid) {
                     has_assets = true;
                     break;
                 }
@@ -253,7 +255,7 @@ u32 ai_step_3tier_readonly(
         const bool done = (state.buildings.completed[b] != 0u);
         if (bt == BuildingType::CityCenter) {
             city_count++;
-            capital_xz = state.buildings.pos[b].xz();
+            if (city_count == 1u) capital_xz = state.buildings.pos[b].xz();
             if (done && city_uid == 0u && state.buildings.train_queue_count[b] < 2u) city_uid = state.buildings.uid[b];
         } else if (bt == BuildingType::Farm)         { farm_count++; }
         else if (bt == BuildingType::LumberCamp)     { lumber_count++; }
@@ -290,7 +292,8 @@ u32 ai_step_3tier_readonly(
     EntityHandle idle_scout = NULL_ENTITY;
     EntityHandle idle_merchant = NULL_ENTITY;
     for (u32 d = 0u; d < state.entities.active_count; ++d) {
-        if ((state.entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+        if ((state.entities.flags[d] & EntityFlags::Alive) == 0u ||
+            (state.entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
         if (state.entities.player_id[d] != ai_player_id) continue;
         const u16 a = state.entities.archetype_id[d];
         const bool is_idle = (state.entities.current_order[d] == static_cast<u8>(OrderType::Idle));
@@ -320,7 +323,8 @@ u32 ai_step_3tier_readonly(
     }
     if (!found_enemy) {
         for (u32 d = 0u; d < state.entities.active_count; ++d) {
-            if ((state.entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((state.entities.flags[d] & EntityFlags::Alive) == 0u ||
+                (state.entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
             const u8 epid = state.entities.player_id[d];
             if (!state.strategic.are_hostile(ai_player_id, epid)) continue;
             const i64 dsq = (state.entities.curr_pos[d].xz() - capital_xz).length_sq().raw;
@@ -644,11 +648,12 @@ u32 ai_step_3tier_readonly(
     }
 
     if (found_enemy) {
-        const u32 wave_limit = (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Hard)) ? 8u
+        const u32 wave_limit = (econ.ai_difficulty >= static_cast<u8>(AiDifficulty::Hard)) ? 8u
                              : (econ.ai_difficulty == static_cast<u8>(AiDifficulty::Easy)) ? 2u : 4u;
         u32 ordered = 0u;
         for (u32 d = 0u; d < state.entities.active_count && ordered < wave_limit; ++d) {
-            if ((state.entities.flags[d] & EntityFlags::Alive) == 0u) continue;
+            if ((state.entities.flags[d] & EntityFlags::Alive) == 0u ||
+                (state.entities.flags[d] & EntityFlags::PendingDestroy) != 0u) continue;
             if (state.entities.player_id[d] != ai_player_id) continue;
             if (static_cast<MovementDomain>(state.entities.domain[d]) == MovementDomain::Static_Building) continue;
             if (state.entities.archetype_id[d] == ARCHETYPE_CITIZEN || state.entities.archetype_id[d] == ARCHETYPE_CARAVAN) continue;

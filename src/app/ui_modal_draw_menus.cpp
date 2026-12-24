@@ -22,7 +22,7 @@ void draw_text_shadow(HudRenderer& g, float x, float y, float scale, Vec4 col, c
 void draw_aoe_panel(HudRenderer& g, float x, float y, float w, float h, Vec4 accent, Vec4 bg) {
     g.rect(x + 2.0f, y + 3.0f, w, h, Vec4{0.015f, 0.020f, 0.035f, bg.w * 0.55f});
     g.bevel_panel(x, y, w, h, bg, 0.025f, 0.05f);
-    g.rect(x + 6.0f, y + 1.0f, std::max(0.0f, w - 12.0f), 1.5f, accent);
+    g.rect(x + 10.0f, y + 1.0f, std::max(0.0f, w - 20.0f), 1.5f, accent);
 }
 
 void draw_close_x_btn(HudRenderer& g, float x, float y, float mx, float my) {
@@ -176,8 +176,8 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
     // Stylized landmass silhouettes anchored to CTW_SPECS (0 new textures)
     auto draw_land = [&](float lx, float ly, float lw, float lh) {
         const float rx = mx0 + lx * mw, ry = my0 + ly * mh, rw = lw * mw, rh = lh * mh;
-        hud_gfx.rect(rx - 2.0f, ry - 2.0f, rw + 4.0f, rh + 4.0f, Vec4{0.10f, 0.20f, 0.25f, 0.65f});
-        hud_gfx.bevel_panel(rx, ry, rw, rh, Vec4{0.155f, 0.178f, 0.132f, 0.92f}, 0.04f, 0.12f);
+        hud_gfx.rect(rx - 2.0f, ry - 2.0f, rw + 4.0f, rh + 4.0f, Vec4{0.18f, 0.26f, 0.24f, 0.40f});
+        hud_gfx.rect(rx, ry, rw, rh, Vec4{0.145f, 0.175f, 0.130f, 0.92f});
     };
     draw_land(0.03f, 0.17f, 0.16f, 0.36f); // North America
     draw_land(0.11f, 0.52f, 0.08f, 0.24f); // Central/South Americas tail

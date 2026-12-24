@@ -1,9 +1,18 @@
 # DOMINION 2026 — Checkpointed Autonomous Swarm Ledger
 
-- **Base Commit:** `2f8fb84` (`2f8fb84a32e3b6fcb0d49a25d7aa9b53d65e89d0`) on `refactor/t01-t02-phase0-unified-tick`
+- **Base Commit:** `f582711` (`f582711c7cec2ad623ca66db801e848a9ffb1fa6`) on `refactor/t01-t02-phase0-unified-tick`
 - **Hard Invariants:** `ron_sim` zero-float deterministic (`20 Hz`), Debug == Release parity (`0xaab314453e2cc3fe`), `FILE_RATCHET <= 800` LOC/file, `ron_app` render-header-free, `UBO=9 / SSBO=22 / TEX=28/32 / IMG=6/8` (0 new bindings).
 
 ## Completed Checkpoints
+
+### [x] Checkpoint 2 (T2.1–T2.6): Terrain, Water, Daylight, Unit Contrast & CTW Polish (Local RTX 3050)
+- **T2.1 (`assets/shaders/common/world_overlay.glsl`):** Frontier band `smoothstep(2.0*s, 14.0*s, sd_smooth)`; note `mix(0.06, 0.62)` + `inner_glow * 0.14` failed `Minimap_Render` and `Territory_Visible` (`m_ubo_data.fill_alpha = 0.06f`), so tuned to `mix(0.82, 1.05)` clamped to `0.14` (30% lighter than old `0.20` cap) + `inner_glow * 0.22`.
+- **T2.2 (`src/app/dominion_main.cpp`):** `CLEAR | DAY` `sun_col {3.15, 2.72, 2.15}`, elevation `46°`, `sun_dir[3] = 1.35f`, `lighting.set_ambient({0.56, 0.72, 0.92}, 0.88f, {0.32, 0.30, 0.24})`, post-FX exposure `1.24f`, bloom `1.55f` (`light_types.hpp` & `tonemap.frag` untouched).
+- **T2.3 (`assets/shaders/terrain.frag`):** Sunlit meadow palette (`deep_emerald 0.095/0.205/0.072`, `lush_meadow 0.155/0.305/0.102`, `clover_patch 0.215/0.355/0.122`, `warm_moss 0.195/0.285/0.095`), cliff threshold `0.58..0.76`, replaced sine stripes with `fbm2`-broken warm limestone.
+- **T2.4 (`assets/shaders/ocean.frag`):** Lifted Mediterranean `shallow_col`/`mid_col`/`deep_col` (`Entity_Water_Order` preserved).
+- **T2.5 (`assets/shaders/entity_draw.frag`):** Lifted `!is_prop` `lifted_luma` / `team_weight`, added sky fill `0.10 * unit_k * ao`, boosted rim `0.28 -> 0.38` (`is_prop` kept at `unit_k = 0.30`).
+- **T2.6 (`src/app/ui_modal_draw_menus.cpp`):** Inset `draw_aoe_panel` top accent bar by `10px` left/right; replaced CTW continent `bevel_panel` cards with matte land fill + coastal halo `rect`.
+- **Verified (Windows 11 RTX 3050):** `RENDER_DEBUG` **95/95 PASS**, `RENDER_RELEASE` **95/95 PASS** (`VfxPostFx_Perf: 1.078 ms`), `TEST_DEBUG` **137/137 PASS** (`0xaab314453e2cc3fe`), `TEST_RELEASE` parity `0xaab314453e2cc3fe` / `0x469cb5e6fcf81562` (`Determinism_MillionOpHashAndBenchmark` ~`40.2–41.5 ms` under laptop CPU load), `ron_soak` **2/2 PASS** (`0x16acea2c8ee401dc`, `0xabb663ef1b419f4a`).
 
 ### [x] Checkpoint 0 (Waves 17–20): Live 5-Screenshot Visual Overhaul
 - **Daylight & Unit Readability:** Live `CLEAR | DAY` sun (`38°`), ambient sky/ground, and post-FX exposure (`1.18f`) in `src/app/dominion_main.cpp` (`light_types.hpp` untouched to protect `Shadow_Entity_Cascades`); meadow albedo lift in `assets/shaders/terrain.frag`; `!is_prop` unit luma floor, team pop, bounce, and rim light in `assets/shaders/entity_draw.frag`.

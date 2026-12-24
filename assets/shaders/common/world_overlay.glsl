@@ -73,9 +73,9 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
 
     vec3 oc = ov_owner_color[owner].rgb;
     float inside_mask = smoothstep(-0.35 * s, 1.35 * s, sd_smooth);
-    float edge_band   = 1.0 - smoothstep(4.0 * s, 22.0 * s, sd_smooth);
-    float fill_w      = ov_p0.y * mix(0.92, 1.05, edge_band);
-    col = mix(col, oc, clamp(fill_w, 0.0, 0.20) * inside_mask);
+    float edge_band   = 1.0 - smoothstep(2.0 * s, 14.0 * s, sd_smooth);
+    float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
+    col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
     // Slim cartographic border line: centered at 1.35*s so E - 1.5m stays inside core (delta >= 30)
     float sd_center = 1.35 * s;

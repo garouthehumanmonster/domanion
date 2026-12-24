@@ -27,10 +27,10 @@ void main() {
         depth = max(depth_fine, depth_coarse);
     }
 
-    // 2. Rise of Nations EE coastal turquoise -> rich marine blue -> deep ocean navy
-    vec3 shallow_col = vec3(0.04, 0.38, 0.42);
-    vec3 mid_col     = vec3(0.015, 0.16, 0.28);
-    vec3 deep_col    = vec3(0.008, 0.055, 0.14);
+    // 2. Sunlit Mediterranean coastal turquoise -> rich marine blue -> deep ocean navy
+    vec3 shallow_col = vec3(0.07, 0.48, 0.52);
+    vec3 mid_col     = vec3(0.03, 0.23, 0.38);
+    vec3 deep_col    = vec3(0.015, 0.09, 0.20);
     vec3 base = mix(shallow_col, mid_col, 1.0 - exp(-depth * 0.14));
     base = mix(base, deep_col, 1.0 - exp(-depth * 0.035));
     float alpha = clamp(1.0 - exp(-depth * 1.15), 0.32, 1.0);

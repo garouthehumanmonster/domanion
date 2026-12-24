@@ -148,10 +148,10 @@ void main() {
     float meadow_w    = smoothstep(2.0, 4.8, v_world.y) * (1.0 - smoothstep(325.0, 385.0, v_world.y + h_jit));
     float alpine_w    = smoothstep(345.0, 400.0, v_world.y + h_jit * 0.85);
 
-    vec3 deep_emerald = vec3(0.072, 0.155, 0.062);
-    vec3 lush_meadow  = vec3(0.118, 0.240, 0.088);
-    vec3 clover_patch = vec3(0.165, 0.285, 0.105);
-    vec3 warm_moss    = vec3(0.148, 0.228, 0.082);
+    vec3 deep_emerald = vec3(0.095, 0.205, 0.072);
+    vec3 lush_meadow  = vec3(0.155, 0.305, 0.102);
+    vec3 clover_patch = vec3(0.215, 0.355, 0.122);
+    vec3 warm_moss    = vec3(0.195, 0.285, 0.095);
     vec3 rich_soil    = vec3(0.175, 0.142, 0.082);
 
     vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
@@ -180,17 +180,16 @@ void main() {
     albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
 
     // Crisp stratified cliff rock on steep slopes
-    float slope_rock_w = 1.0 - smoothstep(0.70, 0.85, clamp(Ng.y, 0.0, 1.0));
+    float slope_rock_w = 1.0 - smoothstep(0.58, 0.76, clamp(Ng.y, 0.0, 1.0));
     if (slope_rock_w > 0.0) {
         uint rock_layer = uint(round(u_tparams0.y));
         vec3 rock_alb;
         vec2 rock_norm;
         sample_layer(rock_layer, uv_detail, uv_macro, rock_alb, rock_norm);
-        float strata = 0.5 + 0.5 * sin(v_world.y * 0.62 + macro_n * 3.8 + mid_n * 1.4);
-        float strata_fine = 0.5 + 0.5 * sin(v_world.y * 2.15 + clover_n * 2.0);
-        vec3 cliff_dark  = vec3(0.14, 0.14, 0.15);
-        vec3 cliff_light = vec3(0.34, 0.33, 0.30);
-        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.72 + strata_fine * 0.28) * tex_luma;
+        float strata = 0.5 + 0.5 * sin(v_world.y * 0.35 + fbm2(v_world.xz * 0.025) * 4.5);
+        vec3 cliff_dark  = vec3(0.20, 0.19, 0.17);
+        vec3 cliff_light = vec3(0.42, 0.39, 0.34);
+        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.45 + mid_n * 0.55) * tex_luma;
         vec3 styled_rock = mix(rock_alb * 0.88, strata_col, 0.58);
         albedo = mix(albedo, styled_rock, slope_rock_w);
         normal_rg = mix(normal_rg, rock_norm, slope_rock_w);

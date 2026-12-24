@@ -252,7 +252,79 @@ def _read_accessor(gltf: dict, bin_blob: bytes, acc_idx: int) -> np.ndarray:
     return out
 
 
-def parse_glb(glb_path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def _linear_to_srgb(c: float) -> float:
+    c = max(0.0, min(1.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def _pick_trim_for_material(mat_name: str, bcf: Tuple[float, float, float], trims: list, fallback_id: int) -> int:
+    name = mat_name.lower()
+    if "wheat" in name:
+        return 29  # gold
+    if "gold" in name or "yellow" in name:
+        return 29  # gold
+    if "skin" in name:
+        return 11  # skin
+    if "boot" in name or "leather" in name or "hoof" in name or "hooves" in name or "muzzle" in name:
+        return 10  # leather
+    if "wood_light" in name:
+        return 12  # wood_planks
+    if "wood" in name or "bark" in name or "trunk" in name:
+        return 13 if fallback_id == 27 else 12  # wood_log / wood_planks
+    if "green" in name or "leaf" in name or "foliage" in name or "grass" in name:
+        return 26  # foliage_leaf
+    if "stone_light" in name or "white" in name:
+        return 15  # stone_smooth
+    if "stone" in name or "rock" in name:
+        return 14  # stone_block
+    if "armor" in name or "metal" in name:
+        return 1  # steel_worn
+    if "red" in name or "roof" in name or "main" in name:
+        if "horse" in name or bcf[0] < 0.30 and bcf[1] < 0.16:
+            return 10  # leather / chestnut brown
+        return 20  # roof_tile
+    if "black" in name or "hair" in name:
+        return 9  # cloth_dark
+    sr = _linear_to_srgb(bcf[0]) * 255.0
+    sg = _linear_to_srgb(bcf[1]) * 255.0
+    sb = _linear_to_srgb(bcf[2]) * 255.0
+    best_id, best_d = fallback_id, 1e18
+    for t in trims:
+        tr, tg, tb = t["preview_rgb"]
+        d = (sr - tr) ** 2 + (sg - tg) ** 2 + (sb - tb) ** 2
+        if d < best_d:
+            best_d, best_id = d, t["id"]
+    return best_id
+
+
+def _quat_to_mat4(q) -> np.ndarray:
+    x, y, z, w = q
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array([
+        [1 - 2 * (yy + zz), 2 * (xy - wz),     2 * (xz + wy),     0.0],
+        [2 * (xy + wz),     1 - 2 * (xx + zz), 2 * (yz - wx),     0.0],
+        [2 * (xz - wy),     2 * (yz + wx),     1 - 2 * (xx + yy), 0.0],
+        [0.0,               0.0,               0.0,               1.0],
+    ], dtype=np.float32)
+
+
+def _node_local_mat4(node: dict) -> np.ndarray:
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=np.float32).reshape(4, 4).T
+    t = node.get("translation", [0.0, 0.0, 0.0])
+    r = node.get("rotation", [0.0, 0.0, 0.0, 1.0])
+    s = node.get("scale", [1.0, 1.0, 1.0])
+    M = _quat_to_mat4(r)
+    M[:, 0] *= s[0]
+    M[:, 1] *= s[1]
+    M[:, 2] *= s[2]
+    M[0, 3], M[1, 3], M[2, 3] = t[0], t[1], t[2]
+    return M
+
+
+def parse_glb(glb_path: Path, trims_json: Path, fallback_trim: int = 0) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     data = glb_path.read_bytes()
     if len(data) < 20:
         raise ValueError(f"GLB too small: {glb_path}")
@@ -276,42 +348,97 @@ def parse_glb(glb_path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
     if gltf_json is None:
         raise ValueError("GLB missing JSON chunk")
 
+    trims = json.loads(trims_json.read_text(encoding="utf-8"))
+    materials = gltf_json.get("materials", [])
+    nodes = gltf_json.get("nodes", [])
+    meshes = gltf_json.get("meshes", [])
+
+    # Build world transforms for all scene graph nodes
+    world_mats: dict[int, np.ndarray] = {}
+    def walk(ni: int, parent: np.ndarray):
+        wm = parent @ _node_local_mat4(nodes[ni])
+        world_mats[ni] = wm
+        for ch in nodes[ni].get("children", []):
+            walk(ch, wm)
+
+    scenes = gltf_json.get("scenes", [])
+    if scenes:
+        roots = scenes[gltf_json.get("scene", 0)].get("nodes", [])
+        for r in roots:
+            walk(r, np.eye(4, dtype=np.float32))
+    else:
+        for i in range(len(nodes)):
+            if i not in world_mats:
+                walk(i, np.eye(4, dtype=np.float32))
+
+    # Map each mesh to its first referencing node's world matrix (identity if skinned)
+    mesh_insts: List[Tuple[int, np.ndarray]] = []
+    for ni, node in enumerate(nodes):
+        if "mesh" in node:
+            wm = world_mats.get(ni, np.eye(4, dtype=np.float32))
+            mesh_insts.append((node["mesh"], wm))
+    if not mesh_insts:
+        mesh_insts = [(mi, np.eye(4, dtype=np.float32)) for mi in range(len(meshes))]
+
     all_pos: List[np.ndarray] = []
     all_nrm: List[np.ndarray] = []
     all_uv: List[np.ndarray] = []
+    all_trim: List[np.ndarray] = []
     all_idx: List[np.ndarray] = []
     v_off = 0
 
-    for mesh in gltf_json.get("meshes", []):
+    for mi, wm in mesh_insts:
+        mesh = meshes[mi]
+        R = wm[:3, :3]
+        t = wm[:3, 3]
+        # Normal matrix = inverse-transpose of upper 3x3
+        try:
+            nmat = np.linalg.inv(R).T.astype(np.float32)
+        except np.linalg.LinAlgError:
+            nmat = R
         for prim in mesh.get("primitives", []):
             attrs = prim.get("attributes", {})
             if "POSITION" not in attrs:
                 continue
             pos = _read_accessor(gltf_json, bin_blob, attrs["POSITION"]).astype(np.float32)
+            pos = (pos @ R.T) + t
             n = pos.shape[0]
             if "NORMAL" in attrs:
                 nrm = _read_accessor(gltf_json, bin_blob, attrs["NORMAL"]).astype(np.float32)
+                nrm = nrm @ nmat.T
+                nl = np.linalg.norm(nrm, axis=1, keepdims=True)
+                nrm = np.where(nl > 1e-8, nrm / np.maximum(nl, 1e-8), np.array([[0.0, 1.0, 0.0]], dtype=np.float32))
             else:
                 nrm = np.tile(np.array([[0.0, 1.0, 0.0]], dtype=np.float32), (n, 1))
             if "TEXCOORD_0" in attrs:
                 uv = _read_accessor(gltf_json, bin_blob, attrs["TEXCOORD_0"]).astype(np.float32)
+                if np.ptp(uv) < 1e-4:
+                    uv = np.stack([(pos[:, 0] + pos[:, 2]) * 0.25, pos[:, 1] * 0.25], axis=1).astype(np.float32)
             else:
-                uv = np.zeros((n, 2), dtype=np.float32)
+                uv = np.stack([(pos[:, 0] + pos[:, 2]) * 0.25, pos[:, 1] * 0.25], axis=1).astype(np.float32)
             if "indices" in prim:
                 idx = _read_accessor(gltf_json, bin_blob, prim["indices"]).reshape(-1).astype(np.uint32)
             else:
                 idx = np.arange(n, dtype=np.uint32)
             if len(idx) % 3 != 0:
                 idx = idx[: (len(idx) // 3) * 3]
+            mat_idx = prim.get("material", None)
+            if mat_idx is not None and 0 <= mat_idx < len(materials):
+                mt = materials[mat_idx]
+                bcf = tuple(mt.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.6, 0.6, 0.6, 1.0])[:3])
+                tid = _pick_trim_for_material(mt.get("name", ""), bcf, trims, fallback_trim)
+            else:
+                tid = fallback_trim
             all_pos.append(pos)
             all_nrm.append(nrm)
             all_uv.append(uv)
+            all_trim.append(np.full(n, tid, dtype=np.uint8))
             all_idx.append(idx + v_off)
             v_off += n
 
     if not all_pos:
         raise ValueError(f"No triangle geometry found in {glb_path}")
-    return np.vstack(all_pos), np.vstack(all_nrm), np.vstack(all_uv), np.concatenate(all_idx)
+    return np.vstack(all_pos), np.vstack(all_nrm), np.vstack(all_uv), np.concatenate(all_idx), np.concatenate(all_trim)
 
 
 def replace_model_slot(
@@ -321,10 +448,11 @@ def replace_model_slot(
     nrm: np.ndarray,
     uv: np.ndarray,
     idx: np.ndarray,
-    trim_id: int,
+    trim_ids: np.ndarray,
     trims_json: Path,
     target_height: float | None,
     scale_override: float,
+    force_trim: int | None = None,
 ):
     target_hash = fnv1a64(slot_name)
     m_idx = next((i for i, r in enumerate(state["models"]) if r[0] == target_hash), -1)
@@ -349,19 +477,18 @@ def replace_model_slot(
         scale *= target_height / h
     pos *= scale
 
-    # Remap UVs into the chosen trim atlas cell (assuming 2048x2048 trim sheet)
+    # Remap UVs per-vertex into each material's trim atlas cell (2048x2048 trim sheet)
     trims = json.loads(trims_json.read_text(encoding="utf-8"))
-    trim = next((t for t in trims if t["id"] == trim_id), trims[0])
-    u0, v0, u1, v1 = [c / 2048.0 for c in trim["px"]]
+    trim_rects = {t["id"]: [c / 2048.0 for c in t["px"]] for t in trims}
     uv_mod = np.mod(uv, 1.0)
-    uv_u = u0 + uv_mod[:, 0] * (u1 - u0)
-    uv_v = v0 + uv_mod[:, 1] * (v1 - v0)
 
     new_verts = bytearray()
     for i in range(len(pos)):
+        tid = int(force_trim if force_trim is not None else trim_ids[i])
+        u0, v0, u1, v1 = trim_rects.get(tid, trim_rects[0])
+        iu = max(0, min(65535, int(round((u0 + float(uv_mod[i, 0]) * (u1 - u0)) * 65535.0))))
+        iv = max(0, min(65535, int(round((v0 + float(uv_mod[i, 1]) * (v1 - v0)) * 65535.0))))
         ox, oy = encode_oct(float(nrm[i, 0]), float(nrm[i, 1]), float(nrm[i, 2]))
-        iu = max(0, min(65535, int(round(float(uv_u[i]) * 65535.0))))
-        iv = max(0, min(65535, int(round(float(uv_v[i]) * 65535.0))))
         new_verts.extend(
             struct.pack(
                 VERTEX_REC_FMT,
@@ -372,7 +499,7 @@ def replace_model_slot(
                 oy,
                 iu,
                 iv,
-                trim_id & 0xFF,
+                tid & 0xFF,
                 0,
                 0,  # part 0
             )
@@ -426,9 +553,10 @@ def main() -> int:
     ap.add_argument("--slot", type=str, help="Manifest slot name (e.g. bldg_city_center)")
     ap.add_argument("--glb", type=Path, help="Input glTF 2.0 binary (.glb) file")
     ap.add_argument("--out", type=Path, help="Output .mdbin path (defaults to --mdbin)")
-    ap.add_argument("--trim", type=int, default=0, help="Trim tile ID from assets/source/trims.json")
+    ap.add_argument("--trim", type=int, default=None, help="Force single trim tile ID (otherwise auto-mapped per glTF material)")
     ap.add_argument("--target-height", type=float, default=None, help="Normalize mesh height in meters")
     ap.add_argument("--scale", type=float, default=1.0, help="Extra uniform scale factor")
+    ap.add_argument("--batch", type=Path, help="JSON list of {slot, glb, height, trim?} replacements")
     args = ap.parse_args()
 
     if args.list:
@@ -442,12 +570,23 @@ def main() -> int:
         print(f"OK: {args.mdbin} | models={st['model_count']} verts={st['vertex_count']} inds={st['index_count']} vat_rows={st['vat_rows']}")
         return 0
 
+    if args.batch:
+        st = load_mdbin(args.mdbin)
+        jobs = json.loads(args.batch.read_text(encoding="utf-8"))
+        for job in jobs:
+            pos, nrm, uv, idx, tids = parse_glb(Path(job["glb"]), args.trims, job.get("fallback_trim", 14))
+            replace_model_slot(st, job["slot"], pos, nrm, uv, idx, tids, args.trims, job.get("height"), job.get("scale", 1.0), job.get("trim"))
+        out_path = args.out or args.mdbin
+        digest = save_mdbin(st, out_path)
+        print(f"Saved {out_path} ({out_path.stat().st_size} bytes, xxh64={digest:#018x})")
+        return 0
+
     if not args.slot or not args.glb:
-        ap.error("--slot and --glb are required unless using --list or --verify")
+        ap.error("--slot and --glb (or --batch) are required unless using --list or --verify")
 
     st = load_mdbin(args.mdbin)
-    pos, nrm, uv, idx = parse_glb(args.glb)
-    replace_model_slot(st, args.slot, pos, nrm, uv, idx, args.trim, args.trims, args.target_height, args.scale)
+    pos, nrm, uv, idx, tids = parse_glb(args.glb, args.trims, args.trim if args.trim is not None else 14)
+    replace_model_slot(st, args.slot, pos, nrm, uv, idx, tids, args.trims, args.target_height, args.scale, args.trim)
     out_path = args.out or args.mdbin
     digest = save_mdbin(st, out_path)
     print(f"Saved {out_path} ({out_path.stat().st_size} bytes, xxh64={digest:#018x})")

@@ -45,7 +45,7 @@ bool WorldOverlays::init(VramLedger& ledger, const Config& cfg, const ShaderLibr
 
     m_ubo_data.fog_on = 0.0f;
     m_ubo_data.fog_unexplored = 0.0f;
-    m_ubo_data.fog_explored_dim = 0.45f;
+    m_ubo_data.fog_explored_dim = 0.58f;
     m_ubo_data.crater_on = 0.0f;
 
     m_ubo_data.world_size = 4096.0f;

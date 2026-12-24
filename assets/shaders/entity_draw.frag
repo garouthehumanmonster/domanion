@@ -45,9 +45,9 @@ void main() {
     if (!is_prop) {
         vec3 owner_c = K_OWNER_PALETTE[v_owner];
         float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-        float lifted_luma = mix(luma_a, max(luma_a, 0.30), 0.65);
-        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.80, 1.55);
-        float team_weight = mix(0.56, 0.32, smoothstep(0.45, 0.85, luma_a));
+        float lifted_luma = mix(luma_a, max(luma_a, 0.16), 0.35);
+        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.55, 1.25);
+        float team_weight = mix(0.42, 0.24, smoothstep(0.45, 0.85, luma_a));
         albedo = mix(albedo, owner_preserved, team_weight);
         albedo = clamp(mix(vec3(luma_a), albedo, 1.24), vec3(0.02), vec3(1.0));
     } else {
@@ -99,9 +99,9 @@ void main() {
     float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
     vec3 rim_tint = mix(u_ambient_sky.rgb * 0.95, u_sun_color.rgb * 0.60, sun_facing * 0.65);
     float unit_k = is_prop ? 0.30 : 1.0;
-    color += albedo * u_ambient_sky.rgb * (0.10 * unit_k * ao);
-    color += albedo * u_ambient_ground.rgb * (0.08 * unit_k * ao);
-    color += rim_tint * (0.38 * unit_k * rim * ao);
+    color += albedo * u_ambient_sky.rgb * (0.04 * unit_k * ao);
+    color += albedo * u_ambient_ground.rgb * (0.06 * unit_k * ao);
+    color += rim_tint * (0.22 * unit_k * rim * ao);
     color += albedo * emissive * 2.0;
     // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
     if ((v_flags & 1u) != 0u && !is_prop) {

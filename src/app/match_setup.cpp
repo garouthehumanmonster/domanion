@@ -120,28 +120,28 @@ void populate_world_props(
         return true;
     };
 
-    // 1. Lush framing groves, bushes (58) & boulders (57) right around each capital (34..82 m, h >= 2.2 m)
+    // 1. Lush framing groves, bushes (58) & boulders (57) right around each capital (20..68 m, h >= 2.2 m)
     for (int p = 0; p < active_players; ++p) {
         const float cx = bridge::fx32_to_f32(capitals[p].x);
         const float cz = bridge::fx32_to_f32(capitals[p].z);
-        for (int k = 0; k < 88; ++k) {
-            const float ang = (static_cast<float>(k) / 88.0f) * 6.28318f + (rand_f() - 0.5f) * 0.16f;
-            const float rad = 28.0f + rand_f() * 46.0f;
+        for (int k = 0; k < 108; ++k) {
+            const float ang = (static_cast<float>(k) / 108.0f) * 6.28318f + (rand_f() - 0.5f) * 0.16f;
+            const float rad = 20.0f + rand_f() * 48.0f;
             const float tx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float tz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
             if (th < 2.2f || th > 205.0f) continue;
             WorldProp wp{};
             wp.x = tx; wp.y = th; wp.z = tz;
-            wp.scale = 1.25f + rand_f() * 0.50f;
+            wp.scale = 1.35f + rand_f() * 0.55f;
             wp.yaw = rand_f() * 6.28318f;
             wp.model_id = (th > 105.0f || (next_u32() % 3u) == 0u) ? 55u : 54u;
             out_props.push_back(wp);
         }
         // Undergrowth bushes (model 58: res_berry_bush) tucked around capital meadows
-        for (int b = 0; b < 44; ++b) {
+        for (int b = 0; b < 56; ++b) {
             const float ang = rand_f() * 6.28318f;
-            const float rad = 24.0f + rand_f() * 44.0f;
+            const float rad = 18.0f + rand_f() * 42.0f;
             const float bx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float bz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float bh = sampler.height_m(bx, bz);

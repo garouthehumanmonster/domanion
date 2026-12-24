@@ -227,7 +227,7 @@ int main(int argc, char** argv) {
 
     PostFxSystem postfx;
     if (!postfx.init(ledger, width, height)) return 5;
-    postfx.set_params(1.08f, 0.14f, 1.15f, 0.5f, 1.0f,
+    postfx.set_params(1.18f, 0.14f, 1.45f, 0.5f, 1.0f,
                       TONEMAP_FLAG_BLOOM | TONEMAP_FLAG_ACES | TONEMAP_FLAG_DITHER | TONEMAP_FLAG_FXAA, 1.0f);
 
     UiSource ui_source;
@@ -318,7 +318,7 @@ int main(int argc, char** argv) {
         char welcome[128]{};
         std::snprintf(welcome, sizeof(welcome), "%s (%s) - PRESS [TAB] FOR TECH TREE!",
                       K_NATIONS[player_nation].name, K_NATIONS[player_nation].bonus_desc);
-        toast.show(welcome, Vec4{0.45f, 0.92f, 1.0f, 1.0f}, 2.5f);
+        toast.show(welcome, ui_theme::ACCENT, 2.5f);
     }
     OrderMarker order_marker{};
 
@@ -340,7 +340,7 @@ int main(int argc, char** argv) {
     u32  last_decal_bldg_count = world.state().buildings.active_count;
     app::AppUiState ui_state{};
     const bool scenario_20v20 = (scenario_name == "skirmish_20v20");
-    bool debug_overlay_enabled = scenario_20v20;
+    bool debug_overlay_enabled = false;
     app::ShaderHotReloader shader_reloader; app::SmokeDriverState smoke_st{};
     shader_reloader.init(shaders_dir); app::smoke_driver_init(smoke_st, smoke_dir, p0_x, p0_z);
     if (scenario_20v20) {
@@ -490,7 +490,7 @@ int main(int argc, char** argv) {
             app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
             camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
             camera_snap(cam, &sampler);
-            toast.show("20v20 SCENARIO RESET [CTRL+F5]", ui_theme::CYAN, 2.0f);
+            toast.show("20v20 SCENARIO RESET [CTRL+F5]", ui_theme::ACCENT, 2.0f);
         }
         if (shader_reloader.poll_and_reload(static_cast<float>(frame_dt), shader_lib, in_res.force_shader_reload, shader_log)) {
             toast.show(shader_reloader.last_ok ? "SHADERS HOT-RELOADED" : "SHADER RELOAD FAILED (KEPT OLD)",
@@ -521,6 +521,8 @@ int main(int argc, char** argv) {
             if (sim_out.published) {
                 overlays.set_territory_owner(sim_bridge.front().territory_owner);
             }
+            if (sim_out.pending_shake == 3u) camera_add_trauma(cam, ShakeEvent::Nuke);
+            else if (sim_out.pending_shake == 1u) camera_add_trauma(cam, ShakeEvent::ArtilleryImpact);
         }
 
         if (audio_stream && SDL_GetAudioStreamQueued(audio_stream) < 4096 * 2 * static_cast<int>(sizeof(float))) {
@@ -565,40 +567,25 @@ int main(int argc, char** argv) {
         const Vec3 eye = camera_eye(cam, &sampler);
 
         if (snap.building_count != last_decal_bldg_count) {
+            if (snap.building_count < last_decal_bldg_count) camera_add_trauma(cam, ShakeEvent::BuildingCollapse);
             stamp_world_decals(overlays, snap);
             last_decal_bldg_count = snap.building_count;
         }
         {
             const auto wt = static_cast<WeatherType>(snap.weather_type);
             const bool is_night = (snap.day_phase >= 2u);
-            Vec3 sky_amb{0.46f, 0.60f, 0.80f};
+            Vec3 sky_amb{0.46f, 0.60f, 0.80f}, sun_col{2.45f, 2.04f, 1.54f};
             float amb_str = 0.62f;
-            Vec3 sun_col{1.85f, 1.54f, 1.12f};
-            if (wt == WeatherType::Rainstorm) {
-                // Soften rain overcast so Day + Rain keeps crisp unit/building readability
-                sky_amb = Vec3{0.34f, 0.46f, 0.62f};
-                amb_str = 0.50f;
-                sun_col = Vec3{1.38f, 1.28f, 1.12f};
-            } else if (wt == WeatherType::Blizzard) {
-                sky_amb = Vec3{0.44f, 0.54f, 0.68f};
-                amb_str = 0.52f;
-                sun_col = Vec3{1.32f, 1.36f, 1.44f};
-            } else if (wt == WeatherType::Fog) {
-                sky_amb = Vec3{0.38f, 0.44f, 0.50f};
-                amb_str = 0.48f;
-                sun_col = Vec3{1.36f, 1.26f, 1.06f};
-            }
-            if (is_night) {
-                sky_amb = Vec3{0.18f, 0.26f, 0.46f};
-                amb_str = 0.36f;
-                sun_col = Vec3{0.82f, 0.88f, 1.08f};
-            }
+            if (wt == WeatherType::Rainstorm)     { sky_amb = {0.34f, 0.46f, 0.62f}; amb_str = 0.50f; sun_col = {1.38f, 1.28f, 1.12f}; }
+            else if (wt == WeatherType::Blizzard) { sky_amb = {0.44f, 0.54f, 0.68f}; amb_str = 0.52f; sun_col = {1.32f, 1.36f, 1.44f}; }
+            else if (wt == WeatherType::Fog)      { sky_amb = {0.38f, 0.44f, 0.50f}; amb_str = 0.48f; sun_col = {1.36f, 1.26f, 1.06f}; }
+            if (is_night)                         { sky_amb = {0.18f, 0.26f, 0.46f}; amb_str = 0.36f; sun_col = {0.82f, 0.88f, 1.08f}; }
             fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                                 time_sec, static_cast<float>(snap.tick), alpha,
                                 sky_amb, amb_str, sun_col);
-            set_sun(*uniforms, is_night ? 26.0f : 34.0f, 228.0f);
+            set_sun(*uniforms, is_night ? 26.0f : 38.0f, 228.0f);
+            uniforms->sun_dir[3] = is_night ? 0.55f : 1.15f;
         }
-        uniforms->sun_dir[3] = 1.0f;
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
 
@@ -615,6 +602,13 @@ int main(int argc, char** argv) {
         }
 
         lighting.update(*uniforms, cam, LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW);
+        if (snap.day_phase >= 2u) {
+            const float s[3]{0.18f, 0.24f, 0.38f}, g[3]{0.11f, 0.12f, 0.15f};
+            lighting.set_ambient(s, 0.45f, g);
+        } else {
+            const float s[3]{0.48f, 0.64f, 0.84f}, g[3]{0.26f, 0.24f, 0.19f};
+            lighting.set_ambient(s, 0.82f, g);
+        }
         lighting.render_shadows(entity_renderer, shader_lib);
 
         glDepthMask(GL_TRUE);
@@ -638,15 +632,15 @@ int main(int argc, char** argv) {
             ParticleSpawn ev_buf[256]{};
             const u32 ev_n = bridge::SimBridge::translate_events_to_vfx(snap.events, ev_buf, 256u);
             for (u32 i = 0u; i < ev_n; ++i) vfx_spawns.push_back(ev_buf[i]);
-            last_vfx_tick = snap.tick;
-        }
-        if (snap.projectile_count > 0u) {
-            ParticleSpawn tr_buf[512]{};
-            const u32 tr_n = bridge::SimBridge::emit_projectile_tracers(snap, tr_buf, 512u);
-            for (u32 i = 0u; i < tr_n; ++i) {
-                tr_buf[i].pos[1] += sampler.height_m(tr_buf[i].pos[0], tr_buf[i].pos[2]) + 1.2f;
-                vfx_spawns.push_back(tr_buf[i]);
+            if (snap.projectile_count > 0u) {
+                ParticleSpawn tr_buf[512]{};
+                const u32 tr_n = bridge::SimBridge::emit_projectile_tracers(snap, tr_buf, 512u);
+                for (u32 i = 0u; i < tr_n; ++i) {
+                    tr_buf[i].pos[1] += sampler.height_m(tr_buf[i].pos[0], tr_buf[i].pos[2]) + 1.5f;
+                    vfx_spawns.push_back(tr_buf[i]);
+                }
             }
+            last_vfx_tick = snap.tick;
         }
         // Sprint 4: Living world VFX (construction dust/sparks, damaged building smoke/fire, ship wakes)
         if ((frame_count % 6u) == 0u) {

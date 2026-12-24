@@ -148,11 +148,11 @@ void main() {
     float meadow_w    = smoothstep(2.0, 4.8, v_world.y) * (1.0 - smoothstep(325.0, 385.0, v_world.y + h_jit));
     float alpine_w    = smoothstep(345.0, 400.0, v_world.y + h_jit * 0.85);
 
-    vec3 deep_emerald = vec3(0.052, 0.118, 0.046);
-    vec3 lush_meadow  = vec3(0.088, 0.188, 0.068);
-    vec3 clover_patch = vec3(0.128, 0.228, 0.082);
-    vec3 warm_moss    = vec3(0.112, 0.178, 0.062);
-    vec3 rich_soil    = vec3(0.138, 0.112, 0.062);
+    vec3 deep_emerald = vec3(0.072, 0.155, 0.062);
+    vec3 lush_meadow  = vec3(0.118, 0.240, 0.088);
+    vec3 clover_patch = vec3(0.165, 0.285, 0.105);
+    vec3 warm_moss    = vec3(0.148, 0.228, 0.082);
+    vec3 rich_soil    = vec3(0.175, 0.142, 0.082);
 
     vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
     meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);

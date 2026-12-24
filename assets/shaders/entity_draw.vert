@@ -83,6 +83,14 @@ void main() {
         dot(part_r2, pos4)
     );
 
+    // Gentle canopy wind sway for neutral props above ground-anchored height
+    if ((flags & 128u) != 0u && model_id >= 54u && model_id <= 56u && u_time_p.x > 0.0 && posed_pos.y > 1.2) {
+        float sway_h = clamp((posed_pos.y - 1.2) * 0.28, 0.0, 1.0);
+        float phase = u_time_p.x * 1.45 + pos.x * 0.17 + pos.z * 0.13;
+        posed_pos.x += sin(phase) * 0.08 * sway_h;
+        posed_pos.z += cos(phase * 0.77) * 0.05 * sway_h;
+    }
+
     vec4 world_p = entity_model_matrix(pos, yaw, scale) * vec4(posed_pos, 1.0);
     v_world_pos = world_p.xyz;
 

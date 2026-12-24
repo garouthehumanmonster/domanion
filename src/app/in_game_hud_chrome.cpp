@@ -176,9 +176,10 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
         const float tx = (static_cast<float>(win_w) - tw) * 0.5f;
         const float ty = TOP_BAR_H + 10.0f;
         const float ta = std::clamp(ctx.toast.ttl_sec, 0.0f, 1.0f);
-        hud_gfx.rect(tx, ty, tw, 28.0f, Vec4{0.06f, 0.08f, 0.12f, 0.88f * ta});
-        hud_gfx.rect_outline(tx, ty, tw, 28.0f, 1.5f, Vec4{ctx.toast.color.x, ctx.toast.color.y, ctx.toast.color.z, 0.90f * ta});
-        hud_gfx.text(tx + 14.0f, ty + 8.0f, 1.5f, Vec4{ctx.toast.color.x, ctx.toast.color.y, ctx.toast.color.z, ta}, ctx.toast.text);
+        hud_gfx.bevel_panel(tx, ty, tw, 28.0f, Vec4{0.055f, 0.048f, 0.036f, 0.92f * ta}, 0.045f, 0.14f);
+        const Vec4 tbar_c{ctx.toast.color.x, ctx.toast.color.y, ctx.toast.color.z, 0.90f * ta};
+        hud_gfx.rect(tx + 7.0f, ty + 2.0f, tw - 14.0f, 2.0f, tbar_c);
+        hud_gfx.text(tx + 14.0f, ty + 8.0f, 1.5f, Vec4{0.96f, 0.90f, 0.72f, ta}, ctx.toast.text);
     }
 
     // 7i. Bottom-Center Selection / Placement Card with MSDF Portrait Emblem
@@ -192,8 +193,7 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
         const float emb_x = sel_x + 10.0f;
         const float emb_y = sel_y + 10.0f;
         const float emb_sz = 42.0f;
-        hud_gfx.rect(emb_x, emb_y, emb_sz, emb_sz, Vec4{0.09f, 0.11f, 0.15f, 0.96f});
-        hud_gfx.rect_outline(emb_x, emb_y, emb_sz, emb_sz, 1.5f, Vec4{0.74f, 0.60f, 0.30f, 0.90f});
+        hud_gfx.bevel_panel(emb_x, emb_y, emb_sz, emb_sz, Vec4{0.09f, 0.11f, 0.15f, 0.96f}, 0.045f, 0.09f);
         const float tx0 = emb_x + emb_sz + 12.0f;
 
         char sbuf[96]{};
@@ -353,8 +353,7 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                     u32 drawn = 0u;
                     for (u16 a = 0u; a < ARCHETYPE_COUNT && drawn < 6u; ++a) {
                         if (arch_counts[a] == 0u) continue;
-                        hud_gfx.rect(cx, sel_y + 9.0f, card_w, card_h, Vec4{0.08f, 0.11f, 0.16f, 0.94f});
-                        hud_gfx.rect_outline(cx, sel_y + 9.0f, card_w, card_h, 1.2f, Vec4{0.72f, 0.60f, 0.32f, 0.88f});
+                        hud_gfx.bevel_panel(cx, sel_y + 9.0f, card_w, card_h, Vec4{0.08f, 0.11f, 0.16f, 0.94f}, 0.045f, 0.09f);
                         hud_gfx.icon(cx + 5.0f, sel_y + 13.0f, 20.0f, unit_archetype_icon(a), Vec4{0.92f, 0.94f, 0.98f, 1.0f});
                         char cbuf[16]{};
                         std::snprintf(cbuf, sizeof(cbuf), "x%u", arch_counts[a]);
@@ -457,6 +456,10 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
             btn.accent   = (slot.action == bridge::CommandCardAction::AdvanceAge ||
                             slot.action == bridge::CommandCardAction::LaunchNuke);
             hud_gfx.draw_button(btn);
+            if (slot.action != bridge::CommandCardAction::None && (btn.active || (hover && btn.enabled) || btn.accent)) {
+                const Vec4 rim = (btn.active || (hover && btn.enabled)) ? ui_theme::EMERALD : ui_theme::ACCENT;
+                hud_gfx.rect(bx + 6.0f, by + 2.0f, cell_w - 12.0f, 2.0f, rim);
+            }
 
             if (hover && slot.action != bridge::CommandCardAction::None) {
                 hovered_slot = static_cast<i32>(idx);

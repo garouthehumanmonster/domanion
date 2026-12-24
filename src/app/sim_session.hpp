@@ -27,6 +27,7 @@ struct SimFrameOutput {
     static constexpr u32 MAX_CRATERS = 32u;
     PendingCrater craters[MAX_CRATERS]{};
     u32           crater_count{0u};
+    u8            pending_shake{0u}; // 0=none, 1=ArtilleryImpact, 3=Nuke
     bool          published{false};
 };
 

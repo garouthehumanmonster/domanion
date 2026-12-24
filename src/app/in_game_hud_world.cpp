@@ -32,6 +32,11 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
     const bool marks_ready = ctx.marks_ready;
     const int player_nation = ctx.player_nation;
     constexpr float TOP_BAR_H = TOP_BAR_HEIGHT;
+    const auto& mm = ctx.minimap_rect;
+    auto in_minimap = [&](float px, float py, float pad_x = 8.0f) -> bool {
+        return px >= mm.x - pad_x && px <= mm.x + mm.w + pad_x &&
+               py >= mm.y - 8.0f && py <= mm.y + mm.h + 8.0f;
+    };
 
     // 7a. World Resource Node markers — strictly FoW-gated + crisp dark translucent pills
     for (u32 r = 0u; r < snap.resource_node_count; ++r) {
@@ -41,7 +46,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         const float wy = sampler.height_m(rn.x, rn.z) + 2.5f;
         float sx = 0.0f, sy = 0.0f;
         if (!project_world_to_screen(last_vp, rn.x, wy, rn.z, win_w, win_h, sx, sy)) continue;
-        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H + 14.0f || sy > win_h - 40.0f) continue;
+        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H + 14.0f || sy > win_h - 40.0f || in_minimap(sx, sy, 48.0f)) continue;
 
         const char* lbl = "TIMBER";
         Vec4 col{0.58f, 0.96f, 0.48f, 1.00f};
@@ -100,7 +105,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
                     const float ry = sampler.height_m(rx, rz) + 0.35f;
                     float sx = 0.0f, sy = 0.0f;
                     if (project_world_to_screen(last_vp, rx, ry, rz, win_w, win_h, sx, sy) &&
-                        sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h) {
+                        sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h && !in_minimap(sx, sy)) {
                         hud_gfx.ring(sx, sy, 4.5f, 2.6f, 1.5f, 0.45f, Vec4{0.96f, 0.80f, 0.32f, 0.55f});
                     }
                 }
@@ -112,7 +117,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             const float gy = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]) + 3.0f;
             float sx = 0.0f, sy = 0.0f;
             if (project_world_to_screen(last_vp, inst.pos_curr[0], gy, inst.pos_curr[2], win_w, win_h, sx, sy) &&
-                sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h) {
+                sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h && !in_minimap(sx, sy)) {
                 draw_text_shadow(hud_gfx, sx - 16.0f, sy - 22.0f, 0.95f, Vec4{0.98f, 0.84f, 0.28f, 0.92f}, "TRADE");
             }
         }
@@ -128,7 +133,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             const float gz = inst.pos_curr[2];
             const float gy = sampler.height_m(gx, gz) + 0.38f;
             float cx = 0.0f, cy = 0.0f, ex = 0.0f, ey = 0.0f;
-            if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy)) {
+            if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy) && !in_minimap(cx, cy)) {
                 const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
                 if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(GENERAL_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
                     const float rx = std::clamp(std::fabs(ex - cx), 28.0f, 185.0f);
@@ -143,7 +148,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             const float gz = inst.pos_curr[2];
             const float gy = sampler.height_m(gx, gz) + 0.35f;
             float cx = 0.0f, cy = 0.0f, ex = 0.0f, ey = 0.0f;
-            if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy)) {
+            if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy) && !in_minimap(cx, cy)) {
                 const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
                 if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(SUPPLY_WAGON_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
                     const float rx = std::clamp(std::fabs(ex - cx), 30.0f, 195.0f);
@@ -168,7 +173,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
                 const float gy = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]) + 3.2f;
                 float sx = 0.0f, sy = 0.0f;
                 if (project_world_to_screen(last_vp, inst.pos_curr[0], gy, inst.pos_curr[2], win_w, win_h, sx, sy) &&
-                    sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h) {
+                    sx >= 0.0f && sx <= win_w && sy >= TOP_BAR_H && sy <= win_h && !in_minimap(sx, sy)) {
                     if (supplied) {
                         draw_text_shadow(hud_gfx, sx - 12.0f, sy - 26.0f, 1.0f, Vec4{0.35f, 0.95f, 1.0f, 0.92f}, "SUP");
                     } else {
@@ -191,7 +196,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         const float gy_sel = sampler.height_m(inst.pos_curr[0], inst.pos_curr[2]);
         float sx = 0.0f, sy = 0.0f;
         if (!project_world_to_screen(last_vp, inst.pos_curr[0], gy_sel + 0.18f, inst.pos_curr[2], win_w, win_h, sx, sy)) continue;
-        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H || sy > win_h + 40.0f) continue;
+        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H || sy > win_h + 40.0f || in_minimap(sx, sy)) continue;
 
         const u32 arch_ui = inst.model();
         const float world_r = (arch_ui == 100u) ? 7.5f
@@ -255,7 +260,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         const float wy = sampler.height_m(bi.x, bi.z) + (is_city ? 16.0f : 5.0f);
         float sx = 0.0f, sy = 0.0f;
         if (!project_world_to_screen(last_vp, bi.x, wy, bi.z, win_w, win_h, sx, sy)) continue;
-        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H + 14.0f || sy > win_h - 20.0f) continue;
+        if (sx < -60.0f || sx > win_w + 60.0f || sy < TOP_BAR_H + 14.0f || sy > win_h - 20.0f || in_minimap(sx, sy)) continue;
 
         if (is_city && bi.completed != 0u) {
             const u32 pid = bi.player_id;

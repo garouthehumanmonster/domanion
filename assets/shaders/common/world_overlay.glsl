@@ -77,17 +77,19 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     float fill_w      = ov_p0.y * mix(0.92, 1.05, edge_band);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.20) * inside_mask);
 
-    // Slim cartographic border line: centered at 1.25*s so E - 1.5m stays inside core (delta >= 30)
-    float sd_center = 1.25 * s;
+    // Slim cartographic border line: centered at 1.35*s so E - 1.5m stays inside core (delta >= 30)
+    float sd_center = 1.35 * s;
     float d = abs(sd_smooth - sd_center);
-    float half_core = clamp(ov_p0.z * 0.72, 0.90, 1.40) * s;
+    float half_core = clamp(ov_p0.z * 0.45, 0.55, 0.90) * s;
     float aa = max(fwidth(sd_smooth) * 0.80, 0.14 * s);
     float outer_rim = 1.0 - smoothstep(half_core + 0.22 * s - aa, half_core + 0.56 * s + aa, d);
     float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
+    float inner_glow = smoothstep(0.0, 1.5 * s, sd_smooth) * (1.0 - smoothstep(1.5 * s, 9.0 * s, sd_smooth));
 
-    // Subtle ink keyline + crisp faction color (20% slimmer than old ribbon)
-    col = mix(col, col * 0.44, clamp(outer_rim * 0.52, 0.0, 0.52));
-    col = mix(col, oc * 1.04, clamp(core_line * 0.86, 0.0, 0.86));
+    // Soft ink keyline + subtle inner tint + crisp faction color
+    col = mix(col, col * 0.62, clamp(outer_rim * 0.32, 0.0, 0.32));
+    col = mix(col, oc * 0.95, clamp(inner_glow * 0.22, 0.0, 0.22));
+    col = mix(col, oc * 1.04, clamp(core_line * 0.84, 0.0, 0.84));
     return col;
 }
 

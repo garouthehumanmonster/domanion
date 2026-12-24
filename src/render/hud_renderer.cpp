@@ -276,14 +276,22 @@ void HudRenderer::line(float x0, float y0, float x1, float y1, float thickness, 
     }
 }
 
+void HudRenderer::bevel_panel(float x, float y, float w, float h, Vec4 fill, float bevel_w, float chamfer) noexcept {
+    if (w <= 0.0f || h <= 0.0f) return;
+    HudQuad q{};
+    q.rect[0]  = x;      q.rect[1]  = y;      q.rect[2]  = w;        q.rect[3]  = h;
+    q.uv[0]    = -3.0f;  q.uv[1]    = 0.0f;   q.uv[2]    = bevel_w;  q.uv[3]    = chamfer;
+    q.color[0] = fill.x; q.color[1] = fill.y; q.color[2] = fill.z;   q.color[3] = fill.w;
+    push_quad(q);
+}
+
 void HudRenderer::panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px) noexcept {
     if (w <= 0.0f || h <= 0.0f) return;
-    // Soft outer drop-shadow for crisp Rise of Nations panel separation
     rect(x + 2.0f, y + 3.0f, w, h, {0.02f, 0.03f, 0.05f, bg.w * 0.48f});
-    rect(x, y, w, h, bg);
-    // Subtle top bevel highlight
-    rect(x + border_px, y + border_px, w - 2.0f * border_px, 1.0f, {0.95f, 0.88f, 0.72f, 0.16f});
-    rect_outline(x, y, w, h, border_px, border);
+    bevel_panel(x, y, w, h, bg, 0.035f, 0.08f);
+    if (border_px > 0.0f && border.w > 0.01f) {
+        rect_outline(x, y, w, h, border_px, border);
+    }
 }
 
 void HudRenderer::ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept {
@@ -433,12 +441,10 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
         }
     }
 
-    rect(btn.x, btn.y, btn.w, btn.h, bg);
-    if (btn.enabled) {
-        rect(btn.x + 1.0f, btn.y + 1.0f, btn.w - 2.0f, 1.0f,
-             btn.hovered ? Vec4{1.0f, 0.96f, 0.84f, 0.24f} : Vec4{1.0f, 1.0f, 1.0f, 0.07f});
+    bevel_panel(btn.x, btn.y, btn.w, btn.h, bg, 0.045f, 0.09f);
+    if (btn.active || btn.hovered || !btn.enabled) {
+        rect(btn.x + 2.0f, btn.y + 1.0f, btn.w - 4.0f, (btn.active || btn.hovered) ? 1.5f : 1.0f, border);
     }
-    rect_outline(btn.x, btn.y, btn.w, btn.h, (btn.hovered || btn.active) ? 1.5f : 1.0f, border);
 
     const bool has_art  = (btn.art_cell < HUD_ART_CELLS) && has_art_icons();
     const bool has_icon = !has_art && (btn.icon_idx < 32u) && has_msdf_atlas();

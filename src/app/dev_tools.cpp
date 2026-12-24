@@ -175,10 +175,10 @@ void draw_debug_overlay(HudRenderer& hud_gfx, const DebugOverlayContext& ctx) {
         const float fz = wz + std::cos(inst.yaw_curr) * 5.0f;
         float fsx = 0.0f, fsy = 0.0f;
         if (project_world_to_screen(ctx.vp, fx, wy, fz, ctx.win_w, ctx.win_h, fsx, fsy)) {
-            hud_gfx.rect(fsx - 2.0f, fsy - 2.0f, 4.0f, 4.0f, Vec4{1.0f, 0.92f, 0.32f, 0.90f});
+            hud_gfx.line(sx, sy, fsx, fsy, 1.2f, Vec4{1.0f, 0.92f, 0.32f, 0.65f});
         }
 
-        if (is_sel || drawn < 32u) {
+        if (is_sel) {
             char tag[24]{};
             std::snprintf(tag, sizeof(tag), "A%u %u%%", arch, static_cast<unsigned>(std::clamp(inst.hp, 0.0f, 1.0f) * 100.0f));
             draw_text_shadow(hud_gfx, sx - 16.0f, sy - 20.0f, 0.80f, col, tag);

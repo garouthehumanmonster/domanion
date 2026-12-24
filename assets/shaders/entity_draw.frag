@@ -45,11 +45,11 @@ void main() {
     if (!is_prop) {
         vec3 owner_c = K_OWNER_PALETTE[v_owner];
         float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-        float lifted_luma = mix(luma_a, max(luma_a, 0.14), 0.35);
-        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.50, 1.20);
-        float team_weight = mix(0.36, 0.20, smoothstep(0.42, 0.82, luma_a));
+        float lifted_luma = mix(luma_a, max(luma_a, 0.22), 0.55);
+        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.65, 1.35);
+        float team_weight = mix(0.46, 0.26, smoothstep(0.42, 0.82, luma_a));
         albedo = mix(albedo, owner_preserved, team_weight);
-        albedo = clamp(mix(vec3(luma_a), albedo, 1.16), vec3(0.02), vec3(1.0));
+        albedo = clamp(mix(vec3(luma_a), albedo, 1.24), vec3(0.02), vec3(1.0));
     } else {
         albedo = clamp(mix(vec3(luma_a), albedo, 1.12), vec3(0.015), vec3(1.0));
     }
@@ -95,13 +95,17 @@ void main() {
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
     vec3 color = pbr_shade(albedo, rough, metal, ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
     // Dialed-back rim + shadow bounce (reduced on props so trees stay deep pine/oak, not clay)
-    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.6);
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.2);
     float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
     vec3 rim_tint = mix(u_ambient_sky.rgb * 0.95, u_sun_color.rgb * 0.60, sun_facing * 0.65);
     float unit_k = is_prop ? 0.30 : 1.0;
-    color += albedo * u_ambient_ground.rgb * (0.04 * unit_k * ao);
-    color += rim_tint * (0.16 * unit_k * rim * ao);
+    color += albedo * u_ambient_ground.rgb * (0.08 * unit_k * ao);
+    color += rim_tint * (0.28 * unit_k * rim * ao);
     color += albedo * emissive * 2.0;
+    // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
+    if ((v_flags & 1u) != 0u && !is_prop) {
+        color += vec3(0.42, 0.92, 0.56) * (0.34 * rim);
+    }
 #else
     vec3 L = u_sun_dir.xyz;
     float NdotL = max(dot(world_n, L), 0.0);
@@ -120,7 +124,7 @@ void main() {
 
     // 6. FLAG_HIT_FLASH (bit 1)
     if ((v_flags & 2u) != 0u) {
-        color = mix(color, vec3(1.0), 0.5);
+        color = mix(color, vec3(1.25, 0.98, 0.74), 0.52);
     }
 
     // 7. Distance fog

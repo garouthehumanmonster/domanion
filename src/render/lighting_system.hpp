@@ -27,6 +27,7 @@ public:
 
     bool init(VramLedger& ledger, ShaderLibrary& shaders) noexcept;
     void update(const FrameUniforms& fu, const CameraRts& cam, u32 flags = LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW) noexcept;
+    void set_ambient(const float sky_rgb[3], float sky_intensity, const float ground_rgb[3]) noexcept;
     void render_shadows(EntityRenderer& entity_renderer, const ShaderLibrary& shaders) noexcept;
 
     void bind(u32 height_tex_id = 0) const noexcept;

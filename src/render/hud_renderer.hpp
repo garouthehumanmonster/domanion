@@ -82,6 +82,7 @@ public:
     void rect_outline(float x, float y, float w, float h, float thickness, Vec4 color) noexcept;
     void line(float x0, float y0, float x1, float y1, float thickness, Vec4 color) noexcept;
     void panel(float x, float y, float w, float h, Vec4 bg, Vec4 border, float border_px = 1.5f) noexcept;
+    void bevel_panel(float x, float y, float w, float h, Vec4 fill, float bevel_w = 0.04f, float chamfer = 0.08f) noexcept;
     void ring(float cx, float cy, float rx, float ry, float thickness_px, float fill_alpha, Vec4 color) noexcept;
     void icon(float x, float y, float size, u32 icon_idx, Vec4 color) noexcept;
     bool load_art_textures(VramLedger& ledger, const char* icons_ppm_path, const char* title_ppm_path) noexcept;

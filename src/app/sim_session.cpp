@@ -85,7 +85,16 @@ SimFrameOutput step_simulation_frame(
     }
 
     sim_bridge.extract_and_publish(world.state(), &hud.selection(), world.compute_state_hash());
-    sfx_mixer.consume_events(sim_bridge.front().events, cam_x, cam_z);
+    const auto& ev_ring = sim_bridge.front().events;
+    sfx_mixer.consume_events(ev_ring, cam_x, cam_z);
+    const u32 ev_cnt = std::min(ev_ring.count, bridge::BRIDGE_MAX_EVENTS);
+    for (u32 i = 0u; i < ev_cnt; ++i) {
+        const bridge::SimEvent& ev = ev_ring.events[i];
+        if (ev.type != bridge::SimEventType::Explosion) continue;
+        const float dx = ev.pos[0] - cam_x, dz = ev.pos[2] - cam_z;
+        if (ev.magnitude >= 5.0f) out.pending_shake = 3u;
+        else if ((dx * dx + dz * dz) <= 320.0f * 320.0f && out.pending_shake < 1u) out.pending_shake = 1u;
+    }
     out.published = true;
     return out;
 }

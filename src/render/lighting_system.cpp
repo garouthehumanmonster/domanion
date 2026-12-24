@@ -69,6 +69,21 @@ void LightingSystem::update(const FrameUniforms& fu, const CameraRts& cam, u32 f
     }
 }
 
+void LightingSystem::set_ambient(const float sky_rgb[3], float sky_intensity, const float ground_rgb[3]) noexcept {
+    cpu_ubo_.ambient_sky[0] = sky_rgb[0];
+    cpu_ubo_.ambient_sky[1] = sky_rgb[1];
+    cpu_ubo_.ambient_sky[2] = sky_rgb[2];
+    cpu_ubo_.ambient_sky[3] = sky_intensity;
+    cpu_ubo_.ambient_ground[0] = ground_rgb[0];
+    cpu_ubo_.ambient_ground[1] = ground_rgb[1];
+    cpu_ubo_.ambient_ground[2] = ground_rgb[2];
+    cpu_ubo_.ambient_ground[3] = 0.0f;
+    if (lighting_ubo_.id() != 0) {
+        glNamedBufferSubData(lighting_ubo_.id(), static_cast<GLintptr>(offsetof(LightingUbo, ambient_sky)),
+                             32, &cpu_ubo_.ambient_sky[0]);
+    }
+}
+
 void LightingSystem::bind(u32 height_tex_id) const noexcept {
     if (shadow_map_.id() != 0) {
         glBindTextureUnit(TEX_SHADOW_MAP, shadow_map_.id());

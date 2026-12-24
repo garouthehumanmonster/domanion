@@ -46,7 +46,7 @@ void draw_tech_modal(HudRenderer& hud_gfx,
         if (pos == 0u) std::snprintf(buf, cap, "FREE");
     };
 
-    auto draw_tech_tile = [&](u8 tid, const UiRect& r, bool is_future) {
+    auto draw_tech_tile = [&](u8 tid, const UiRect& r, bool is_future, Vec4 track_col) {
         const TechSpec& ts = get_tech_spec(tid);
         const bool unlocked = ((pmask & (1ull << tid)) != 0ull);
         const bool prereq_ok = ((pmask & ts.prereq_mask) == ts.prereq_mask) && (snap.player_age[0] >= ts.min_age);
@@ -55,11 +55,11 @@ void draw_tech_modal(HudRenderer& hud_gfx,
         const Vec4 bg = unlocked ? Vec4{0.07f, 0.19f, 0.13f, 0.96f}
                       : (prereq_ok ? (hov ? ui_theme::HOVER : ui_theme::ELEVATED)
                                    : Vec4{0.04f, 0.048f, 0.072f, 0.90f});
-        const Vec4 bd = unlocked ? ui_theme::EMERALD
-                      : (prereq_ok ? (hov ? ui_theme::ACCENT : ui_theme::BORDER_HI)
-                                   : ui_theme::BORDER);
-        hud_gfx.rect(r.x, r.y, r.w, r.h, bg);
-        hud_gfx.rect_outline(r.x, r.y, r.w, r.h, (hov || unlocked) ? 1.5f : 1.0f, bd);
+        const Vec4 top_col = unlocked ? ui_theme::EMERALD
+                           : (prereq_ok ? (hov ? ui_theme::ACCENT : track_col)
+                                        : Vec4{track_col.x, track_col.y, track_col.z, 0.30f});
+        hud_gfx.bevel_panel(r.x, r.y, r.w, r.h, bg, 0.032f, 0.08f);
+        hud_gfx.rect(r.x + 7.0f, r.y + 2.0f, r.w - 14.0f, (hov || unlocked) ? 3.0f : 2.0f, top_col);
 
         draw_text_shadow(hud_gfx, r.x + 8.0f, r.y + 8.0f, 0.98f,
                          unlocked ? Vec4{0.72f, 1.0f, 0.80f, 1.0f} : (prereq_ok ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED),
@@ -98,22 +98,28 @@ void draw_tech_modal(HudRenderer& hud_gfx,
             const UiRect& cr = tech_lay.track_cells[tr][tier];
             if (tier > 0u) {
                 const bool prev_done = ((pmask & (1ull << (tr * 4u + tier - 1u))) != 0ull);
-                hud_gfx.rect(cr.x + cr.w * 0.5f, cr.y - 7.0f, 2.0f, 7.0f,
+                const float cx = cr.x + cr.w * 0.5f - 1.25f;
+                hud_gfx.rect(cx, cr.y - 7.0f, 2.5f, 7.0f,
                              prev_done ? ui_theme::EMERALD : ui_theme::BORDER_HI);
+                if (prev_done) {
+                    hud_gfx.rect(cx + 0.75f, cr.y - 7.0f, 1.0f, 7.0f,
+                                 Vec4{ui_theme::ACCENT.x, ui_theme::ACCENT.y, ui_theme::ACCENT.z, 0.55f});
+                }
             }
-            draw_tech_tile(static_cast<u8>(tr * 4u + tier), cr, false);
+            draw_tech_tile(static_cast<u8>(tr * 4u + tier), cr, false, K_TRACK_COLS[tr]);
         }
     }
     hud_gfx.rect(tech_lay.panel.x + 16.0f, tech_lay.panel.y + 382.0f, tech_lay.panel.w - 32.0f, 1.0f, ui_theme::BORDER);
-    draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 390.0f, 1.16f, Vec4{0.84f, 0.72f, 1.0f, 1.0f},
+    const Vec4 future_col{0.84f, 0.72f, 1.0f, 1.0f};
+    draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 390.0f, 1.16f, future_col,
                      "AGE VIII FUTURE TECHNOLOGIES (INFORMATION AGE)");
     for (u32 ft = 0u; ft < 4u; ++ft) {
-        draw_tech_tile(static_cast<u8>(16u + ft), tech_lay.future_cells[ft], true);
+        draw_tech_tile(static_cast<u8>(16u + ft), tech_lay.future_cells[ft], true, future_col);
     }
     draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 488.0f, 1.06f, ui_theme::ACCENT,
                      "BUILDING INTERNAL UPGRADES (GRANARY / LUMBER MILL / SMELTER / REFINERY)");
     for (u32 bt = 0u; bt < 4u; ++bt) {
-        draw_tech_tile(static_cast<u8>(20u + bt), tech_lay.internal_cells[bt], false);
+        draw_tech_tile(static_cast<u8>(20u + bt), tech_lay.internal_cells[bt], false, ui_theme::ACCENT);
     }
 }
 
@@ -148,10 +154,10 @@ void draw_post_match_modal(HudRenderer& hud_gfx,
     for (u32 p = 0u; p < static_cast<u32>(active_players) && p < MAX_PLAYERS; ++p) {
         const float ry = post_lay.panel.y + 118.0f + static_cast<float>(p) * 46.0f;
         const bool p_won = (snap.winner_player_id == p);
-        hud_gfx.rect(post_lay.panel.x + 22.0f, ry, post_lay.panel.w - 44.0f, 38.0f,
-                     p_won ? Vec4{0.07f, 0.18f, 0.12f, 0.94f} : ui_theme::ELEVATED);
-        hud_gfx.rect_outline(post_lay.panel.x + 22.0f, ry, post_lay.panel.w - 44.0f, 38.0f, 1.0f,
-                             p_won ? ui_theme::EMERALD : ui_theme::BORDER);
+        const Vec4 row_bg  = p_won ? Vec4{0.07f, 0.18f, 0.12f, 0.94f} : ui_theme::ELEVATED;
+        const Vec4 row_acc = p_won ? ui_theme::EMERALD : (p == 0u ? ui_theme::ACCENT : ui_theme::BORDER_HI);
+        hud_gfx.bevel_panel(post_lay.panel.x + 22.0f, ry, post_lay.panel.w - 44.0f, 38.0f, row_bg, 0.025f, 0.06f);
+        hud_gfx.rect(post_lay.panel.x + 25.0f, ry + 5.0f, 3.0f, 28.0f, row_acc);
         const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
         char erow[128]{};
         std::snprintf(erow, sizeof(erow), "P%u %-10s%-5s   %u      %4u    %4.1f%%    %u/%u     %u",
@@ -199,8 +205,10 @@ void draw_diplo_modal(HudRenderer& hud_gfx,
         const auto& dr = diplo_lay.rows[p];
         const u8 dip = static_cast<u8>((snap.diplomacy_row[0] >> (p * 2u)) & 3u);
         const float tpct = (static_cast<float>(snap.player_territory_cells[p]) / static_cast<float>(bridge::BRIDGE_OVERLAY_CELLS)) * 100.0f;
-        hud_gfx.rect(dr.row_bg.x, dr.row_bg.y, dr.row_bg.w, dr.row_bg.h, ui_theme::ELEVATED);
-        hud_gfx.rect_outline(dr.row_bg.x, dr.row_bg.y, dr.row_bg.w, dr.row_bg.h, 1.0f, ui_theme::BORDER);
+        const Vec4 dip_acc = (p == 0u) ? ui_theme::EMERALD
+                           : (dip == 2u ? ui_theme::EMERALD : (dip == 1u ? Vec4{0.45f, 0.84f, 1.0f, 1.0f} : ui_theme::CRIMSON));
+        hud_gfx.bevel_panel(dr.row_bg.x, dr.row_bg.y, dr.row_bg.w, dr.row_bg.h, ui_theme::ELEVATED, 0.025f, 0.06f);
+        hud_gfx.rect(dr.row_bg.x + 4.0f, dr.row_bg.y + 5.0f, 3.0f, dr.row_bg.h - 10.0f, dip_acc);
 
         char row1[96]{}, row2[96]{};
         std::snprintf(row1, sizeof(row1), "P%u %-9s  |  AGE %u  |  SCORE %4u  |  %s",
@@ -252,9 +260,7 @@ void draw_senate_modal(HudRenderer& hud_gfx,
     draw_aoe_panel(hud_gfx, senate_lay.panel.x, senate_lay.panel.y, senate_lay.panel.w, senate_lay.panel.h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
     draw_text_shadow(hud_gfx, senate_lay.panel.x + 18.0f, senate_lay.panel.y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
                      "SENATE GOVERNMENT COUNCIL  [1..6 OR CLICK - F4 CLOSE]");
-    hud_gfx.rect(senate_lay.close_x.x, senate_lay.close_x.y, senate_lay.close_x.w, senate_lay.close_x.h, Vec4{0.48f, 0.16f, 0.16f, 0.95f});
-    hud_gfx.rect_outline(senate_lay.close_x.x, senate_lay.close_x.y, senate_lay.close_x.w, senate_lay.close_x.h, 1.5f, Vec4{1.0f, 0.42f, 0.38f, 0.95f});
-    draw_text_shadow(hud_gfx, senate_lay.close_x.x + 8.0f, senate_lay.close_x.y + 5.0f, 1.4f, Vec4{1.0f, 0.94f, 0.94f, 1.0f}, "X");
+    draw_close_x_btn(hud_gfx, senate_lay.close_x.x, senate_lay.close_x.y, mouse_x, mouse_y);
 
     struct GovCardInfo { GovernmentType gov; const char* name; const char* hk; const char* desc; };
     static const GovCardInfo K_GOV_CARDS[3][2] = {
@@ -279,6 +285,8 @@ void draw_senate_modal(HudRenderer& hud_gfx,
             gb.icon_idx = hud_gfx.has_art_icons() ? 0xFFFFFFFFu : 28u;
             gb.enabled = true; gb.active = is_active; gb.hovered = hov;
             hud_gfx.draw_button(gb);
+            hud_gfx.rect(cr.x + 1.0f, cr.y + 2.0f, 3.0f, cr.h - 4.0f,
+                         is_active ? ui_theme::EMERALD : (hov ? ui_theme::ACCENT : ui_theme::BORDER_HI));
             if (hud_gfx.has_art_icons()) {
                 hud_gfx.art_icon(cr.x + 10.0f, cr.y + 8.0f, 28.0f, render::HudArtCell::GovDespotism + era * 2u + side);
             }
@@ -369,8 +377,8 @@ void draw_lobby_modal(HudRenderer& hud_gfx,
     for (u32 ni = 0u; ni < static_cast<u32>(K_NUM_NATIONS); ++ni) {
         draw_lbtn(lobby_lay.nation_btns[ni], K_NATIONS[ni].tag, sel_nat == ni);
     }
-    hud_gfx.rect(lobby_lay.power_preview.x, lobby_lay.power_preview.y, lobby_lay.power_preview.w, lobby_lay.power_preview.h, ui_theme::CANVAS);
-    hud_gfx.rect_outline(lobby_lay.power_preview.x, lobby_lay.power_preview.y, lobby_lay.power_preview.w, lobby_lay.power_preview.h, 1.0f, ui_theme::ACCENT_DIM);
+    hud_gfx.bevel_panel(lobby_lay.power_preview.x, lobby_lay.power_preview.y, lobby_lay.power_preview.w, lobby_lay.power_preview.h, ui_theme::CANVAS, 0.025f, 0.06f);
+    hud_gfx.rect(lobby_lay.power_preview.x + 6.0f, lobby_lay.power_preview.y + 2.0f, lobby_lay.power_preview.w - 12.0f, 2.0f, ui_theme::ACCENT_DIM);
     draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 5.0f, 0.96f, ui_theme::ACCENT, K_NATION_POWERS[sel_nat]);
     draw_text_shadow(hud_gfx, lobby_lay.power_preview.x + 10.0f, lobby_lay.power_preview.y + 20.0f, 0.92f, ui_theme::TEXT_SEC, K_NATIONS[sel_nat].bonus_desc);
 

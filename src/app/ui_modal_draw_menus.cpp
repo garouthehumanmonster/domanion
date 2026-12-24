@@ -20,9 +20,9 @@ void draw_text_shadow(HudRenderer& g, float x, float y, float scale, Vec4 col, c
 }
 
 void draw_aoe_panel(HudRenderer& g, float x, float y, float w, float h, Vec4 accent, Vec4 bg) {
-    g.rect(x, y, w, h, bg);
-    g.rect(x + 1.0f, y + 1.0f, std::max(0.0f, w - 2.0f), 1.0f, accent);
-    g.rect_outline(x, y, w, h, 1.0f, ui_theme::BORDER);
+    g.rect(x + 2.0f, y + 3.0f, w, h, Vec4{0.015f, 0.020f, 0.035f, bg.w * 0.55f});
+    g.bevel_panel(x, y, w, h, bg, 0.025f, 0.05f);
+    g.rect(x + 6.0f, y + 1.0f, std::max(0.0f, w - 12.0f), 1.5f, accent);
 }
 
 void draw_close_x_btn(HudRenderer& g, float x, float y, float mx, float my) {
@@ -161,19 +161,59 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
     hud_gfx.panel(ctw_lay.close_x.x, ctw_lay.close_x.y, ctw_lay.close_x.w, ctw_lay.close_x.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
     draw_text_shadow(hud_gfx, ctw_lay.close_x.x + 8.0f, ctw_lay.close_x.y + 5.0f, 1.05f, ui_theme::TEXT_PRI, "X");
 
-    hud_gfx.panel(ctw_lay.map_rect.x, ctw_lay.map_rect.y, ctw_lay.map_rect.w, ctw_lay.map_rect.h, ui_theme::CANVAS, ui_theme::BORDER, 1.0f);
+    const float mx0 = ctw_lay.map_rect.x, my0 = ctw_lay.map_rect.y, mw = ctw_lay.map_rect.w, mh = ctw_lay.map_rect.h;
+    hud_gfx.rect(mx0, my0, mw, mh, Vec4{0.035f, 0.082f, 0.125f, 0.98f});
+    for (int gi = 1; gi < 6; ++gi) {
+        const float gx = mx0 + mw * (static_cast<float>(gi) / 6.0f);
+        hud_gfx.rect(gx, my0 + 4.0f, 1.0f, mh - 8.0f, Vec4{0.45f, 0.62f, 0.72f, 0.12f});
+    }
+    for (int gi = 1; gi < 4; ++gi) {
+        const float gy = my0 + mh * (static_cast<float>(gi) / 4.0f);
+        const bool eq = (gi == 2);
+        hud_gfx.rect(mx0 + 4.0f, gy, mw - 8.0f, eq ? 1.5f : 1.0f,
+                     eq ? Vec4{0.82f, 0.68f, 0.36f, 0.24f} : Vec4{0.45f, 0.62f, 0.72f, 0.12f});
+    }
+    // Stylized landmass silhouettes anchored to CTW_SPECS (0 new textures)
+    auto draw_land = [&](float lx, float ly, float lw, float lh) {
+        const float rx = mx0 + lx * mw, ry = my0 + ly * mh, rw = lw * mw, rh = lh * mh;
+        hud_gfx.rect(rx - 2.0f, ry - 2.0f, rw + 4.0f, rh + 4.0f, Vec4{0.10f, 0.20f, 0.25f, 0.65f});
+        hud_gfx.bevel_panel(rx, ry, rw, rh, Vec4{0.155f, 0.178f, 0.132f, 0.92f}, 0.04f, 0.12f);
+    };
+    draw_land(0.03f, 0.17f, 0.16f, 0.36f); // North America
+    draw_land(0.11f, 0.52f, 0.08f, 0.24f); // Central/South Americas tail
+    draw_land(0.24f, 0.09f, 0.12f, 0.14f); // British Isles
+    draw_land(0.17f, 0.27f, 0.40f, 0.38f); // Europe (Iberia, Gaul, Central Europe, Italy)
+    draw_land(0.29f, 0.67f, 0.26f, 0.25f); // North Africa / Nile Valley
+    draw_land(0.55f, 0.09f, 0.31f, 0.56f); // Eurasia (Steppe, Anatolia, Middle Kingdom)
+    draw_land(0.65f, 0.63f, 0.14f, 0.28f); // India
+    draw_land(0.87f, 0.24f, 0.08f, 0.22f); // Japan
+    // Minimal bottom-left compass rose
+    const float crx = mx0 + 34.0f, cry = my0 + mh - 34.0f;
+    hud_gfx.ring(crx, cry, 18.0f, 18.0f, 1.5f, 0.16f, Vec4{0.82f, 0.68f, 0.36f, 0.78f});
+    hud_gfx.rect(crx - 0.75f, cry - 14.0f, 1.5f, 28.0f, Vec4{0.88f, 0.74f, 0.40f, 0.72f});
+    hud_gfx.rect(crx - 14.0f, cry - 0.75f, 28.0f, 1.5f, Vec4{0.88f, 0.74f, 0.40f, 0.55f});
+    draw_text_shadow(hud_gfx, crx - 3.5f, cry - 26.0f, 0.80f, ui_theme::ACCENT, "N");
+    // Bronze double frame
+    hud_gfx.rect_outline(mx0, my0, mw, mh, 1.5f, ui_theme::ACCENT_DIM);
+    hud_gfx.rect_outline(mx0 + 4.0f, my0 + 4.0f, mw - 8.0f, mh - 8.0f, 1.0f, Vec4{0.78f, 0.63f, 0.30f, 0.32f});
 
     for (u8 a = 0u; a < bridge::CTW_NUM_TERRITORIES; ++a) {
         const auto& sa = bridge::ctw_territory_spec(a);
-        const float ax = ctw_lay.map_rect.x + sa.map_x * ctw_lay.map_rect.w;
-        const float ay = ctw_lay.map_rect.y + sa.map_y * ctw_lay.map_rect.h;
+        const float ax = mx0 + sa.map_x * mw;
+        const float ay = my0 + sa.map_y * mh;
         for (u8 b = static_cast<u8>(a + 1u); b < bridge::CTW_NUM_TERRITORIES; ++b) {
             if ((sa.adj_mask & static_cast<u16>(1u << b)) == 0u) continue;
             const auto& sb_t = bridge::ctw_territory_spec(b);
-            const float bx = ctw_lay.map_rect.x + sb_t.map_x * ctw_lay.map_rect.w;
-            const float by = ctw_lay.map_rect.y + sb_t.map_y * ctw_lay.map_rect.h;
-            const bool frontier = (ctw_state.owner[a] == ctw_state.player_nation) != (ctw_state.owner[b] == ctw_state.player_nation);
-            hud_gfx.line(ax, ay, bx, by, frontier ? 1.6f : 1.0f, frontier ? ui_theme::ACCENT_DIM : ui_theme::BORDER);
+            const float bx = mx0 + sb_t.map_x * mw;
+            const float by = my0 + sb_t.map_y * mh;
+            const bool a_mine = (ctw_state.owner[a] == ctw_state.player_nation);
+            const bool b_mine = (ctw_state.owner[b] == ctw_state.player_nation);
+            const bool frontier = (a_mine != b_mine);
+            const bool active_sel = frontier && (ui_state.ctw_selected_terr == a || ui_state.ctw_selected_terr == b);
+            const Vec4 rcol = active_sel ? Vec4{0.94f, 0.30f, 0.24f, 0.94f}
+                            : (frontier ? Vec4{0.92f, 0.74f, 0.30f, 0.90f}
+                            : (a_mine ? Vec4{0.78f, 0.64f, 0.28f, 0.52f} : Vec4{0.58f, 0.54f, 0.44f, 0.36f}));
+            hud_gfx.line(ax, ay, bx, by, frontier ? 3.2f : 2.4f, rcol);
         }
     }
     for (u8 ti = 0u; ti < bridge::CTW_NUM_TERRITORIES; ++ti) {
@@ -183,18 +223,25 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
         const bool invadable = bridge::ctw_can_invade(ctw_state, ti);
         const bool sel = (ui_state.ctw_selected_terr == ti);
         const bool hov = nr.contains(mouse_x, mouse_y);
-        const Vec4 bg = mine ? Vec4{0.19f, 0.16f, 0.08f, 0.96f}
-                      : (sel ? Vec4{0.14f, 0.24f, 0.18f, 0.98f}
-                      : (hov ? ui_theme::HOVER : ui_theme::ELEVATED));
-        const Vec4 bd = sel ? ui_theme::EMERALD
-                      : (mine ? ui_theme::ACCENT : (invadable ? Vec4{0.25f, 0.78f, 0.56f, 0.85f} : ui_theme::BORDER));
-        hud_gfx.panel(nr.x, nr.y, nr.w, nr.h, bg, bd, (sel || mine || invadable) ? 1.6f : 1.0f);
-        draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 5.0f, 0.82f, ui_theme::TEXT_PRI, ts.name);
+        const Vec4 bg = mine ? Vec4{0.20f, 0.16f, 0.08f, 0.96f}
+                      : (sel ? Vec4{0.12f, 0.23f, 0.17f, 0.98f}
+                      : (hov ? ui_theme::HOVER : Vec4{0.09f, 0.11f, 0.16f, 0.94f}));
+        const Vec4 strip = sel ? Vec4{1.0f, 0.88f, 0.36f, 1.0f}
+                         : (invadable ? ui_theme::EMERALD : (mine ? ui_theme::ACCENT : Vec4{0.52f, 0.44f, 0.30f, 0.65f}));
+        hud_gfx.rect(nr.x + 2.0f, nr.y + 3.0f, nr.w, nr.h, Vec4{0.01f, 0.02f, 0.03f, 0.55f});
+        hud_gfx.bevel_panel(nr.x, nr.y, nr.w, nr.h, bg, 0.045f, 0.10f);
+        if (invadable || sel) {
+            hud_gfx.rect_outline(nr.x, nr.y, nr.w, nr.h, sel ? 2.0f : 1.5f,
+                                 sel ? Vec4{1.0f, 0.88f, 0.36f, 1.0f} : ui_theme::EMERALD);
+        }
+        hud_gfx.rect(nr.x + 4.0f, nr.y + 1.0f, std::max(0.0f, nr.w - 8.0f), 3.0f, strip);
+        draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 6.0f, 0.80f, ui_theme::TEXT_PRI, ts.name);
+        hud_gfx.rect(nr.x + 6.0f, nr.y + 18.0f, std::max(0.0f, nr.w - 12.0f), 1.0f, Vec4{0.82f, 0.68f, 0.36f, 0.28f});
         char nsub[32]{};
         std::snprintf(nsub, sizeof(nsub), "%s [S%u]",
                       K_NATIONS[ctw_state.owner[ti] % K_NUM_NATIONS].name,
                       static_cast<unsigned>(ctw_state.strength[ti]));
-        draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 20.0f, 0.78f, mine ? ui_theme::ACCENT : ui_theme::TEXT_SEC, nsub);
+        draw_text_shadow(hud_gfx, nr.x + 6.0f, nr.y + 21.0f, 0.76f, mine ? ui_theme::ACCENT : ui_theme::TEXT_SEC, nsub);
     }
 
     hud_gfx.panel(ctw_lay.details_panel.x, ctw_lay.details_panel.y, ctw_lay.details_panel.w, ctw_lay.details_panel.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);

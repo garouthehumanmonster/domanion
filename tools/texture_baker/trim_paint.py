@@ -118,7 +118,7 @@ def paint_trim(spec):
     emis = np.clip(emis, 0.0, 1.0)
 
     cavity = np.clip((0.5 - height) * 2.0, 0.0, 1.0)
-    ao = 1.0 - 0.35 * cavity
+    ao = 1.0 - 0.45 * cavity
 
     normal = height_to_normal(height, norm_str)
 

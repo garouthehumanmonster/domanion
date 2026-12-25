@@ -95,7 +95,11 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
 
 vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     if (ov_p1.w < 0.5) return a;
-    vec2 ba = textureLod(u_crater, xz * ov_p2.y, 0.0).ba;
+    vec2 uv_warp = vec2(
+        sin(xz.y * 0.19 + sin(xz.x * 0.07) * 1.6),
+        cos(xz.x * 0.17 + sin(xz.y * 0.08) * 1.5)
+    ) * 1.85;
+    vec2 ba = textureLod(u_crater, (xz + uv_warp) * ov_p2.y, 0.0).ba;
     float plaza_w = ba.x;
     float farm_w  = ba.y;
     if (plaza_w > 0.01) {
@@ -120,8 +124,8 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
         vec3 dirt_base = mix(vec3(0.24, 0.19, 0.12), vec3(0.34, 0.27, 0.17), pebble * 0.45 + 0.30);
         vec3 dirt = mix(dirt_base, dirt_base * 0.82, smoothstep(0.65, 0.95, rut) * 0.38);
 
-        float edge_jit = fract(sin(dot(floor(xz * 0.65), vec2(41.1, 289.7))) * 43758.5453) * 0.18;
-        float soft_w   = smoothstep(0.10, 0.82, plaza_w - edge_jit);
+        float edge_jit = fract(sin(dot(floor(xz * 0.65), vec2(41.1, 289.7))) * 43758.5453) * 0.14;
+        float soft_w   = smoothstep(0.18, 0.78, plaza_w - edge_jit);
         vec3 road_col  = mix(dirt, paved, smoothstep(0.45, 0.82, plaza_w));
         a = mix(a, road_col, clamp(soft_w * 0.88, 0.0, 0.88));
     }

@@ -226,7 +226,7 @@ void main() {
         float g0 = tuft_n + blade_n * 0.65;
         float gx = vnoise((v_world.xz + vec2(eps, 0.0)) * 0.46) + vnoise((v_world.xz + vec2(eps, 0.0)) * 1.42) * 0.65;
         float gz = vnoise((v_world.xz + vec2(0.0, eps)) * 0.46) + vnoise((v_world.xz + vec2(0.0, eps)) * 1.42) * 0.65;
-        t_xy += vec2(gx - g0, gz - g0) * (0.10 * micro_fade / eps);
+        t_xy += vec2(gx - g0, gz - g0) * (0.045 * micro_fade / eps);
     }
     float t_z = sqrt(max(0.0, 1.0 - dot(t_xy, t_xy)));
     vec3 blended_n = vec3(Ng.x + t_xy.x, Ng.y * t_z, Ng.z + t_xy.y);

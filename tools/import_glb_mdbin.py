@@ -312,8 +312,10 @@ def _pick_trim_for_material(mat_name: str, bcf: Tuple[float, float, float], trim
         return 12  # wood_planks
     if "wood" in name or "bark" in name or "trunk" in name:
         return 13 if fallback_id == 27 else 12  # wood_log / wood_planks
+    if "water" in name or "pool" in name:
+        return 19  # glass_window blue water pool
     if "green" in name or "leaf" in name or "foliage" in name or "grass" in name:
-        return 26  # foliage_leaf
+        return 26 if fallback_id == 27 else 28  # rich leaf on trees, brighter grass/cypress on buildings
     if "stone_light" in name or "white" in name:
         return 15  # stone_smooth
     if "stone" in name or "rock" in name:
@@ -482,6 +484,124 @@ def parse_glb(glb_path: Path, trims_json: Path, fallback_trim: int = 0) -> Tuple
     return np.vstack(all_pos), np.vstack(all_nrm), np.vstack(all_uv), np.concatenate(all_idx), np.concatenate(all_trim)
 
 
+def decimate_mesh_grid(
+    pos: np.ndarray,
+    nrm: np.ndarray,
+    uv: np.ndarray,
+    idx: np.ndarray,
+    trim_ids: np.ndarray,
+    part_ids: np.ndarray,
+    cell_frac: float,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Part/trim-preserving vertex-clustering grid decimator (pure NumPy)."""
+    pmin = pos.min(axis=0)
+    pmax = pos.max(axis=0)
+    diag = float(np.linalg.norm(pmax - pmin))
+    cell = max(diag * cell_frac, 1e-4)
+    q = np.floor((pos - pmin) / cell).astype(np.int64)
+    keys = np.empty((len(pos), 5), dtype=np.int64)
+    keys[:, 0] = part_ids
+    keys[:, 1] = trim_ids
+    keys[:, 2:] = q
+    _, inv = np.unique(keys, axis=0, return_inverse=True)
+    m = int(inv.max()) + 1
+
+    cnt = np.bincount(inv, minlength=m).astype(np.float32)
+    inv_cnt = 1.0 / np.maximum(cnt, 1.0)
+    d_pos = np.column_stack([np.bincount(inv, weights=pos[:, k], minlength=m) * inv_cnt for k in range(3)]).astype(np.float32)
+    d_uv = np.column_stack([np.bincount(inv, weights=uv[:, k], minlength=m) * inv_cnt for k in range(2)]).astype(np.float32)
+    d_nrm = np.column_stack([np.bincount(inv, weights=nrm[:, k], minlength=m) for k in range(3)]).astype(np.float32)
+    nl = np.linalg.norm(d_nrm, axis=1, keepdims=True)
+    d_nrm = np.where(nl > 1e-8, d_nrm / np.maximum(nl, 1e-8), np.array([[0.0, 1.0, 0.0]], dtype=np.float32))
+    first = np.empty(m, dtype=np.int64)
+    first[inv] = np.arange(len(pos), dtype=np.int64)
+    d_trim = trim_ids[first].astype(np.uint8)
+    d_part = part_ids[first].astype(np.uint16)
+
+    tri = inv[idx.reshape(-1, 3)]
+    valid = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    tri = tri[valid]
+    if len(tri) == 0:
+        return pos, nrm, uv, idx, trim_ids, part_ids
+
+    used, tri_inv = np.unique(tri, return_inverse=True)
+    return (
+        d_pos[used],
+        d_nrm[used],
+        d_uv[used],
+        tri_inv.reshape(-1).astype(np.uint32),
+        d_trim[used],
+        d_part[used],
+    )
+
+
+def build_lod_chain(
+    pos: np.ndarray,
+    nrm: np.ndarray,
+    uv: np.ndarray,
+    idx: np.ndarray,
+    trim_ids: np.ndarray,
+    part_ids: np.ndarray,
+):
+    """Build 3 LOD levels enforcing tri_count[0] >= tri_count[1] >= tri_count[2] > 0."""
+    lod0 = (pos, nrm, uv, idx, trim_ids, part_ids)
+    t0 = len(idx) // 3
+    if t0 > 250:
+        c1 = decimate_mesh_grid(pos, nrm, uv, idx, trim_ids, part_ids, 0.042)
+        t1 = len(c1[3]) // 3
+        lod1 = c1 if (24 <= t1 < t0) else lod0
+    else:
+        lod1 = lod0
+    t1 = len(lod1[3]) // 3
+    if t1 > 24:
+        c2 = decimate_mesh_grid(pos, nrm, uv, idx, trim_ids, part_ids, 0.105)
+        t2 = len(c2[3]) // 3
+        if not (24 <= t2 < t1):
+            c2b = decimate_mesh_grid(pos, nrm, uv, idx, trim_ids, part_ids, 0.075)
+            t2b = len(c2b[3]) // 3
+            lod2 = c2b if (24 <= t2b < t1) else lod1
+        else:
+            lod2 = c2
+    else:
+        lod2 = lod1
+    return [lod0, lod1, lod2]
+
+
+def pack_md26_geometry(
+    state,
+    pos: np.ndarray,
+    nrm: np.ndarray,
+    uv: np.ndarray,
+    idx: np.ndarray,
+    trim_ids: np.ndarray,
+    part_ids: np.ndarray,
+    trim_rects: dict,
+    force_trim: int | None = None,
+) -> Tuple[int, int, int, int]:
+    """Append one LOD slice to state['verts']/state['inds'] and return (v_base, i_base, i_cnt, v_cnt)."""
+    uv_mod = np.mod(uv, 1.0)
+    new_verts = bytearray()
+    for i in range(len(pos)):
+        tid = int(force_trim if force_trim is not None else trim_ids[i])
+        u0, v0, u1, v1 = trim_rects.get(tid, trim_rects[0])
+        iu = max(0, min(65535, int(round((u0 + float(uv_mod[i, 0]) * (u1 - u0)) * 65535.0))))
+        iv = max(0, min(65535, int(round((v0 + float(uv_mod[i, 1]) * (v1 - v0)) * 65535.0))))
+        ox, oy = encode_oct(float(nrm[i, 0]), float(nrm[i, 1]), float(nrm[i, 2]))
+        new_verts.extend(
+            struct.pack(
+                VERTEX_REC_FMT,
+                float(pos[i, 0]), float(pos[i, 1]), float(pos[i, 2]),
+                ox, oy, iu, iv, tid & 0xFF, 0, int(part_ids[i]),
+            )
+        )
+    new_inds = struct.pack(f"<{len(idx)}H", *[int(k) for k in idx])
+    v_base = len(state["verts"]) // 24
+    i_base = len(state["inds"]) // 2
+    state["verts"].extend(new_verts)
+    state["inds"].extend(new_inds)
+    return v_base, i_base, len(idx), len(pos)
+
+
 def replace_model_slot(
     state,
     slot_name: str,
@@ -521,42 +641,9 @@ def replace_model_slot(
     # Remap UVs per-vertex into each material's trim atlas cell (2048x2048 trim sheet)
     trims = json.loads(trims_json.read_text(encoding="utf-8"))
     trim_rects = {t["id"]: [c / 2048.0 for c in t["px"]] for t in trims}
-    uv_mod = np.mod(uv, 1.0)
+    part_ids = np.zeros(len(pos), dtype=np.uint16)
+    lods = build_lod_chain(pos, nrm, uv, idx, trim_ids, part_ids)
 
-    new_verts = bytearray()
-    for i in range(len(pos)):
-        tid = int(force_trim if force_trim is not None else trim_ids[i])
-        u0, v0, u1, v1 = trim_rects.get(tid, trim_rects[0])
-        iu = max(0, min(65535, int(round((u0 + float(uv_mod[i, 0]) * (u1 - u0)) * 65535.0))))
-        iv = max(0, min(65535, int(round((v0 + float(uv_mod[i, 1]) * (v1 - v0)) * 65535.0))))
-        ox, oy = encode_oct(float(nrm[i, 0]), float(nrm[i, 1]), float(nrm[i, 2]))
-        new_verts.extend(
-            struct.pack(
-                VERTEX_REC_FMT,
-                float(pos[i, 0]),
-                float(pos[i, 1]),
-                float(pos[i, 2]),
-                ox,
-                oy,
-                iu,
-                iv,
-                tid & 0xFF,
-                0,
-                0,  # part 0
-            )
-        )
-    new_inds = struct.pack(f"<{len(idx)}H", *[int(k) for k in idx])
-
-    v_base = len(state["verts"]) // 24
-    i_base = len(state["inds"]) // 2
-    state["verts"].extend(new_verts)
-    state["inds"].extend(new_inds)
-
-    # Write identity 3x4 affine matrices across all 44 VAT frames (part 0 = identity)
-    # MODEL_REC_FMT tuple indices:
-    # 0:id_hash, 1..3:bmin, 4..6:bmax, 7..9:vtx_base, 10..12:idx_first, 13..15:idx_count,
-    # 16..18:vtx_count, 19:part_count, 20:vat_row_base, 21:hp_first, 22:hp_count,
-    # 23:tri_count_lod0, 24:category, 25:flags, 26:radius_xz, 27:reserved
     rec = state["models"][m_idx]
     vat_row_base = rec[20]
     id_row0 = struct.pack("<4e", 1.0, 0.0, 0.0, 0.0)
@@ -573,16 +660,16 @@ def replace_model_slot(
                      max(abs(float(pmin2[2])), abs(float(pmax2[2]))))
     rec[1], rec[2], rec[3] = to_fx(pmin2[0]), to_fx(pmin2[1]), to_fx(pmin2[2])
     rec[4], rec[5], rec[6] = to_fx(pmax2[0]), to_fx(pmax2[1]), to_fx(pmax2[2])
-    for lod in range(3):
-        rec[7 + lod] = v_base
-        rec[10 + lod] = i_base
-        rec[13 + lod] = len(idx)
-        rec[16 + lod] = len(pos)
+    lod_tris = []
+    for li, (lp, ln, lu, li_idx, lt, lpt) in enumerate(lods):
+        vb, ib, ic, vc = pack_md26_geometry(state, lp, ln, lu, li_idx, lt, lpt, trim_rects, force_trim)
+        rec[7 + li], rec[10 + li], rec[13 + li], rec[16 + li] = vb, ib, ic, vc
+        lod_tris.append(ic // 3)
     rec[19] = 1
-    rec[23] = min(65535, len(idx) // 3)
+    rec[23] = min(65535, lod_tris[0])
     rec[26] = to_fx(rxz)
     clamp_model_hardpoints(state, rec)
-    print(f"Replaced slot '{slot_name}' (idx={m_idx}): verts={len(pos)}, tris={len(idx)//3}, height={pmax2[1]:.2f}m, radius_xz={rxz:.2f}m")
+    print(f"Replaced slot '{slot_name}' (idx={m_idx}): verts={len(pos)}, tris={lod_tris[0]}/{lod_tris[1]}/{lod_tris[2]}, h={pmax2[1]:.2f}m, r={rxz:.2f}m")
 
 
 def main() -> int:

@@ -144,7 +144,7 @@ InputFrameResult process_input_frame(InputFrameContext& c) {
                     if (c.hud.has_pending_build() || c.hud.is_nuke_mode()) {
                         c.hud.cancel_all_modes();
                     } else if (c.hud.issue_right_click_order(c.world, c.sim_bridge.front(), mm_wx, mm_wz, 0u, shift_held) > 0u) {
-                        c.order_marker = OrderMarker{ mm_wx, mm_wz, 0.9f, shift_held };
+                        c.order_marker = OrderMarker{ mm_wx, mm_wz, 0.45f, shift_held };
                         bridge::SimEvent ack{};
                         ack.tick = c.world.state().current_tick;
                         ack.pos[0] = mm_wx;
@@ -231,7 +231,7 @@ InputFrameResult process_input_frame(InputFrameContext& c) {
                     issued = c.hud.issue_right_click_order(c.world, c.sim_bridge.front(), wx, wz, 0u, shift_held);
                 }
                 if (issued > 0u) {
-                    c.order_marker = OrderMarker{ wx, wz, 0.9f, shift_held };
+                    c.order_marker = OrderMarker{ wx, wz, 0.45f, shift_held };
                     bridge::SimEvent ack{};
                     ack.tick = c.world.state().current_tick;
                     ack.pos[0] = wx;

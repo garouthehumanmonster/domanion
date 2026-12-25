@@ -65,16 +65,23 @@ def pat_leather(c1, c2, s, rough_base, metal_base):
 
 def pat_planks(c1, c2, s, rough_base, metal_base):
     y = np.arange(256, dtype=np.int32)
+    x = np.arange(256, dtype=np.int32)
+    X, Y = np.meshgrid(x, y)
     row_idx = y // 32
-    h_tint = ((hash2(row_idx, np.zeros_like(row_idx), s) % 100).astype(np.float32) / 500.0) - 0.1
+    h_tint = ((hash2(row_idx, np.zeros_like(row_idx), s) % 100).astype(np.float32) / 500.0) - 0.10
     tint_map = np.tile(h_tint[:, None, None], (1, 256, 3))
-    gx, gy = grid(256, 3, 48)
-    grain = pfbm(gx, gy, 3, 48, s + 9, 3)
-    gap = (y % 32 < 2)
+    gx, gy = grid(256, 6, 48)
+    grain = pfbm(gx, gy, 6, 48, s + 9, 3)
+    gap = (y % 32 < 3)
     gap_map = np.tile(gap[:, None], (1, 256))
+    stagger = ((row_idx[Y] * 97) % 256)
+    seam_x = ((X + stagger) % 128 < 2)
+    nail = (((X + stagger) % 128 == 8) | ((X + stagger) % 128 == 120)) & ((Y % 32 == 8) | (Y % 32 == 24))
+    gap_all = gap_map | seam_x | nail
     return {
-        "albedo_add": tint_map + (grain[:, :, None] - 0.5) * 0.1,
-        "gap_mask": gap_map,
+        "albedo_add": tint_map + (grain[:, :, None] - 0.5) * 0.16,
+        "height_override": np.where(gap_map | seam_x, 0.08, np.where(nail, 0.22, 0.55 + (grain - 0.5) * 0.28)),
+        "gap_mask": gap_all,
     }
 
 
@@ -96,11 +103,13 @@ def pat_blocks(c1, c2, s, rough_base, metal_base):
     x_offset = np.where(row_idx % 2 == 1, 48, 0)
     shifted_X = (X + x_offset) % 256
     col_idx = shifted_X // 96
-    groove = (Y % 64 < 3) | (shifted_X % 96 < 3)
-    h_tint = ((hash2(row_idx * 10 + col_idx, np.zeros_like(row_idx), s) % 100).astype(np.float32) / 600.0) - 0.08
+    groove = (Y % 64 < 4) | (shifted_X % 96 < 4)
+    gx, gy = grid(256, 16, 16)
+    stone_n = pfbm(gx, gy, 16, 16, s + 31, 3)
+    h_tint = ((hash2(row_idx * 10 + col_idx, np.zeros_like(row_idx), s) % 100).astype(np.float32) / 625.0) - 0.08
     return {
-        "height_override": np.where(groove, 0.05, 0.65),
-        "albedo_mul": np.where(groove[:, :, None], 0.6, 1.0 + h_tint[:, :, None]),
+        "height_override": np.where(groove, 0.04, 0.62 + (stone_n - 0.5) * 0.24),
+        "albedo_mul": np.where(groove[:, :, None], 0.38, 1.0 + h_tint[:, :, None] + (stone_n[:, :, None] - 0.5) * 0.14),
     }
 
 
@@ -153,9 +162,20 @@ def pat_scales(c1, c2, s, rough_base, metal_base):
     x = np.arange(256, dtype=np.int32)
     X, Y = np.meshgrid(x, y)
     row = Y // 16
-    x_off = np.where(row % 2 == 1, 12, 0)
-    ramp = (Y % 16).astype(np.float32) / 16.0
-    return {"height_override": ramp * 0.7 + 0.1}
+    x_off = np.where(row % 2 == 1, 16, 0)
+    sx = (X + x_off) % 256
+    col = sx // 32
+    u = (sx % 32).astype(np.float32) / 32.0
+    v = (Y % 16).astype(np.float32) / 16.0
+    arch = np.sin(u * np.pi)
+    lip = (Y % 16 < 2)
+    tint = ((hash2(row * 17 + col, col, s + 41) % 100).astype(np.float32) / 450.0) - 0.11
+    h = np.where(lip, 0.10, 0.25 + 0.45 * v + 0.28 * arch)
+    return {
+        "height_override": np.clip(h, 0.0, 1.0),
+        "albedo_mul": np.where(lip[:, :, None], 0.48, 0.88 + 0.20 * arch[:, :, None] + tint[:, :, None]),
+        "rough_override": np.clip(0.68 + 0.14 * (1.0 - arch), 0.68, 0.82),
+    }
 
 
 def pat_seams(c1, c2, s, rough_base, metal_base):

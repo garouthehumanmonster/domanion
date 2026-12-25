@@ -291,40 +291,12 @@ def bake_rigged_slot(
     for bk, rep_ji in bucket_rep.items():
         inv_bind0[bk] = np.linalg.inv(M_norm @ skin_mats0[rep_ji]).astype(np.float32)
 
-    new_verts = bytearray()
-    uv_mod = np.mod(uv_raw, 1.0)
-    for i in range(len(posed0_md)):
-        tid = int(trim_raw[i])
-        u0, v0, u1, v1 = trim_rects.get(tid, trim_rects[0])
-        iu = max(0, min(65535, int(round((u0 + float(uv_mod[i, 0]) * (u1 - u0)) * 65535.0))))
-        iv = max(0, min(65535, int(round((v0 + float(uv_mod[i, 1]) * (v1 - v0)) * 65535.0))))
-        ox, oy = imp.encode_oct(float(nrm0[i, 0]), float(nrm0[i, 1]), float(nrm0[i, 2]))
-        new_verts.extend(
-            struct.pack(
-                imp.VERTEX_REC_FMT,
-                float(posed0_md[i, 0]),
-                float(posed0_md[i, 1]),
-                float(posed0_md[i, 2]),
-                ox,
-                oy,
-                iu,
-                iv,
-                tid & 0xFF,
-                0,
-                int(part_raw[i]),
-            )
-        )
-    new_inds = struct.pack(f"<{len(idx_raw)}H", *[int(k) for k in idx_raw])
-
     target_hash = imp.fnv1a64(slot_name)
     m_idx = next((i for i, r in enumerate(state["models"]) if r[0] == target_hash), -1)
     if m_idx < 0:
         raise ValueError(f"Slot '{slot_name}' not found")
 
-    v_base = len(state["verts"]) // 24
-    i_base = len(state["inds"]) // 2
-    state["verts"].extend(new_verts)
-    state["inds"].extend(new_inds)
+    lods = imp.build_lod_chain(posed0_md, nrm0, uv_raw, idx_raw, trim_raw, part_raw)
 
     rec = state["models"][m_idx]
     vat_row_base = rec[20]
@@ -354,16 +326,16 @@ def bake_rigged_slot(
     rxz = math.hypot(max(abs(float(pmin_m[0])), abs(float(pmax_m[0]))), max(abs(float(pmin_m[2])), abs(float(pmax_m[2]))))
     rec[1], rec[2], rec[3] = to_fx(pmin_m[0]), to_fx(pmin_m[1]), to_fx(pmin_m[2])
     rec[4], rec[5], rec[6] = to_fx(pmax_m[0]), to_fx(pmax_m[1]), to_fx(pmax_m[2])
-    for lod in range(3):
-        rec[7 + lod] = v_base
-        rec[10 + lod] = i_base
-        rec[13 + lod] = len(idx_raw)
-        rec[16 + lod] = len(pos_raw)
+    lod_tris = []
+    for li, (lp, ln, lu, li_idx, lt, lpt) in enumerate(lods):
+        vb, ib, ic, vc = imp.pack_md26_geometry(state, lp, ln, lu, li_idx, lt, lpt, trim_rects, None)
+        rec[7 + li], rec[10 + li], rec[13 + li], rec[16 + li] = vb, ib, ic, vc
+        lod_tris.append(ic // 3)
     rec[19] = part_count
-    rec[23] = min(65535, len(idx_raw) // 3)
+    rec[23] = min(65535, lod_tris[0])
     rec[26] = to_fx(rxz)
     imp.clamp_model_hardpoints(state, rec)
-    print(f"VAT-baked '{slot_name}' (idx={m_idx}): verts={len(pos_raw)}, tris={len(idx_raw)//3}, parts={part_count}, h={pmax_m[1]:.2f}m, r={rxz:.2f}m")
+    print(f"VAT-baked '{slot_name}' (idx={m_idx}): verts={len(pos_raw)}, tris={lod_tris[0]}/{lod_tris[1]}/{lod_tris[2]}, parts={part_count}, h={pmax_m[1]:.2f}m, r={rxz:.2f}m")
 
 
 def main() -> int:

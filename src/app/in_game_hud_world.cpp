@@ -306,16 +306,16 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         hud_gfx.rect(sx1 - 1.5f, sy1 - 1.5f, 3.0f, 3.0f, Vec4{1.0f, 0.96f, 0.82f, 0.92f});
     }
 
-    // 7d. Order destination marker
+    // 7d. Contracting ground-order ping (0.45s decay)
     if (ctx.order_marker.ttl_sec > 0.0f) {
         const float wy = sampler.height_m(ctx.order_marker.wx, ctx.order_marker.wz) + 0.5f;
         float sx = 0.0f, sy = 0.0f;
         if (project_world_to_screen(last_vp, ctx.order_marker.wx, wy, ctx.order_marker.wz, win_w, win_h, sx, sy)) {
-            const float s = 10.0f + (0.9f - ctx.order_marker.ttl_sec) * 24.0f;
-            const float a = std::clamp(ctx.order_marker.ttl_sec / 0.9f, 0.0f, 1.0f);
-            const Vec4 col = ctx.order_marker.attack ? Vec4{1.0f, 0.30f, 0.22f, a} : Vec4{0.32f, 1.0f, 0.48f, a};
-            hud_gfx.ring(sx, sy, s, s * 0.56f, 2.5f, 0.12f, col);
-            hud_gfx.ring(sx, sy, s * 0.45f, s * 0.25f, 1.8f, 0.25f, col);
+            const float u = std::clamp(ctx.order_marker.ttl_sec / 0.45f, 0.0f, 1.0f);
+            const float s = 7.0f + u * 26.0f;
+            const Vec4 col = ctx.order_marker.attack ? Vec4{1.0f, 0.28f, 0.20f, u} : Vec4{0.26f, 0.96f, 0.48f, u};
+            hud_gfx.ring(sx, sy, s, s * 0.56f, 2.4f, 0.14f, col);
+            hud_gfx.ring(sx, sy, s * 0.42f, s * 0.24f, 1.6f, 0.28f, col);
         }
     }
 

@@ -3,10 +3,11 @@
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
-sky_top_color = Color(0.28, 0.52, 0.86, 1)
-sky_horizon_color = Color(0.76, 0.84, 0.92, 1)
-ground_bottom_color = Color(0.24, 0.28, 0.18, 1)
-ground_horizon_color = Color(0.68, 0.72, 0.62, 1)
+sky_top_color = Color(0.24, 0.50, 0.88, 1)
+sky_horizon_color = Color(0.82, 0.87, 0.93, 1)
+sky_curve = 0.18
+ground_bottom_color = Color(0.28, 0.32, 0.20, 1)
+ground_horizon_color = Color(0.74, 0.78, 0.66, 1)
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("SkyMat")
@@ -14,14 +15,26 @@ sky_material = SubResource("SkyMat")
 [sub_resource type="Environment" id="Env"]
 background_mode = 2
 sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.78
 tonemap_mode = 4
+tonemap_exposure = 1.04
 ssao_enabled = true
-ssao_radius = 2.0
-ssao_intensity = 1.6
+ssao_radius = 1.8
+ssao_intensity = 1.55
+ssao_power = 1.35
+glow_enabled = true
+glow_intensity = 0.26
+glow_bloom = 0.05
+glow_hdr_threshold = 1.38
 fog_enabled = true
-fog_light_color = Color(0.76, 0.84, 0.90, 1)
-fog_density = 0.0014
-fog_sky_affect = 0.25
+fog_light_color = Color(0.80, 0.86, 0.91, 1)
+fog_sun_scatter = 0.20
+fog_density = 0.0008
+fog_sky_affect = 0.20
+adjustment_enabled = true
+adjustment_contrast = 1.06
+adjustment_saturation = 1.16
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -30,27 +43,32 @@ script = ExtResource("1_main")
 environment = SubResource("Env")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.766, -0.454, 0.454, 0, 0.707, 0.707, -0.643, -0.542, 0.542, 0, 120, 0)
-light_color = Color(1.0, 0.95, 0.86, 1)
-light_energy = 1.65
+transform = Transform3D(0.788, -0.422, 0.448, 0, 0.728, 0.686, -0.616, -0.540, 0.573, 0, 140, 0)
+light_color = Color(1.0, 0.93, 0.80, 1)
+light_energy = 1.85
 shadow_enabled = true
+shadow_bias = 0.03
+shadow_normal_bias = 1.4
 directional_shadow_mode = 2
-directional_shadow_max_distance = 320.0
+directional_shadow_max_distance = 280.0
 
 [node name="CameraPivot" type="Node3D" parent="."]
 
 [node name="Camera3D" type="Camera3D" parent="CameraPivot"]
 transform = Transform3D(1, 0, 0, 0, 0.643, 0.766, 0, -0.766, 0.643, 0, 68, 56)
-fov = 45.0
+fov = 42.0
 near = 0.5
 far = 1500.0
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
-[node name="StatusLabel" type="Label" parent="HUD"]
-offset_left = 16.0
+[node name="TopBar" type="PanelContainer" parent="HUD"]
+offset_left = 14.0
 offset_top = 12.0
-offset_right = 760.0
-offset_bottom = 44.0
-theme_override_font_sizes/font_size = 16
-text = "DOMINION 2026 — Godot 4 GDExtension Sandbox"
+offset_right = 680.0
+offset_bottom = 48.0
+
+[node name="StatusLabel" type="Label" parent="HUD/TopBar"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "DOMINION 2026 — Stylized Diorama"

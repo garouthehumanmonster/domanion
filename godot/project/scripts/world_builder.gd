@@ -1,0 +1,452 @@
+class_name WorldBuilder
+extends RefCounted
+
+const TEAM_DIRS := ["red", "blue", "green", "yellow"]
+
+var _scene_cache: Dictionary = {}
+var _ao_mat: ShaderMaterial
+
+func _init() -> void:
+	_ao_mat = ShaderMaterial.new()
+	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
+	_ao_mat.set_shader_parameter("u_color", Color(0.05, 0.07, 0.03, 0.46))
+	_ao_mat.set_shader_parameter("u_softness", 2.1)
+
+func _load_scene(path: String) -> PackedScene:
+	if _scene_cache.has(path):
+		return _scene_cache[path]
+	var res := load(path) as PackedScene
+	_scene_cache[path] = res
+	return res
+
+func _spawn_gltf(parent: Node3D, path: String, pos: Vector3, yaw: float, sc: float, cast_shadow: bool = true) -> Node3D:
+	var ps := _load_scene(path)
+	if ps == null:
+		return null
+	var n := ps.instantiate() as Node3D
+	n.position = pos
+	n.rotation.y = yaw
+	n.scale = Vector3(sc, sc, sc)
+	if not cast_shadow:
+		_disable_shadows(n)
+	parent.add_child(n)
+	return n
+
+func _disable_shadows(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		_disable_shadows(c)
+
+func make_ao_disc(radius: float, y_offset: float = 0.06, alpha: float = 0.46) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(radius * 2.0, radius * 2.0)
+	mi.mesh = pm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := _ao_mat
+	if absf(alpha - 0.46) > 0.02:
+		mat = _ao_mat.duplicate() as ShaderMaterial
+		mat.set_shader_parameter("u_color", Color(0.05, 0.07, 0.03, alpha))
+	mi.material_override = mat
+	mi.position.y = y_offset
+	return mi
+
+func _hash01(seed_i: int) -> float:
+	var x := sin(float(seed_i) * 127.1 + 311.7) * 43758.5453123
+	return x - floorf(x)
+
+func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> MeshInstance3D:
+	var dim := 144
+	var span := 360.0
+	var ox := (plaza_xz.x + clash_xz.x) * 0.5 - span * 0.5
+	var oz := (plaza_xz.y + clash_xz.y) * 0.5 - span * 0.5
+	var heights := sim.sample_height_grid(dim, ox, oz, span)
+	var step := span / float(dim - 1)
+
+	var verts := PackedVector3Array()
+	verts.resize(dim * dim)
+	var uvs := PackedVector2Array()
+	uvs.resize(dim * dim)
+	for gz in range(dim):
+		for gx in range(dim):
+			var idx := gz * dim + gx
+			verts[idx] = Vector3(ox + gx * step, heights[idx], oz + gz * step)
+			uvs[idx] = Vector2(float(gx) / float(dim - 1), float(gz) / float(dim - 1))
+
+	var indices := PackedInt32Array()
+	indices.resize((dim - 1) * (dim - 1) * 6)
+	var w := 0
+	for gz in range(dim - 1):
+		for gx in range(dim - 1):
+			var i00 := gz * dim + gx
+			var i10 := i00 + 1
+			var i01 := i00 + dim
+			var i11 := i01 + 1
+			indices[w + 0] = i00; indices[w + 1] = i10; indices[w + 2] = i11
+			indices[w + 3] = i00; indices[w + 4] = i11; indices[w + 5] = i01
+			w += 6
+
+	var normals := PackedVector3Array()
+	normals.resize(dim * dim)
+	for gz in range(dim):
+		for gx in range(dim):
+			var xl: int = maxi(gx - 1, 0)
+			var xr: int = mini(gx + 1, dim - 1)
+			var zd: int = maxi(gz - 1, 0)
+			var zu: int = mini(gz + 1, dim - 1)
+			var hl := heights[gz * dim + xl]
+			var hr := heights[gz * dim + xr]
+			var hd := heights[zd * dim + gx]
+			var hu := heights[zu * dim + gx]
+			normals[gz * dim + gx] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/terrain_stylized.gdshader")
+	mat.set_shader_parameter("u_plaza_center", plaza_xz)
+	mat.set_shader_parameter("u_barracks_pos", barracks_xz)
+	mat.set_shader_parameter("u_clash_center", clash_xz)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain"
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(mi)
+	return mi
+
+func _make_grass_tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blade_count := 3
+	for bi in range(blade_count):
+		var ang := float(bi) * (PI / float(blade_count)) + 0.25
+		var dx := cos(ang)
+		var dz := sin(ang)
+		var lean_x := -dz * 0.14
+		var lean_z := dx * 0.14
+		var bw := 0.14
+		var bh := 0.50 + float(bi % 2) * 0.16
+		var v0 := Vector3(-dx * bw, 0.0, -dz * bw)
+		var v1 := Vector3(dx * bw, 0.0, dz * bw)
+		var v2 := Vector3(lean_x, bh, lean_z)
+		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v0)
+		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v1)
+		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(v2)
+	return st.commit()
+
+func _make_flower_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := 0.19
+	var y := 0.42
+	for bi in range(2):
+		var ang := float(bi) * (PI * 0.5)
+		var dx := cos(ang) * r
+		var dz := sin(ang) * r
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx, y - 0.14, -dz))
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx, y - 0.14, dz))
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx * 0.7, y + 0.08, dz * 0.7))
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx, y - 0.14, -dz))
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx * 0.7, y + 0.08, dz * 0.7))
+		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx * 0.7, y + 0.08, -dz * 0.7))
+	return st.commit()
+
+func _is_on_segment(p: Vector2, a: Vector2, b: Vector2, pad: float) -> bool:
+	var pa := p - a
+	var ba := b - a
+	var h := clampf(pa.dot(ba) / maxf(ba.dot(ba), 0.0001), 0.0, 1.0)
+	return (pa - ba * h).length() < pad
+
+func _approx_slope_y(sim: DominionSimBridge, x: float, z: float) -> float:
+	var h_l := sim.sample_height(x - 1.5, z)
+	var h_r := sim.sample_height(x + 1.5, z)
+	var h_d := sim.sample_height(x, z - 1.5)
+	var h_u := sim.sample_height(x, z + 1.5)
+	return Vector3(h_l - h_r, 3.0, h_d - h_u).normalized().y
+
+func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
+	var center := (plaza_xz + clash_xz) * 0.5
+	var target_grass := 28000
+	var grass_xforms: Array[Transform3D] = []
+	var idx := 0
+	var span := 196.0
+	while grass_xforms.size() < target_grass and idx < 65000:
+		var rx := center.x + (_hash01(idx * 3 + 1) - 0.5) * span
+		var rz := center.y + (_hash01(idx * 3 + 2) - 0.5) * span
+		var p2 := Vector2(rx, rz)
+		idx += 1
+		if p2.distance_to(plaza_xz) < 16.5:
+			continue
+		if p2.distance_to(barracks_xz) < 10.5:
+			continue
+		if _is_on_segment(p2, plaza_xz, barracks_xz, 3.8):
+			continue
+		if _is_on_segment(p2, barracks_xz, clash_xz, 3.4):
+			continue
+		var hy := sim.sample_height(rx, rz)
+		if hy < -0.5:
+			continue
+		if _approx_slope_y(sim, rx, rz) < 0.72:
+			continue
+		var sc := 0.75 + _hash01(idx * 5 + 7) * 0.85
+		var yaw := _hash01(idx * 7 + 13) * TAU
+		var b := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * (0.85 + _hash01(idx * 11) * 0.45), sc))
+		grass_xforms.append(Transform3D(b, Vector3(rx, hy - 0.04, rz)))
+
+	var g_mm := MultiMesh.new()
+	g_mm.transform_format = MultiMesh.TRANSFORM_3D
+	g_mm.mesh = _make_grass_tuft_mesh()
+	g_mm.instance_count = grass_xforms.size()
+	for i in range(grass_xforms.size()):
+		g_mm.set_instance_transform(i, grass_xforms[i])
+
+	var g_mat := ShaderMaterial.new()
+	g_mat.shader = load("res://shaders/grass_tuft.gdshader")
+	var g_inst := MultiMeshInstance3D.new()
+	g_inst.name = "GrassTufts"
+	g_inst.multimesh = g_mm
+	g_inst.material_override = g_mat
+	g_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(g_inst)
+
+	# Wildflower clusters
+	var flower_colors := [
+		Color(0.98, 0.96, 0.84), # cream daisy
+		Color(0.96, 0.78, 0.22), # buttercup gold
+		Color(0.88, 0.34, 0.26), # poppy red
+		Color(0.86, 0.80, 0.96), # pale lavender
+	]
+	var target_flowers := 2400
+	var f_xforms: Array[Transform3D] = []
+	var f_cols: Array[Color] = []
+	var fi := 0
+	while f_xforms.size() < target_flowers and fi < 14000:
+		var rx := center.x + (_hash01(fi * 13 + 901) - 0.5) * 165.0
+		var rz := center.y + (_hash01(fi * 17 + 907) - 0.5) * 165.0
+		var p2 := Vector2(rx, rz)
+		fi += 1
+		if p2.distance_to(plaza_xz) < 18.0 or p2.distance_to(barracks_xz) < 12.0:
+			continue
+		if _is_on_segment(p2, plaza_xz, clash_xz, 4.2):
+			continue
+		var hy := sim.sample_height(rx, rz)
+		if hy < -0.5 or _approx_slope_y(sim, rx, rz) < 0.74:
+			continue
+		var sc := 0.80 + _hash01(fi * 19 + 31) * 0.75
+		var yaw := _hash01(fi * 23 + 41) * TAU
+		f_xforms.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(rx, hy, rz)))
+		f_cols.append(flower_colors[int(_hash01(fi * 29 + 53) * float(flower_colors.size())) % flower_colors.size()])
+
+	var f_mm := MultiMesh.new()
+	f_mm.transform_format = MultiMesh.TRANSFORM_3D
+	f_mm.use_colors = true
+	f_mm.mesh = _make_flower_mesh()
+	f_mm.instance_count = f_xforms.size()
+	for i in range(f_xforms.size()):
+		f_mm.set_instance_transform(i, f_xforms[i])
+		f_mm.set_instance_color(i, f_cols[i])
+
+	var f_mat := StandardMaterial3D.new()
+	f_mat.vertex_color_use_as_albedo = true
+	f_mat.roughness = 0.88
+	f_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var f_inst := MultiMeshInstance3D.new()
+	f_inst.name = "Wildflowers"
+	f_inst.multimesh = f_mm
+	f_inst.material_override = f_mat
+	f_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(f_inst)
+	print("FOLIAGE_BUILT plaza_h=%.2f clash_h=%.2f grass=%d flowers=%d" % [
+		sim.sample_height(plaza_xz.x, plaza_xz.y),
+		sim.sample_height(clash_xz.x, clash_xz.y),
+		grass_xforms.size(),
+		f_xforms.size(),
+	])
+
+func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
+	var nat_root := Node3D.new()
+	nat_root.name = "NatureAndProps"
+	parent.add_child(nat_root)
+
+	var tree_paths := [
+		"res://assets/kaykit/nature/tree_single_A.gltf",
+		"res://assets/kaykit/nature/tree_single_B.gltf",
+		"res://assets/kaykit/nature/trees_A_medium.gltf",
+		"res://assets/kaykit/nature/trees_B_medium.gltf",
+		"res://assets/kaykit/nature/trees_A_large.gltf",
+		"res://assets/kaykit/nature/trees_B_large.gltf",
+	]
+	var rock_paths := [
+		"res://assets/kaykit/nature/rock_single_A.gltf",
+		"res://assets/kaykit/nature/rock_single_B.gltf",
+		"res://assets/kaykit/nature/rock_single_C.gltf",
+		"res://assets/kaykit/nature/rock_single_D.gltf",
+	]
+
+	# Frame the diorama with scenic tree groves outside city plaza & clash center
+	var center := (plaza_xz + clash_xz) * 0.5
+	var placed := 0
+	for i in range(280):
+		var ang := _hash01(i * 7 + 19) * TAU
+		var rad := 44.0 + _hash01(i * 11 + 29) * 86.0
+		var rx := center.x + cos(ang) * rad
+		var rz := center.y + sin(ang) * rad
+		var p2 := Vector2(rx, rz)
+		if p2.distance_to(plaza_xz) < 30.0:
+			continue
+		if p2.distance_to(barracks_xz) < 20.0:
+			continue
+		if p2.distance_to(clash_xz) < 42.0:
+			continue
+		if _is_on_segment(p2, plaza_xz, clash_xz, 11.0):
+			continue
+		var hy := sim.sample_height(rx, rz)
+		if hy < -0.5 or _approx_slope_y(sim, rx, rz) < 0.68:
+			continue
+		var tp: String = tree_paths[i % tree_paths.size()]
+		var sc := 7.0 + _hash01(i * 13 + 37) * 4.2
+		if tp.contains("trees_"):
+			sc *= 0.88
+		var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.15, rz), _hash01(i * 5 + 3) * TAU, sc, true)
+		if tnode != null:
+			tnode.add_child(make_ao_disc(0.66, 0.06, 0.42))
+		placed += 1
+		if placed >= 95:
+			break
+
+	# Accent rocks around outer slopes and clash flanks
+	for i in range(42):
+		var ang := _hash01(i * 23 + 401) * TAU
+		var rad := 26.0 + _hash01(i * 17 + 419) * 78.0
+		var rx := center.x + cos(ang) * rad
+		var rz := center.y + sin(ang) * rad
+		var p2 := Vector2(rx, rz)
+		if p2.distance_to(plaza_xz) < 24.0 or p2.distance_to(clash_xz) < 28.0:
+			continue
+		var hy := sim.sample_height(rx, rz)
+		if hy < -0.5:
+			continue
+		var rp: String = rock_paths[i % rock_paths.size()]
+		var sc := 4.5 + _hash01(i * 31 + 433) * 4.2
+		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.08, rz), _hash01(i * 3 + 449) * TAU, sc, true)
+
+	# Rome village courtyard dressing (houses, well, market, tower, props, banners)
+	var village_items := [
+		["res://assets/kaykit/buildings/red/building_home_A_red.gltf", -17.0, -13.0, 0.42, 6.4, 1.0],
+		["res://assets/kaykit/buildings/red/building_home_B_red.gltf", -19.5, 5.5, 1.35, 6.2, 1.0],
+		["res://assets/kaykit/buildings/red/building_home_A_red.gltf", -6.0, 18.0, 2.85, 6.0, 0.9],
+		["res://assets/kaykit/buildings/red/building_market_red.gltf", 12.5, -16.5, -0.35, 5.8, 1.2],
+		["res://assets/kaykit/buildings/red/building_well_red.gltf", 11.5, 10.5, 0.25, 5.6, 0.55],
+		["res://assets/kaykit/buildings/red/building_tower_A_red.gltf", -13.0, -24.5, 0.15, 5.8, 0.7],
+		["res://assets/kaykit/buildings/red/building_blacksmith_red.gltf", 14.5, 22.0, 2.15, 5.8, 1.0],
+		["res://assets/kaykit/buildings/red/building_archeryrange_red.gltf", 32.0, -17.0, -0.25, 5.6, 1.15],
+		["res://assets/kaykit/props/tent.gltf", 39.0, 11.5, -0.9, 6.2, 0.45],
+		["res://assets/kaykit/props/target.gltf", 41.0, -12.5, 1.4, 5.5, 0.25],
+		["res://assets/kaykit/props/weaponrack.gltf", 22.0, -6.5, 0.4, 5.8, 0.25],
+		["res://assets/kaykit/props/barrel.gltf", 8.5, -8.5, 0.2, 5.0, 0.18],
+		["res://assets/kaykit/props/barrel.gltf", 9.6, -7.8, 1.1, 4.6, 0.16],
+		["res://assets/kaykit/props/crate_A_big.gltf", 9.2, -10.0, 0.6, 5.0, 0.22],
+		["res://assets/kaykit/props/crate_A_small.gltf", 10.6, -9.2, -0.3, 5.0, 0.18],
+		["res://assets/kaykit/props/resource_lumber.gltf", -11.5, 12.0, 0.75, 5.6, 0.42],
+		["res://assets/kaykit/props/resource_stone.gltf", -12.5, -6.0, 1.5, 5.8, 0.36],
+		["res://assets/kaykit/props/sack.gltf", 15.0, -12.5, 0.5, 5.2, 0.22],
+		["res://assets/kaykit/props/wheelbarrow.gltf", 6.2, 13.5, 1.9, 5.4, 0.28],
+		["res://assets/kaykit/props/flag_red.gltf", 8.0, 4.5, 0.25, 10.5, 0.18],
+		["res://assets/kaykit/props/flag_red.gltf", -8.0, 4.5, -0.25, 10.5, 0.18],
+		["res://assets/kaykit/props/flag_red.gltf", 24.0, 7.2, 0.0, 10.0, 0.18],
+		["res://assets/kaykit/props/flag_red.gltf", 33.5, 7.2, 0.0, 10.0, 0.18],
+	]
+	for item in village_items:
+		var wx: float = plaza_xz.x + float(item[1])
+		var wz: float = plaza_xz.y + float(item[2])
+		var hy := sim.sample_height(wx, wz)
+		var sc: float = float(item[4])
+		var n := _spawn_gltf(nat_root, String(item[0]), Vector3(wx, hy - 0.04, wz), float(item[3]), sc, true)
+		if n != null and float(item[5]) > 0.0:
+			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
+
+	# Small banner posts flanking the clash meadow approach for instant visual framing
+	for side_v in [-1.0, 1.0]:
+		var side: float = side_v
+		var fx: float = clash_xz.x + side * 34.0
+		var fz: float = clash_xz.y - 16.0
+		var col := "red" if side < 0.0 else "blue"
+		_spawn_gltf(nat_root, "res://assets/kaykit/props/flag_%s.gltf" % col, Vector3(fx, sim.sample_height(fx, fz), fz), 0.0 if side < 0.0 else PI, 11.0, true)
+
+	# Courtyard trees right around outer ring of Rome village for cozy diorama silhouette
+	var town_trees := [
+		[-25.0, -18.0, 8.2], [-27.0, 14.0, 7.6], [-16.0, 26.0, 8.8],
+		[3.0, -27.0, 7.8], [26.0, -27.0, 8.4], [27.0, 24.0, 7.4],
+	]
+	for ti in range(town_trees.size()):
+		var tt: Array = town_trees[ti]
+		var wx: float = plaza_xz.x + float(tt[0])
+		var wz: float = plaza_xz.y + float(tt[1])
+		var hy := sim.sample_height(wx, wz)
+		var tn := _spawn_gltf(nat_root, tree_paths[ti % 2], Vector3(wx, hy - 0.12, wz), float(ti) * 1.4, float(tt[2]), true)
+		if tn != null:
+			tn.add_child(make_ao_disc(0.55, 0.03, 0.36))
+
+func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector3) -> Node3D:
+	var tcol: String = TEAM_DIRS[clampi(owner_id, 0, 3)]
+	var bname := "building_home_A"
+	var sc := 6.4
+	var ao_r := 1.0
+	match type_id:
+		0: # CityCenter
+			bname = "building_castle"
+			sc = 7.2
+			ao_r = 1.45
+		1: # Farm
+			bname = "building_windmill"
+			sc = 6.2
+			ao_r = 0.95
+		2, 16: # LumberCamp / LumberMill
+			bname = "building_lumbermill"
+			sc = 6.0
+			ao_r = 1.0
+		3, 17: # Mine / Smelter
+			bname = "building_mine"
+			sc = 5.8
+			ao_r = 1.15
+		5: # Market
+			bname = "building_market"
+			sc = 6.0
+			ao_r = 1.1
+		6, 18: # University / Temple
+			bname = "building_church"
+			sc = 6.2
+			ao_r = 1.1
+		7: # Barracks
+			bname = "building_barracks"
+			sc = 6.6
+			ao_r = 1.15
+		8: # ArmorFactory
+			bname = "building_blacksmith"
+			sc = 6.2
+			ao_r = 1.0
+		10: # Fort
+			bname = "building_tower_A"
+			sc = 6.4
+			ao_r = 0.85
+		_:
+			bname = "building_home_B"
+			sc = 6.0
+			ao_r = 0.9
+
+	var path := "res://assets/kaykit/buildings/%s/%s_%s.gltf" % [tcol, bname, tcol]
+	var n := _spawn_gltf(parent, path, Vector3(pos.x, pos.y - 0.05, pos.z), 0.25 if type_id == 0 else 0.0, sc, true)
+	if n != null:
+		n.add_child(make_ao_disc(ao_r, 0.02, 0.48))
+	return n

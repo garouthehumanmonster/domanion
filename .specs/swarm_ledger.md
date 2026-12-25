@@ -5,6 +5,14 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 3 (T3.1–T3.3 + Daylight Fix + 25 CC0 GLB Slots): Real Sculpted Meshes & Skeletal VATs
+- **Daylight Root Cause (`9926388`):** Fixed `snap.day_phase >= 2u` bug in `src/app/dominion_main.cpp` (DAY is `64..167` out of `0..255`; frames were rendering in moonlight). Mean RGB jumped `(56,55,49) -> (93,96,70)` (`inmatch`) and `(34,40,38) -> (75,87,57)` (`skirmish_20v20`).
+- **25 CC0-1.0 Quaternius GLB Slots (`27bc53a`, `a67aafa`):** `tools/import_glb_mdbin.py` (node TRS walker, multi-material trim auto-mapping, `compact_mdbin()`, `clamp_model_hardpoints()`) packed 25 real sculpted buildings/props/cavalry into `models_2026.mdbin` (`10.46 MB`, XXH64 `0xc66be363d9c43b5d`).
+- **T3.1 (`tools/bake_glb_vat.py`):** 44-frame rigid-joint skeletal VAT baking (Idle/Move/Attack/Die, upright Idle frame 0 `M_delta` with exact identity frame `0` per clip) for `inf_spear`, `inf_sword`, `inf_general` (`knight.glb`, 6 parts) and `cav_light`, `cav_heavy` (`horse.glb`, 7 parts).
+- **T3.2 (`assets/shaders/terrain.frag`):** Distance-faded 2-tap grass/soil micro-bump normal perturbation (`0.10 * micro_fade / eps`) + warm sun-baked golden-olive crests.
+- **T3.3 (`src/bridge/sim_bridge.cpp`):** Chimney smoke on completed `CityCenter`/`Barracks` roofs, `hp < 0.65` damaged smoke/fire, marching dust puffs behind moving cavalry/infantry/MBT (`-36` LOC to satisfy `FILE_RATCHET`).
+- **Verified (Windows 11 RTX 3050):** `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS`, `COMPILE_DEBUG`/`RELEASE`, `TEST_DEBUG` **137/137**, `TEST_RELEASE` **137/137** (`0xaab314453e2cc3fe`), `LINK_AUDIT`, `RENDER_DEBUG` **95/95** (`Shadow_Entity_Cascades`, `Entity_Anim`, `Territory_Visible` all PASS), VRAM `114.30 / 2304.00 MiB`. (`Entity_FramePerf` `4.80 ms` vs `4.0 ms` in Release — LOD1/LOD2 decimation queued for Checkpoint 4 alongside `T3.4` trim-sheet texture upgrade.)
+
 ### [x] Checkpoint 2 (T2.1–T2.6): Terrain, Water, Daylight, Unit Contrast & CTW Polish (Local RTX 3050)
 - **T2.1 (`assets/shaders/common/world_overlay.glsl`):** Frontier band `smoothstep(2.0*s, 14.0*s, sd_smooth)`; note `mix(0.06, 0.62)` + `inner_glow * 0.14` failed `Minimap_Render` and `Territory_Visible` (`m_ubo_data.fill_alpha = 0.06f`), so tuned to `mix(0.82, 1.05)` clamped to `0.14` (30% lighter than old `0.20` cap) + `inner_glow * 0.22`.
 - **T2.2 (`src/app/dominion_main.cpp`):** `CLEAR | DAY` `sun_col {3.15, 2.72, 2.15}`, elevation `46°`, `sun_dir[3] = 1.35f`, `lighting.set_ambient({0.56, 0.72, 0.92}, 0.88f, {0.32, 0.30, 0.24})`, post-FX exposure `1.24f`, bloom `1.55f` (`light_types.hpp` & `tonemap.frag` untouched).

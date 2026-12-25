@@ -40,7 +40,7 @@ static const char* get_models_path() {
 // 1. Model_LoadHeader
 RON_TEST(Model_LoadHeader) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_1").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_1").is_ok());
 
     const char* path = get_models_path();
     FILE* f = fopen(path, "rb");
@@ -105,7 +105,7 @@ RON_TEST(Model_Lookup) {
     RON_CHECK_EQ(assets::ModelData::fnv1a64("a"), 0xAF63DC4C8601EC8CULL);
 
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_2").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_2").is_ok());
 
     assets::ModelData md;
     const char* path = get_models_path();
@@ -153,7 +153,7 @@ RON_TEST(Model_Lookup) {
 // 3. Model_BufferIntegrity
 RON_TEST(Model_BufferIntegrity) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_3").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_3").is_ok());
 
     assets::ModelData md;
     const char* path = get_models_path();
@@ -201,7 +201,7 @@ RON_TEST(Model_BufferIntegrity) {
 // 4. Model_VertexDecode
 RON_TEST(Model_VertexDecode) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_4").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_4").is_ok());
 
     assets::ModelData md;
     const char* path = get_models_path();
@@ -313,7 +313,7 @@ RON_TEST(Model_VertexDecode) {
 // 5. Model_VatIntegrity
 RON_TEST(Model_VatIntegrity) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_5").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_5").is_ok());
 
     assets::ModelData md;
     const char* path = get_models_path();
@@ -434,7 +434,7 @@ RON_TEST(Model_VatIntegrity) {
 // 6. Model_Hardpoints
 RON_TEST(Model_Hardpoints) {
     MemoryArena arena;
-    RON_CHECK(arena.init(MiB(32), MiB(1), "model_arena_6").is_ok());
+    RON_CHECK(arena.init(MiB(64), MiB(1), "model_arena_6").is_ok());
 
     assets::ModelData md;
     const char* path = get_models_path();

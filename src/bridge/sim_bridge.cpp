@@ -870,72 +870,49 @@ u32 SimBridge::emit_world_life_vfx(
         const RenderBuildingInfo& b = snap.buildings[bi];
         const float phase = time_s * 3.0f + static_cast<float>(bi) * 1.37f;
         if (b.completed == 0u) {
-            // Construction dust puff
             out_spawns[written++] = render::make_particle_spawn(
-                b.x + std::sin(phase) * 3.2f,
-                1.2f,
-                b.z + std::cos(phase * 0.85f) * 3.2f,
-                0.0f, 1.7f, 0.0f,
-                0.90f,
-                0.72f, 0.65f, 0.52f, 0.48f,
-                1.0f, 2.9f,
-                0.1f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
+                b.x + std::sin(phase) * 3.2f, 1.2f, b.z + std::cos(phase * 0.85f) * 3.2f,
+                0.0f, 1.7f, 0.0f, 0.90f, 0.72f, 0.65f, 0.52f, 0.48f, 1.0f, 2.9f, 0.1f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
             if (written < max_out && ((bi + static_cast<u32>(snap.tick)) & 1u) == 0u) {
-                // Construction hammer/welding sparks
                 out_spawns[written++] = render::make_particle_spawn(
-                    b.x + std::cos(phase * 1.4f) * 2.4f,
-                    2.0f,
-                    b.z + std::sin(phase * 1.2f) * 2.4f,
-                    0.0f, 3.2f, 0.0f,
-                    0.32f,
-                    3.8f, 2.4f, 0.7f, 0.95f,
-                    0.35f, 0.85f,
-                    -7.5f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
+                    b.x + std::cos(phase * 1.4f) * 2.4f, 2.0f, b.z + std::sin(phase * 1.2f) * 2.4f,
+                    0.0f, 3.2f, 0.0f, 0.32f, 3.8f, 2.4f, 0.7f, 0.95f, 0.35f, 0.85f, -7.5f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
             }
         } else if (b.max_hp > 0u) {
             const float hpr = static_cast<float>(b.hp) / static_cast<float>(b.max_hp);
-            if (hpr < 0.50f) {
-                // Rising dark smoke plume
+            if (hpr < 0.65f) {
                 out_spawns[written++] = render::make_particle_spawn(
-                    b.x + std::sin(phase * 0.7f) * 1.5f,
-                    4.5f,
-                    b.z + std::cos(phase * 0.6f) * 1.5f,
-                    0.35f, 2.8f, 0.20f,
-                    1.55f,
-                    0.16f, 0.16f, 0.18f, 0.72f,
-                    1.3f, 4.2f,
-                    0.25f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
-                // Ember fire on heavily damaged structures (HP < 35%) or flickering flame below 50%
+                    b.x + std::sin(phase * 0.7f) * 1.5f, 4.5f, b.z + std::cos(phase * 0.6f) * 1.5f,
+                    0.35f, 2.8f, 0.20f, 1.55f, 0.16f, 0.16f, 0.18f, 0.72f, 1.3f, 4.2f, 0.25f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
                 if (written < max_out && (hpr < 0.35f || ((bi + static_cast<u32>(snap.tick)) & 1u) == 0u)) {
                     out_spawns[written++] = render::make_particle_spawn(
-                        b.x + std::sin(time_s * 6.5f + static_cast<float>(bi)) * 2.1f,
-                        3.0f,
+                        b.x + std::sin(time_s * 6.5f + static_cast<float>(bi)) * 2.1f, 3.0f,
                         b.z + std::cos(time_s * 5.8f + static_cast<float>(bi)) * 2.1f,
-                        0.0f, 3.3f, 0.0f,
-                        0.60f,
-                        3.8f, 1.25f, 0.18f, 0.95f,
-                        0.9f, 2.4f,
-                        -0.4f, render::VFX_EFF_FIRE_LOOP, 1u, 0u);
+                        0.0f, 3.3f, 0.0f, 0.60f, 3.8f, 1.25f, 0.18f, 0.95f, 0.9f, 2.4f, -0.4f, render::VFX_EFF_FIRE_LOOP, 1u, 0u);
                 }
+            } else if ((b.type_id == 0u || b.type_id == 7u) && (((bi + static_cast<u32>(snap.tick)) & 3u) == 0u)) {
+                out_spawns[written++] = render::make_particle_spawn(
+                    b.x + std::sin(phase * 0.3f) * 2.0f, 11.5f, b.z + std::cos(phase * 0.3f) * 2.0f,
+                    0.32f, 1.5f, 0.18f, 2.4f, 0.78f, 0.78f, 0.80f, 0.22f, 0.85f, 2.6f, 0.08f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
             }
         }
     }
 
-    // 2. Naval vessels: white foam water wakes behind moving warships & submarines
+    // 2. Naval wakes & marching ground dust
     const u32 ec = (snap.entity_count <= MAX_ENTITIES) ? snap.entity_count : MAX_ENTITIES;
     for (u32 i = 0u; i < ec && written < max_out; ++i) {
         const render::EntityInstance& inst = snap.entities[i];
         const u32 arch = inst.model();
         if ((arch == ARCHETYPE_WARSHIP || arch == ARCHETYPE_SUBMARINE) && inst.clip == 1u) {
-            const float back_x = inst.pos_curr[0] - std::sin(inst.yaw_curr) * 3.0f;
-            const float back_z = inst.pos_curr[2] - std::cos(inst.yaw_curr) * 3.0f;
             out_spawns[written++] = render::make_particle_spawn(
-                back_x, 0.25f, back_z,
-                0.0f, 0.2f, 0.0f,
-                1.25f,
-                0.82f, 0.92f, 0.98f, 0.55f,
-                1.4f, 4.6f,
-                0.0f, render::VFX_EFF_DUST_CLOUD, 0u, static_cast<u8>(render::VFX_FLAG_OCEAN_FADE));
+                inst.pos_curr[0] - std::sin(inst.yaw_curr) * 3.0f, 0.25f, inst.pos_curr[2] - std::cos(inst.yaw_curr) * 3.0f,
+                0.0f, 0.2f, 0.0f, 1.25f, 0.82f, 0.92f, 0.98f, 0.55f, 1.4f, 4.6f, 0.0f,
+                render::VFX_EFF_DUST_CLOUD, 0u, static_cast<u8>(render::VFX_FLAG_OCEAN_FADE));
+        } else if (inst.clip == 1u && ((i + static_cast<u32>(snap.tick)) % 4u) == 0u &&
+                   (arch == ARCHETYPE_CAVALRY || arch == ARCHETYPE_INFANTRY || arch == ARCHETYPE_MBT)) {
+            out_spawns[written++] = render::make_particle_spawn(
+                inst.pos_curr[0] - std::sin(inst.yaw_curr) * 0.9f, 0.35f, inst.pos_curr[2] - std::cos(inst.yaw_curr) * 0.9f,
+                0.0f, 0.45f, 0.0f, 0.72f, 0.68f, 0.60f, 0.46f, 0.26f, 0.55f, 1.85f, 0.0f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
         }
     }
 

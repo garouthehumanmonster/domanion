@@ -157,6 +157,7 @@ void main() {
     vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
     meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);
     meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.30);
+    meadow_col      = mix(meadow_col, vec3(0.18, 0.21, 0.072), smoothstep(0.55, 0.88, macro_n) * smoothstep(0.85, 0.98, Ng.y) * 0.34);
     meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
     meadow_col     *= mix(0.90, 1.10, tuft_n * 0.58 + blade_n * 0.42);
 
@@ -215,9 +216,18 @@ void main() {
     albedo = ovl_crater_albedo(albedo, v_world.xz);
 #endif
 
-    // Whiteout normal blend (stronger detail relief on stratified cliffs)
+    // Whiteout normal blend (stronger detail relief on stratified cliffs + distance-faded grass micro-bump)
     float norm_strength = mix(0.58, 0.82, slope_rock_w);
     vec2 t_xy = (normal_rg * 2.0 - 1.0) * norm_strength;
+    float cam_d = length(v_world - u_cam_pos.xyz);
+    float micro_fade = (1.0 - smoothstep(110.0, 240.0, cam_d)) * meadow_w * (1.0 - slope_rock_w);
+    if (micro_fade > 0.01) {
+        const float eps = 0.28;
+        float g0 = tuft_n + blade_n * 0.65;
+        float gx = vnoise((v_world.xz + vec2(eps, 0.0)) * 0.46) + vnoise((v_world.xz + vec2(eps, 0.0)) * 1.42) * 0.65;
+        float gz = vnoise((v_world.xz + vec2(0.0, eps)) * 0.46) + vnoise((v_world.xz + vec2(0.0, eps)) * 1.42) * 0.65;
+        t_xy += vec2(gx - g0, gz - g0) * (0.10 * micro_fade / eps);
+    }
     float t_z = sqrt(max(0.0, 1.0 - dot(t_xy, t_xy)));
     vec3 blended_n = vec3(Ng.x + t_xy.x, Ng.y * t_z, Ng.z + t_xy.y);
     float b_len = length(blended_n);

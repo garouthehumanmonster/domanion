@@ -164,7 +164,48 @@ def load_mdbin(path: Path):
     }
 
 
+def clamp_model_hardpoints(state, rec) -> None:
+    """Keep existing hardpoints inside the replaced mesh's updated [bmin, bmax]."""
+    hp_first, hp_count = rec[21], rec[22]
+    bmin_x, bmin_y, bmin_z = rec[1], rec[2], rec[3]
+    bmax_x, bmax_y, bmax_z = rec[4], rec[5], rec[6]
+    for h in range(hp_first, hp_first + hp_count):
+        off = h * 16
+        kind, part, resv, hx, hy, hz = struct.unpack_from("<BBHiii", state["hps"], off)
+        hx = max(bmin_x, min(bmax_x, hx))
+        hy = max(bmin_y, min(bmax_y, hy))
+        hz = max(bmin_z, min(bmax_z, hz))
+        struct.pack_into("<BBHiii", state["hps"], off, kind, part, resv, hx, hy, hz)
+
+
+def compact_mdbin(state) -> None:
+    """Drop unreferenced vertex/index slices left behind by replaced model slots."""
+    old_v = state["verts"]
+    old_i = state["inds"]
+    new_v = bytearray()
+    new_i = bytearray()
+    for rec in state["models"]:
+        seen_v: dict[tuple[int, int], int] = {}
+        seen_i: dict[tuple[int, int], int] = {}
+        for lod in range(3):
+            vb, vc = rec[7 + lod], rec[16 + lod]
+            ib, ic = rec[10 + lod], rec[13 + lod]
+            vk = (vb, vc)
+            if vk not in seen_v:
+                seen_v[vk] = len(new_v) // 24
+                new_v.extend(old_v[vb * 24:(vb + vc) * 24])
+            ik = (ib, ic)
+            if ik not in seen_i:
+                seen_i[ik] = len(new_i) // 2
+                new_i.extend(old_i[ib * 2:(ib + ic) * 2])
+            rec[7 + lod] = seen_v[vk]
+            rec[10 + lod] = seen_i[ik]
+    state["verts"] = new_v
+    state["inds"] = new_i
+
+
 def save_mdbin(state, out_path: Path) -> int:
+    compact_mdbin(state)
     buf = bytearray(TABLE_END)
     m_cnt = len(state["models"])
     v_cnt = len(state["verts"]) // 24
@@ -237,7 +278,7 @@ def _read_accessor(gltf: dict, bin_blob: bytes, acc_idx: int) -> np.ndarray:
         5125: np.uint32,
         5126: np.float32,
     }
-    count_map = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+    count_map = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
     dt = np.dtype(comp_map[acc["componentType"]])
     nc = count_map[acc["type"]]
     offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
@@ -540,6 +581,7 @@ def replace_model_slot(
     rec[19] = 1
     rec[23] = min(65535, len(idx) // 3)
     rec[26] = to_fx(rxz)
+    clamp_model_hardpoints(state, rec)
     print(f"Replaced slot '{slot_name}' (idx={m_idx}): verts={len(pos)}, tris={len(idx)//3}, height={pmax2[1]:.2f}m, radius_xz={rxz:.2f}m")
 
 

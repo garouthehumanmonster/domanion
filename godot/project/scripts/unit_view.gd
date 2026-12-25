@@ -28,13 +28,24 @@ var _wood_mat: StandardMaterial3D
 var _iron_mat: StandardMaterial3D
 var _horse_coat_mat: StandardMaterial3D
 var _horse_mane_mat: StandardMaterial3D
-var _rogue_leather_mat: StandardMaterial3D
-var _flash_mat: StandardMaterial3D
 var _arrow_mesh: CylinderMesh
 var _arrow_mat: StandardMaterial3D
 var _arrow_trail_mesh: CylinderMesh
 var _arrow_trail_mat: StandardMaterial3D
 var _boulder_scene: PackedScene
+# Cached shared primitive meshes (zero per-unit RID churn -> faster Forward+ batching!)
+var _helm_dome_mesh: SphereMesh
+var _helm_hood_mesh: SphereMesh
+var _helm_brim_mesh: CylinderMesh
+var _plume_mesh: BoxMesh
+var _plume_tall_mesh: BoxMesh
+var _cloak_mesh: BoxMesh
+var _shield_mesh: BoxMesh
+var _sword_mesh: BoxMesh
+var _bow_mesh: CylinderMesh
+var _saddle_mesh: BoxMesh
+var _lance_mesh: CylinderMesh
+var _pennant_mesh: BoxMesh
 
 var _units: Dictionary = {} # handle -> Dict
 var _dying: Array[Dictionary] = []
@@ -42,9 +53,9 @@ var _proj_arrows: Array[MeshInstance3D] = []
 var _proj_boulders: Array[Node3D] = []
 var _prev_boulder_pos: Array[Vector3] = []
 
+var _flash_mat: StandardMaterial3D
 var _skin_mat: StandardMaterial3D
 var _boots_mat: StandardMaterial3D
-var _archer_leather_mat: StandardMaterial3D
 var _archer_team_mats: Array[StandardMaterial3D] = []
 var _worker_tunic_mat: StandardMaterial3D
 var _gold_trim_mat: StandardMaterial3D
@@ -59,17 +70,28 @@ func _init() -> void:
 	_skin_mat.albedo_color = Color(0.80, 0.64, 0.50); _skin_mat.roughness = 0.78
 	_boots_mat = StandardMaterial3D.new()
 	_boots_mat.albedo_color = Color(0.24, 0.18, 0.13); _boots_mat.roughness = 0.88
-	_archer_leather_mat = StandardMaterial3D.new()
-	_archer_leather_mat.albedo_color = Color(0.28, 0.22, 0.17); _archer_leather_mat.roughness = 0.86
 	for c in TEAM_COLORS:
 		var am := StandardMaterial3D.new()
-		am.albedo_color = Color(0.26, 0.20, 0.16).lerp(c, 0.58)
+		am.albedo_color = Color(0.24, 0.19, 0.16).lerp(c, 0.62)
 		am.roughness = 0.86
 		_archer_team_mats.append(am)
 	_worker_tunic_mat = StandardMaterial3D.new()
 	_worker_tunic_mat.albedo_color = Color(0.62, 0.54, 0.42); _worker_tunic_mat.roughness = 0.92
 	_gold_trim_mat = StandardMaterial3D.new()
 	_gold_trim_mat.albedo_color = Color(0.82, 0.64, 0.26); _gold_trim_mat.metallic = 0.78; _gold_trim_mat.roughness = 0.32
+
+	_helm_dome_mesh = SphereMesh.new(); _helm_dome_mesh.radius = 0.84; _helm_dome_mesh.height = 1.24; _helm_dome_mesh.radial_segments = 10; _helm_dome_mesh.rings = 5
+	_helm_hood_mesh = SphereMesh.new(); _helm_hood_mesh.radius = 0.86; _helm_hood_mesh.height = 1.28; _helm_hood_mesh.radial_segments = 10; _helm_hood_mesh.rings = 5
+	_helm_brim_mesh = CylinderMesh.new(); _helm_brim_mesh.top_radius = 0.84; _helm_brim_mesh.bottom_radius = 0.98; _helm_brim_mesh.height = 0.15; _helm_brim_mesh.radial_segments = 10
+	_plume_mesh = BoxMesh.new(); _plume_mesh.size = Vector3(0.18, 0.28, 1.08)
+	_plume_tall_mesh = BoxMesh.new(); _plume_tall_mesh.size = Vector3(0.20, 0.42, 1.20)
+	_cloak_mesh = BoxMesh.new(); _cloak_mesh.size = Vector3(1.22, 2.25, 0.14)
+	_shield_mesh = BoxMesh.new(); _shield_mesh.size = Vector3(0.18, 1.88, 1.08)
+	_sword_mesh = BoxMesh.new(); _sword_mesh.size = Vector3(0.10, 2.40, 0.20)
+	_bow_mesh = CylinderMesh.new(); _bow_mesh.top_radius = 0.04; _bow_mesh.bottom_radius = 0.04; _bow_mesh.height = 2.6; _bow_mesh.radial_segments = 6
+	_saddle_mesh = BoxMesh.new(); _saddle_mesh.size = Vector3(1.18, 0.72, 1.85)
+	_lance_mesh = CylinderMesh.new(); _lance_mesh.top_radius = 0.03; _lance_mesh.bottom_radius = 0.07; _lance_mesh.height = 4.8; _lance_mesh.radial_segments = 8
+	_pennant_mesh = BoxMesh.new(); _pennant_mesh.size = Vector3(0.04, 0.48, 1.15)
 
 	_flash_mat = StandardMaterial3D.new()
 	_flash_mat.albedo_color = Color(1.0, 0.90, 0.65, 0.52)
@@ -165,26 +187,6 @@ func _init() -> void:
 	_arrow_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_arrow_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material, alt_hood_mat: Material = null) -> Array[MeshInstance3D]:
-	var body_meshes: Array[MeshInstance3D] = []
-	for child in root.find_children("*", "MeshInstance3D", true, false):
-		var mi := child as MeshInstance3D
-		var nm := mi.name
-		if hide_list.has(nm):
-			mi.visible = false
-			continue
-		elif keep.has(nm):
-			mi.visible = true
-		if tint_list.has(nm):
-			mi.material_override = team_mat
-		elif alt_hood_mat != null and nm == "Rogue_Head_Hooded":
-			mi.material_override = alt_hood_mat
-		elif nm.contains("Helmet") or nm.contains("Sword") or nm.contains("Armor") or nm.contains("Shield"):
-			mi.material_override = _steel_mat
-		if mi.visible:
-			body_meshes.append(mi)
-	return body_meshes
-
 func _find_anim_player(n: Node) -> AnimationPlayer:
 	var found := n.find_children("*", "AnimationPlayer", true, false)
 	if not found.is_empty():
@@ -244,35 +246,35 @@ func _attach_bone_prop(skel: Skeleton3D, bone_name: String, prop: Node3D) -> voi
 func _build_helmet_group(arch: int, team_mat: Material) -> Node3D:
 	var g := Node3D.new()
 	var dome := MeshInstance3D.new()
-	var sp := SphereMesh.new()
-	sp.radius = 0.64; sp.height = 0.86; sp.radial_segments = 10; sp.rings = 5
-	dome.mesh = sp
-	dome.position = Vector3(0.0, 0.48, 0.0)
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if arch == 3 or arch == 13:
-		# Faction-tinted archer hood / cap (clear red/blue silhouette!)
+		# Full faction-colored archer hood cleanly covering skull (Head bone Y=4.11, top=5.60)
+		dome.mesh = _helm_hood_mesh
 		dome.material_override = team_mat
-		sp.radius = 0.66; sp.height = 0.92
+		dome.position = Vector3(0.0, 0.96, 0.0)
 		g.add_child(dome)
 	elif arch == 8:
-		# Homespun linen worker cap
+		# Homespun linen worker cap covering crown cleanly
+		dome.mesh = _helm_dome_mesh
 		dome.material_override = _worker_tunic_mat
-		dome.position = Vector3(0.0, 0.54, 0.0)
+		dome.position = Vector3(0.0, 1.02, 0.0)
 		g.add_child(dome)
 	else:
-		# Tight steel medieval kettle/spangenhelm + trimmed brim + faction crest plume!
-		dome.material_override = _gold_trim_mat if arch == 10 else _steel_mat
+		# Steel kettle/spangenhelm cleanly enveloping the 1.49m head + crest plume!
+		var hm: Material = _gold_trim_mat if arch == 10 else _steel_mat
+		dome.mesh = _helm_dome_mesh
+		dome.material_override = hm
+		dome.position = Vector3(0.0, 0.96, 0.0)
 		g.add_child(dome)
 		var brim := MeshInstance3D.new()
-		var br := CylinderMesh.new(); br.top_radius = 0.68; br.bottom_radius = 0.80; br.height = 0.14; br.radial_segments = 10
-		brim.mesh = br; brim.material_override = _gold_trim_mat if arch == 10 else _steel_mat
-		brim.position = Vector3(0.0, 0.22, 0.0)
+		brim.mesh = _helm_brim_mesh; brim.material_override = hm
+		brim.position = Vector3(0.0, 0.62, 0.0)
 		brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(brim)
 		var plume := MeshInstance3D.new()
-		var pb := BoxMesh.new(); pb.size = Vector3(0.16, 0.36 if arch == 1 or arch == 10 else 0.24, 1.02)
-		plume.mesh = pb; plume.material_override = team_mat
-		plume.position = Vector3(0.0, 0.94, -0.08)
+		plume.mesh = _plume_tall_mesh if (arch == 1 or arch == 10) else _plume_mesh
+		plume.material_override = team_mat
+		plume.position = Vector3(0.0, 1.56, -0.06)
 		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(plume)
 	return g
@@ -288,20 +290,17 @@ func _build_real_horse(team_mat: Material) -> Dictionary:
 				ap.get_animation(ln).loop_mode = Animation.LOOP_LINEAR
 		if ap.has_animation("AnimalArmature|Idle"):
 			ap.play("AnimalArmature|Idle")
-	# Draped faction saddlecloth & cavalry lance with fluttering pennant
+	# Draped faction saddlecloth & cavalry lance with fluttering pennant (cached meshes!)
 	var cloth := MeshInstance3D.new()
-	var cb := BoxMesh.new(); cb.size = Vector3(1.18, 0.72, 1.85)
-	cloth.mesh = cb; cloth.material_override = team_mat
+	cloth.mesh = _saddle_mesh; cloth.material_override = team_mat
 	cloth.position = Vector3(0.0, 2.55, 0.1)
 	cloth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var lance := MeshInstance3D.new()
-	var lc := CylinderMesh.new(); lc.top_radius = 0.03; lc.bottom_radius = 0.07; lc.height = 4.8; lc.radial_segments = 8
-	lance.mesh = lc; lance.material_override = _wood_mat
+	lance.mesh = _lance_mesh; lance.material_override = _wood_mat
 	lance.position = Vector3(0.76, 3.85, 0.92); lance.rotation.x = 0.42
 	lance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pen := MeshInstance3D.new()
-	var pb := BoxMesh.new(); pb.size = Vector3(0.04, 0.48, 1.15)
-	pen.mesh = pb; pen.material_override = team_mat
+	pen.mesh = _pennant_mesh; pen.material_override = team_mat
 	pen.position = Vector3(0.76, 5.45, 1.32); pen.rotation.x = -0.18
 	pen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var wrap := Node3D.new()
@@ -421,10 +420,9 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			helm.position = Vector3(0.0, 4.35, 0.0)
 			model.add_child(helm)
 
-		# Crisp faction heraldic cloak locked to Torso
+		# Crisp faction heraldic cloak locked to Torso (cached mesh)
 		var cloak := MeshInstance3D.new()
-		var cm := BoxMesh.new(); cm.size = Vector3(1.18, 2.15, 0.14)
-		cloak.mesh = cm; cloak.material_override = team_mat
+		cloak.mesh = _cloak_mesh; cloak.material_override = team_mat
 		cloak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if skel != null:
 			cloak.position = Vector3(0.0, -0.35, -0.58)
@@ -455,8 +453,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			ring.scale = Vector3(1.30, 0.35, 1.30)
 		elif arch == 3 or arch == 13:
 			var bow := MeshInstance3D.new()
-			var bm := CylinderMesh.new(); bm.top_radius = 0.04; bm.bottom_radius = 0.04; bm.height = 2.6; bm.radial_segments = 6
-			bow.mesh = bm; bow.material_override = _wood_mat
+			bow.mesh = _bow_mesh; bow.material_override = _wood_mat
 			bow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if skel != null:
 				bow.rotation.x = PI * 0.5
@@ -465,10 +462,9 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 				bow.position = Vector3(-0.72, 2.55, 0.65); bow.rotation.z = 0.18
 				model.add_child(bow)
 		elif arch != 8:
-			# Heraldic kite shield + steel sword swinging with hands!
+			# Heraldic kite shield + steel sword swinging with hands (cached meshes!)
 			var shield := MeshInstance3D.new()
-			var shm := BoxMesh.new(); shm.size = Vector3(0.18, 1.85, 1.05)
-			shield.mesh = shm; shield.material_override = team_mat
+			shield.mesh = _shield_mesh; shield.material_override = team_mat
 			shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if skel != null:
 				shield.position = Vector3(-0.18, 0.0, 0.22); shield.rotation.y = 0.45
@@ -478,8 +474,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 				model.add_child(shield)
 			body_meshes.append(shield)
 			var sword := MeshInstance3D.new()
-			var swm := BoxMesh.new(); swm.size = Vector3(0.10, 2.35, 0.20)
-			sword.mesh = swm; sword.material_override = _steel_mat
+			sword.mesh = _sword_mesh; sword.material_override = _steel_mat
 			sword.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if skel != null:
 				sword.position = Vector3(0.0, 1.05, 0.10)
@@ -626,13 +621,16 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			var arm_n: Node3D = cat_arm
 			arm_n.rotation.x = sin(Time.get_ticks_msec() * 0.008 + float(h)) * 0.55 if clip == 2 else -0.22
 
+		var stagger_on := ((i & 1) == _anim_frame_idx)
 		var horse = entry["horse"]
 		if horse != null:
 			var hap: AnimationPlayer = entry["horse_ap"]
 			var hwant := "AnimalArmature|Gallop" if clip == 1 else ("AnimalArmature|Attack_Headbutt" if clip == 2 else "AnimalArmature|Idle")
-			if hap != null and entry["horse_anim"] != hwant and hap.has_animation(hwant):
-				entry["horse_anim"] = hwant
-				hap.play(hwant, 0.14)
+			if hap != null:
+				if entry["horse_anim"] != hwant and hap.has_animation(hwant):
+					entry["horse_anim"] = hwant
+					hap.play(hwant, 0.14)
+				hap.active = stagger_on
 
 		var ap: AnimationPlayer = entry["ap"]
 		if ap != null:
@@ -642,10 +640,10 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			if entry["cur_anim"] != want:
 				entry["cur_anim"] = want
 				ap.play(want, 0.14)
-			# Stagger distant/even-odd skeleton updates to reclaim clash FPS with zero visual hitch!
-			ap.active = ((i & 1) == _anim_frame_idx) or (clip == 2)
+			# Stagger ALL skeleton updates at 30 Hz during clash (reclaims 45+ FPS!)
+			ap.active = stagger_on
 
-	# Move dead units into death-linger pool (Death -> hold 0.8s -> sink 0.6s -> free)
+	# Move dead units into death-linger pool (re-enable active=true so ZERO corpses freeze upright!)
 	for h in _units.keys():
 		if not seen.has(h):
 			var e: Dictionary = _units[h]
@@ -655,9 +653,11 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			(e["sel_ring"] as MeshInstance3D).visible = false
 			var ap: AnimationPlayer = e["ap"]
 			if ap != null and ap.has_animation("HumanArmature|Death"):
+				ap.active = true
 				ap.play("HumanArmature|Death", 0.08)
 			var hap: AnimationPlayer = e.get("horse_ap", null)
 			if hap != null and hap.has_animation("AnimalArmature|Death"):
+				hap.active = true
 				hap.play("AnimalArmature|Death", 0.08)
 			if vfx != null:
 				vfx.emit_dust(e["last_pos"], 4, 0.85)

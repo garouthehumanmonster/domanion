@@ -1,8 +1,6 @@
 class_name WorldBuilder
 extends RefCounted
 
-const TEAM_DIRS := ["red", "blue", "green", "yellow"]
-
 var _scene_cache: Dictionary = {}
 var _ao_mat: ShaderMaterial
 var _hp_shader: Shader
@@ -95,7 +93,7 @@ func apply_real_pbr_materials(root: Node, owner_id: int = 0, wood_as_stone: bool
 			elif wood_as_stone and nm == "Wood":
 				mi.set_surface_override_material(si, _pbr_reg["Stone"])
 			elif wood_as_stone and nm == "Wood_Light":
-				mi.set_surface_override_material(si, _pbr_reg["Stone_Light"])
+				mi.set_surface_override_material(si, _pbr_reg["Stone_Dark"])
 			elif _pbr_reg.has(nm):
 				mi.set_surface_override_material(si, _pbr_reg[nm])
 
@@ -298,6 +296,12 @@ func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
 			3: gpath = "res://assets/kaykit/buildings/wall_straight.gltf"; sc = 5.4
 			_: gpath = "res://assets/kaykit/props/crate_A_big.gltf"; sc = 7.5
 		_spawn_gltf(root, gpath, Vector3.ZERO, float(i) * 0.9, sc, false)
+		if kind == 1 or kind == 3:
+			_ensure_pbr_registry()
+			for ch in root.find_children("*", "MeshInstance3D", true, false):
+				var mi := ch as MeshInstance3D
+				if mi.mesh != null and (mi.name.contains("stone") or mi.name.contains("wall")):
+					mi.material_override = _pbr_reg["Stone_Dark"]
 		# Grounded natural cluster + soft contact AO (replaces floating dev-marker torus rings!)
 		root.add_child(make_ao_disc(1.05, 0.04, 0.44))
 		if kind == 1 or kind == 3:
@@ -462,23 +466,6 @@ func _make_grass_tuft_mesh() -> ArrayMesh:
 		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v0)
 		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v1)
 		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(v2)
-	return st.commit()
-
-func _make_flower_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var r := 0.19
-	var y := 0.42
-	for bi in range(2):
-		var ang := float(bi) * (PI * 0.5)
-		var dx := cos(ang) * r
-		var dz := sin(ang) * r
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx, y - 0.14, -dz))
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx, y - 0.14, dz))
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx * 0.7, y + 0.08, dz * 0.7))
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx, y - 0.14, -dz))
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(dx * 0.7, y + 0.08, dz * 0.7))
-		st.set_normal(Vector3.UP); st.add_vertex(Vector3(-dx * 0.7, y + 0.08, -dz * 0.7))
 	return st.commit()
 
 func _is_on_segment(p: Vector2, a: Vector2, b: Vector2, pad: float) -> bool:

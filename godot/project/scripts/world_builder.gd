@@ -16,10 +16,10 @@ var _pbr_team_roof: Array[StandardMaterial3D] = []
 var _pbr_team_cloth: Array[StandardMaterial3D] = []
 
 const TEAM_ROOF_TINTS := [
-	Color(0.56, 0.26, 0.22), # P0 Weathered Roman Terracotta
-	Color(0.22, 0.36, 0.64), # P1 Weathered Slate Cobalt
-	Color(0.24, 0.48, 0.28), # P2 Weathered Forest Moss
-	Color(0.68, 0.50, 0.22), # P3 Weathered Ochre Gold
+	Color(0.76, 0.34, 0.26), # P0 Warm Weathered Roman Terracotta
+	Color(0.28, 0.44, 0.72), # P1 Weathered Slate Cobalt
+	Color(0.30, 0.56, 0.36), # P2 Weathered Forest Moss
+	Color(0.78, 0.58, 0.26), # P3 Weathered Ochre Gold
 ]
 
 func _make_triplanar_pbr(prefix: String, tint: Color, uv_sc: float, rough: float = 0.88, metal: float = 0.0, nrm_depth: float = 0.9) -> StandardMaterial3D:
@@ -43,8 +43,8 @@ func _ensure_pbr_registry() -> void:
 	var stone := _make_triplanar_pbr("cobble", Color(1.06, 1.00, 0.90), 0.22, 0.88, 0.0, 0.95)
 	var stone_lt := _make_triplanar_pbr("cobble", Color(1.18, 1.12, 1.02), 0.24, 0.86, 0.0, 0.80)
 	var stone_dk := _make_triplanar_pbr("rock", Color(0.84, 0.80, 0.74), 0.24, 0.92, 0.0, 1.05)
-	var plaster := _make_triplanar_pbr("plaster", Color(1.02, 0.96, 0.86), 0.28, 0.90, 0.0, 0.65)
-	var plaster_lt := _make_triplanar_pbr("plaster", Color(1.08, 1.04, 0.96), 0.30, 0.88, 0.0, 0.55)
+	var plaster := _make_triplanar_pbr("plaster", Color(0.86, 0.79, 0.68), 0.28, 0.90, 0.0, 0.72)
+	var plaster_lt := _make_triplanar_pbr("plaster", Color(0.90, 0.84, 0.74), 0.30, 0.88, 0.0, 0.62)
 	var wood := _make_triplanar_pbr("bark", Color(0.88, 0.64, 0.44), 0.30, 0.88, 0.0, 0.85)
 	var wood_lt := _make_triplanar_pbr("bark", Color(1.12, 0.86, 0.62), 0.32, 0.86, 0.0, 0.75)
 	var wood_dk := _make_triplanar_pbr("bark", Color(0.50, 0.36, 0.24), 0.30, 0.90, 0.0, 0.90)
@@ -70,13 +70,13 @@ func _ensure_pbr_registry() -> void:
 		"Gold": gold, "Bell": gold, "Windows": win, "Green": green, "Yellow": yellow, "Water": water,
 	}
 	for t in TEAM_ROOF_TINTS:
-		_pbr_team_roof.append(_make_triplanar_pbr("roof", t, 0.52, 0.86, 0.0, 1.45))
+		_pbr_team_roof.append(_make_triplanar_pbr("roof", t, 0.56, 0.84, 0.0, 1.35))
 		var cl := StandardMaterial3D.new()
 		cl.albedo_color = t.darkened(0.08)
 		cl.roughness = 0.86
 		_pbr_team_cloth.append(cl)
 
-func apply_real_pbr_materials(root: Node, owner_id: int = 0) -> void:
+func apply_real_pbr_materials(root: Node, owner_id: int = 0, wood_as_stone: bool = false) -> void:
 	_ensure_pbr_registry()
 	var o := clampi(owner_id, 0, 3)
 	var roof_m := _pbr_team_roof[o]
@@ -91,7 +91,11 @@ func apply_real_pbr_materials(root: Node, owner_id: int = 0) -> void:
 			if nm == "RoofTiles" or nm == "RoofTiles_Red" or nm == "Red":
 				mi.set_surface_override_material(si, roof_m)
 			elif nm == "Main":
-				mi.set_surface_override_material(si, cloth_m)
+				mi.set_surface_override_material(si, roof_m if wood_as_stone else cloth_m)
+			elif wood_as_stone and nm == "Wood":
+				mi.set_surface_override_material(si, _pbr_reg["Stone"])
+			elif wood_as_stone and nm == "Wood_Light":
+				mi.set_surface_override_material(si, _pbr_reg["Stone_Light"])
 			elif _pbr_reg.has(nm):
 				mi.set_surface_override_material(si, _pbr_reg[nm])
 
@@ -842,7 +846,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 func get_building_scene_path(type_id: int, _owner_id: int) -> String:
 	var bname := "house_s2"
 	match type_id:
-		0: bname = "town_center_s3"
+		0: bname = "senate_w1"
 		1: bname = "windmill"
 		2, 16: bname = "lumber_sawmill"
 		3, 17: bname = "mine_f2"
@@ -851,7 +855,7 @@ func get_building_scene_path(type_id: int, _owner_id: int) -> String:
 		7: bname = "barracks_s2"
 		8: bname = "blacksmith"
 		10: bname = "tower_s2"
-		12, 13: bname = "senate_w1"
+		12, 13: bname = "town_center_s3"
 		14: bname = "dock_f1"
 		15: bname = "farm_s2"
 	return "res://assets/real_models/%s.glb" % bname
@@ -861,16 +865,16 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	var ao_r := 0.95
 	var hp_y := 11.5
 	match type_id:
-		0: sc = 10.6; ao_r = 1.65; hp_y = 17.5
+		0: sc = 12.2; ao_r = 1.65; hp_y = 20.0
 		1: sc = 2.9; ao_r = 1.25; hp_y = 15.5
 		2, 16: sc = 3.0; ao_r = 1.25; hp_y = 10.5
 		3, 17: sc = 7.8; ao_r = 1.25; hp_y = 8.5
 		5: sc = 7.6; ao_r = 1.30; hp_y = 8.0
 		6, 18: sc = 4.5; ao_r = 1.25; hp_y = 19.5
-		7: sc = 9.2; ao_r = 1.45; hp_y = 14.5
+		7: sc = 8.6; ao_r = 1.45; hp_y = 14.0
 		8: sc = 3.2; ao_r = 1.25; hp_y = 11.5
 		10: sc = 9.6; ao_r = 0.95; hp_y = 15.0
-		12, 13: sc = 9.0; ao_r = 1.60; hp_y = 15.0
+		12, 13: sc = 10.2; ao_r = 1.60; hp_y = 16.0
 		14: sc = 9.0; ao_r = 1.25; hp_y = 8.0
 		15: sc = 10.8; ao_r = 1.20; hp_y = 5.0
 
@@ -881,7 +885,7 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	var path := get_building_scene_path(type_id, owner_id)
 	var mesh_node := _spawn_gltf(root, path, Vector3.ZERO, 0.25 if type_id == 0 else 0.0, sc, true)
 	if mesh_node != null:
-		apply_real_pbr_materials(mesh_node, owner_id)
+		apply_real_pbr_materials(mesh_node, owner_id, type_id == 0)
 		mesh_node.add_child(make_ao_disc(ao_r, 0.02, 0.48))
 
 	var hp_mat := ShaderMaterial.new()

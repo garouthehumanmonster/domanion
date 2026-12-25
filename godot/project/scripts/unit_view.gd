@@ -45,8 +45,10 @@ var _prev_boulder_pos: Array[Vector3] = []
 var _skin_mat: StandardMaterial3D
 var _boots_mat: StandardMaterial3D
 var _archer_leather_mat: StandardMaterial3D
+var _archer_team_mats: Array[StandardMaterial3D] = []
 var _worker_tunic_mat: StandardMaterial3D
 var _gold_trim_mat: StandardMaterial3D
+var _anim_frame_idx: int = 0
 
 func _init() -> void:
 	_scenes["knight"] = load(REAL_KNIGHT_PATH) as PackedScene
@@ -58,9 +60,14 @@ func _init() -> void:
 	_boots_mat = StandardMaterial3D.new()
 	_boots_mat.albedo_color = Color(0.24, 0.18, 0.13); _boots_mat.roughness = 0.88
 	_archer_leather_mat = StandardMaterial3D.new()
-	_archer_leather_mat.albedo_color = Color(0.26, 0.22, 0.18); _archer_leather_mat.roughness = 0.86
+	_archer_leather_mat.albedo_color = Color(0.28, 0.22, 0.17); _archer_leather_mat.roughness = 0.86
+	for c in TEAM_COLORS:
+		var am := StandardMaterial3D.new()
+		am.albedo_color = Color(0.26, 0.20, 0.16).lerp(c, 0.58)
+		am.roughness = 0.86
+		_archer_team_mats.append(am)
 	_worker_tunic_mat = StandardMaterial3D.new()
-	_worker_tunic_mat.albedo_color = Color(0.58, 0.52, 0.42); _worker_tunic_mat.roughness = 0.92
+	_worker_tunic_mat.albedo_color = Color(0.62, 0.54, 0.42); _worker_tunic_mat.roughness = 0.92
 	_gold_trim_mat = StandardMaterial3D.new()
 	_gold_trim_mat.albedo_color = Color(0.82, 0.64, 0.26); _gold_trim_mat.metallic = 0.78; _gold_trim_mat.roughness = 0.32
 
@@ -238,41 +245,34 @@ func _build_helmet_group(arch: int, team_mat: Material) -> Node3D:
 	var g := Node3D.new()
 	var dome := MeshInstance3D.new()
 	var sp := SphereMesh.new()
-	sp.radius = 0.78; sp.height = 1.05; sp.radial_segments = 10; sp.rings = 5
+	sp.radius = 0.64; sp.height = 0.86; sp.radial_segments = 10; sp.rings = 5
 	dome.mesh = sp
-	dome.position = Vector3(0.0, 0.56, 0.0)
+	dome.position = Vector3(0.0, 0.48, 0.0)
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if arch == 3 or arch == 13:
-		# Dark leather archer hood / cap
-		dome.material_override = _archer_leather_mat
-		sp.radius = 0.80; sp.height = 1.12
+		# Faction-tinted archer hood / cap (clear red/blue silhouette!)
+		dome.material_override = team_mat
+		sp.radius = 0.66; sp.height = 0.92
 		g.add_child(dome)
-		var trim := MeshInstance3D.new()
-		var tb := BoxMesh.new(); tb.size = Vector3(0.28, 0.55, 0.90)
-		trim.mesh = tb; trim.material_override = team_mat
-		trim.position = Vector3(0.0, 0.85, -0.35); trim.rotation.x = -0.35
-		trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		g.add_child(trim)
 	elif arch == 8:
 		# Homespun linen worker cap
 		dome.material_override = _worker_tunic_mat
-		dome.position = Vector3(0.0, 0.62, 0.0)
+		dome.position = Vector3(0.0, 0.54, 0.0)
 		g.add_child(dome)
 	else:
-		# Real steel medieval kettle/spangenhelm + brim + faction crest plume!
+		# Tight steel medieval kettle/spangenhelm + trimmed brim + faction crest plume!
 		dome.material_override = _gold_trim_mat if arch == 10 else _steel_mat
 		g.add_child(dome)
 		var brim := MeshInstance3D.new()
-		var br := CylinderMesh.new(); br.top_radius = 0.84; br.bottom_radius = 1.02; br.height = 0.16; br.radial_segments = 12
+		var br := CylinderMesh.new(); br.top_radius = 0.68; br.bottom_radius = 0.80; br.height = 0.14; br.radial_segments = 10
 		brim.mesh = br; brim.material_override = _gold_trim_mat if arch == 10 else _steel_mat
-		brim.position = Vector3(0.0, 0.24, 0.0)
+		brim.position = Vector3(0.0, 0.22, 0.0)
 		brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(brim)
-		# Faction crest plume along top of helmet (readable at RTS distance!)
 		var plume := MeshInstance3D.new()
-		var pb := BoxMesh.new(); pb.size = Vector3(0.18, 0.42 if arch == 1 or arch == 10 else 0.28, 1.18)
+		var pb := BoxMesh.new(); pb.size = Vector3(0.16, 0.36 if arch == 1 or arch == 10 else 0.24, 1.02)
 		plume.mesh = pb; plume.material_override = team_mat
-		plume.position = Vector3(0.0, 1.08, -0.10)
+		plume.position = Vector3(0.0, 0.94, -0.08)
 		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(plume)
 	return g
@@ -293,14 +293,17 @@ func _build_real_horse(team_mat: Material) -> Dictionary:
 	var cb := BoxMesh.new(); cb.size = Vector3(1.18, 0.72, 1.85)
 	cloth.mesh = cb; cloth.material_override = team_mat
 	cloth.position = Vector3(0.0, 2.55, 0.1)
+	cloth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var lance := MeshInstance3D.new()
 	var lc := CylinderMesh.new(); lc.top_radius = 0.03; lc.bottom_radius = 0.07; lc.height = 4.8; lc.radial_segments = 8
 	lance.mesh = lc; lance.material_override = _wood_mat
 	lance.position = Vector3(0.76, 3.85, 0.92); lance.rotation.x = 0.42
+	lance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pen := MeshInstance3D.new()
 	var pb := BoxMesh.new(); pb.size = Vector3(0.04, 0.48, 1.15)
 	pen.mesh = pb; pen.material_override = team_mat
 	pen.position = Vector3(0.76, 5.45, 1.32); pen.rotation.x = -0.18
+	pen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var wrap := Node3D.new()
 	wrap.add_child(hs)
 	wrap.add_child(cloth)
@@ -389,7 +392,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		var armor_m: Material = _steel_mat
 		if arch == 3 or arch == 13:
 			sc = 0.66
-			armor_m = _archer_leather_mat
+			armor_m = _archer_team_mats[o]
 		elif arch == 8:
 			sc = 0.60
 			armor_m = _worker_tunic_mat
@@ -552,6 +555,7 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 	var count := handles.size()
 	var seen := {}
 	var hidden_enemies := 0
+	_anim_frame_idx = (_anim_frame_idx + 1) & 1
 	for i in range(count):
 		var h := handles[i]
 		seen[h] = true
@@ -638,6 +642,8 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			if entry["cur_anim"] != want:
 				entry["cur_anim"] = want
 				ap.play(want, 0.14)
+			# Stagger distant/even-odd skeleton updates to reclaim clash FPS with zero visual hitch!
+			ap.active = ((i & 1) == _anim_frame_idx) or (clip == 2)
 
 	# Move dead units into death-linger pool (Death -> hold 0.8s -> sink 0.6s -> free)
 	for h in _units.keys():

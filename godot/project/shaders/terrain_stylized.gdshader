@@ -78,7 +78,7 @@ void fragment() {
 	float d_road1 = sd_segment(xz, u_plaza_center, u_barracks_pos) + n_edge * 0.55;
 	vec2 rb_ba = u_clash_center - u_barracks_pos;
 	float rb_t = clamp(dot(xz - u_barracks_pos, rb_ba) / max(dot(rb_ba, rb_ba), 0.0001), 0.0, 1.0);
-	float road2_fade = (1.0 - smoothstep(0.45, 0.95, rb_t + (fbm(xz * 0.07) - 0.5) * 0.28));
+	float road2_fade = (1.0 - smoothstep(0.45, 0.95, rb_t + n_edge * 0.062));
 	float d_road2 = sd_segment(xz, u_barracks_pos, u_clash_center) + n_edge * 0.7;
 
 	float plaza_mask = 1.0 - smoothstep(12.0, 21.0, d_plaza);

@@ -64,7 +64,7 @@ func _hash01(seed_i: int) -> float:
 	var x := sin(float(seed_i) * 127.1 + 311.7) * 43758.5453123
 	return x - floorf(x)
 
-func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float, span: float) -> ArrayMesh:
+func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float, span: float, hole_rect: Rect2 = Rect2()) -> ArrayMesh:
 	var heights := sim.sample_height_grid(dim, ox, oz, span)
 	var step := span / float(dim - 1)
 	var verts := PackedVector3Array(); verts.resize(dim * dim)
@@ -74,10 +74,20 @@ func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float,
 			var idx := gz * dim + gx
 			verts[idx] = Vector3(ox + gx * step, heights[idx], oz + gz * step)
 			uvs[idx] = Vector2(float(gx) / float(dim - 1), float(gz) / float(dim - 1))
-	var indices := PackedInt32Array(); indices.resize((dim - 1) * (dim - 1) * 6)
+	var indices := PackedInt32Array()
+	indices.resize((dim - 1) * (dim - 1) * 6)
+	var has_hole := hole_rect.size.x > 0.0 and hole_rect.size.y > 0.0
 	var w := 0
 	for gz in range(dim - 1):
+		var z0 := oz + gz * step
+		var z1 := z0 + step
 		for gx in range(dim - 1):
+			if has_hole:
+				var x0 := ox + gx * step
+				var x1 := x0 + step
+				# Skip quads whose 4 corners lie strictly inside the high-detail patch (zero poke-through & overdraw!)
+				if x0 > hole_rect.position.x and x1 < hole_rect.end.x and z0 > hole_rect.position.y and z1 < hole_rect.end.y:
+					continue
 			var i00 := gz * dim + gx
 			var i10 := i00 + 1
 			var i01 := i00 + dim
@@ -85,6 +95,7 @@ func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float,
 			indices[w + 0] = i00; indices[w + 1] = i10; indices[w + 2] = i11
 			indices[w + 3] = i00; indices[w + 4] = i11; indices[w + 5] = i01
 			w += 6
+	indices.resize(w)
 	var normals := PackedVector3Array(); normals.resize(dim * dim)
 	for gz in range(dim):
 		for gx in range(dim):
@@ -121,13 +132,12 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
 
-	# Full 4096x4096m continent overview mesh with lightweight far shader & zero city overdraw!
+	# Full 4096x4096m continent overview mesh with carved detail-patch hole (zero poke-through & zero overdraw!)
 	_far_terrain_mat = ShaderMaterial.new()
 	_far_terrain_mat.shader = load("res://shaders/continent_far.gdshader")
-	_far_terrain_mat.set_shader_parameter("u_patch_rect", Vector4(ox, oz, ox + span, oz + span))
 	var world_mi := MeshInstance3D.new()
 	world_mi.name = "ContinentTerrain"
-	world_mi.mesh = _build_terrain_mesh(sim, 80, 0.0, 0.0, 4096.0)
+	world_mi.mesh = _build_terrain_mesh(sim, 80, 0.0, 0.0, 4096.0, Rect2(ox, oz, span, span))
 	world_mi.material_override = _far_terrain_mat
 	world_mi.position.y = -0.35
 	world_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

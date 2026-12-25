@@ -84,12 +84,13 @@ func play_fanfare() -> void:
 	_ui_player.play()
 
 var listener_focus := Vector3(2048.0, 0.0, 2048.0)
+var listener_radius: float = 95.0
 
 func play_world(name_key: String, world_pos: Vector3, cooldown_ms: int = 90) -> void:
 	if muted or not _streams.has(name_key) or _pool.is_empty():
 		return
-	# Tight camera-distance gating so off-screen combat clinks never bleed over peaceful Rome!
-	if world_pos.distance_to(listener_focus) > 95.0:
+	# Scale camera-distance gating with zoom so zoomed-out visible clashes stay audible!
+	if world_pos.distance_to(listener_focus) > listener_radius:
 		return
 	var now := Time.get_ticks_msec()
 	if now - int(_last_play_ms.get(name_key, 0)) < cooldown_ms:

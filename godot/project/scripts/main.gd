@@ -578,6 +578,7 @@ func _process(delta: float) -> void:
 		return
 	_update_camera_input(delta)
 	sfx.listener_focus = Vector3(focus_x, sim.sample_height(focus_x, focus_z), focus_z)
+	sfx.listener_radius = maxf(95.0, cam_dist * 0.95)
 	sim.step(delta)
 	_sync_buildings()
 	var packed := sim.get_entities_packed()
@@ -945,15 +946,17 @@ func _issue_ranked_move(arr: PackedInt64Array, tx: float, tz: float, is_attack_m
 		sim.issue_move(arr, tx, tz, is_attack_move)
 		return
 	var fwd := Vector2(tx, tz) - (sum_p / float(valid_n))
-	if fwd.length_squared() < 1.0:
+	var dist := fwd.length()
+	if dist < 1.0:
 		fwd = Vector2(1.0, 0.0)
 	else:
-		fwd = fwd.normalized()
+		fwd = fwd / dist
 	var right := Vector2(-fwd.y, fwd.x)
+	var has_front := not front.is_empty()
 	var ranks := [
 		{"list": front, "back": 0.0, "step": 4.2, "cols": 6, "atk": is_attack_move},
-		{"list": ranged, "back": 16.0, "step": 4.6, "cols": 6, "atk": false},
-		{"list": siege, "back": 26.0, "step": 7.5, "cols": 4, "atk": false},
+		{"list": ranged, "back": minf(16.0, dist * 0.4) if has_front else 0.0, "step": 4.6, "cols": 6, "atk": is_attack_move if not has_front else false},
+		{"list": siege, "back": minf(26.0, dist * 0.4) if has_front else 0.0, "step": 7.5, "cols": 4, "atk": is_attack_move if not has_front else false},
 	]
 	for rk in ranks:
 		var lst: PackedInt64Array = rk["list"]

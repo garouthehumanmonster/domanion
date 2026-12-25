@@ -1,7 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform vec4 u_patch_rect = vec4(0.0, 0.0, 880.0, 880.0); // min_x, min_z, max_x, max_z
 uniform sampler2D u_territory_border_tex : filter_linear, repeat_disable, hint_default_transparent;
 uniform sampler2D u_fow_tex : filter_linear, repeat_disable, hint_default_white;
 uniform float u_world_size = 4096.0;

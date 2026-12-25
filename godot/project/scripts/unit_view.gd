@@ -621,13 +621,28 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 				sfx.play_world("bow", curr, 180)
 			arrow_idx += 1
 
-	# Dust burst when boulders disappear on ground impact
-	if vfx != null and _prev_boulder_pos.size() > curr_boulder_pos.size():
-		for bi in range(curr_boulder_pos.size(), _prev_boulder_pos.size()):
-			vfx.emit_dust(_prev_boulder_pos[bi], 10, 1.85)
-			vfx.emit_sparks(_prev_boulder_pos[bi], 10)
-			if sfx != null:
-				sfx.play_world("thud", _prev_boulder_pos[bi], 160)
+	# Match previous boulders to current airborne boulders so impacts trigger at the exact landing spot
+	if vfx != null and not _prev_boulder_pos.is_empty():
+		var matched: Array[bool] = []
+		matched.resize(curr_boulder_pos.size())
+		matched.fill(false)
+		for prev_p in _prev_boulder_pos:
+			var best_j := -1
+			var best_d2 := 324.0 # 18m max travel per frame
+			for j in range(curr_boulder_pos.size()):
+				if matched[j]:
+					continue
+				var d2 := prev_p.distance_squared_to(curr_boulder_pos[j])
+				if d2 < best_d2:
+					best_d2 = d2
+					best_j = j
+			if best_j >= 0:
+				matched[best_j] = true
+			else:
+				vfx.emit_dust(prev_p, 10, 1.85)
+				vfx.emit_sparks(prev_p, 10)
+				if sfx != null:
+					sfx.play_world("thud", prev_p, 160)
 	_prev_boulder_pos = curr_boulder_pos
 
 	for i in range(arrow_idx, _proj_arrows.size()):

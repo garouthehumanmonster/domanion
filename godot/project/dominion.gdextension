@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "dominion_library_init"
+compatibility_minimum = "4.3"
+reloadable = false
+
+[libraries]
+windows.debug.x86_64 = "res://bin/dominion_sim_gdext.windows.x86_64.dll"
+windows.release.x86_64 = "res://bin/dominion_sim_gdext.windows.x86_64.dll"

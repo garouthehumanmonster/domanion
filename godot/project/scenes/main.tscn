@@ -1,0 +1,56 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
+sky_top_color = Color(0.28, 0.52, 0.86, 1)
+sky_horizon_color = Color(0.76, 0.84, 0.92, 1)
+ground_bottom_color = Color(0.24, 0.28, 0.18, 1)
+ground_horizon_color = Color(0.68, 0.72, 0.62, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+tonemap_mode = 4
+ssao_enabled = true
+ssao_radius = 2.0
+ssao_intensity = 1.6
+fog_enabled = true
+fog_light_color = Color(0.76, 0.84, 0.90, 1)
+fog_density = 0.0014
+fog_sky_affect = 0.25
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766, -0.454, 0.454, 0, 0.707, 0.707, -0.643, -0.542, 0.542, 0, 120, 0)
+light_color = Color(1.0, 0.95, 0.86, 1)
+light_energy = 1.65
+shadow_enabled = true
+directional_shadow_mode = 2
+directional_shadow_max_distance = 320.0
+
+[node name="CameraPivot" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 0.643, 0.766, 0, -0.766, 0.643, 0, 68, 56)
+fov = 45.0
+near = 0.5
+far = 1500.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="StatusLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 760.0
+offset_bottom = 44.0
+theme_override_font_sizes/font_size = 16
+text = "DOMINION 2026 — Godot 4 GDExtension Sandbox"

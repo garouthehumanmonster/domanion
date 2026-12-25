@@ -1,0 +1,398 @@
+#include "dominion_sim_bridge.hpp"
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+using namespace godot;
+
+namespace {
+constexpr ron::usize K_MATCH_ARENA_RESERVE = 256ull * 1024ull * 1024ull;
+constexpr ron::usize K_ASSET_ARENA_RESERVE = 64ull * 1024ull * 1024ull;
+}
+
+DominionSimBridge::DominionSimBridge() {
+    (void)engine_mem_.init_all(1u);
+    (void)asset_arena_.init(K_ASSET_ARENA_RESERVE, 16ull * 1024ull * 1024ull, "gd_assets");
+    (void)job_sys_.init(1u, &engine_mem_);
+}
+
+DominionSimBridge::~DominionSimBridge() {
+    job_sys_.shutdown();
+    asset_arena_.shutdown();
+    engine_mem_.shutdown_all();
+}
+
+void DominionSimBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("init_skirmish", "seed", "players", "player_nation", "theatre_path"), &DominionSimBridge::init_skirmish);
+    ClassDB::bind_method(D_METHOD("spawn_skirmish_20v20", "cx", "cz"), &DominionSimBridge::spawn_skirmish_20v20);
+    ClassDB::bind_method(D_METHOD("step", "dt"), &DominionSimBridge::step);
+    ClassDB::bind_method(D_METHOD("step_ticks", "count"), &DominionSimBridge::step_ticks);
+
+    ClassDB::bind_method(D_METHOD("get_tick"), &DominionSimBridge::get_tick);
+    ClassDB::bind_method(D_METHOD("get_state_hash_hex"), &DominionSimBridge::get_state_hash_hex);
+    ClassDB::bind_method(D_METHOD("get_entity_count"), &DominionSimBridge::get_entity_count);
+    ClassDB::bind_method(D_METHOD("get_building_count"), &DominionSimBridge::get_building_count);
+    ClassDB::bind_method(D_METHOD("get_projectile_count"), &DominionSimBridge::get_projectile_count);
+    ClassDB::bind_method(D_METHOD("get_start_x", "player_id"), &DominionSimBridge::get_start_x);
+    ClassDB::bind_method(D_METHOD("get_start_z", "player_id"), &DominionSimBridge::get_start_z);
+
+    ClassDB::bind_method(D_METHOD("sample_height", "x", "z"), &DominionSimBridge::sample_height);
+    ClassDB::bind_method(D_METHOD("get_entities_packed"), &DominionSimBridge::get_entities_packed);
+    ClassDB::bind_method(D_METHOD("get_entity_handles"), &DominionSimBridge::get_entity_handles);
+    ClassDB::bind_method(D_METHOD("get_buildings_packed"), &DominionSimBridge::get_buildings_packed);
+    ClassDB::bind_method(D_METHOD("get_projectiles_packed"), &DominionSimBridge::get_projectiles_packed);
+    ClassDB::bind_method(D_METHOD("get_player_resources", "player_id"), &DominionSimBridge::get_player_resources);
+    ClassDB::bind_method(D_METHOD("sample_height_grid", "dim", "origin_x", "origin_z", "span_m"), &DominionSimBridge::sample_height_grid);
+
+    ClassDB::bind_method(D_METHOD("issue_move", "handles", "tx", "tz", "attack_move"), &DominionSimBridge::issue_move);
+    ClassDB::bind_method(D_METHOD("issue_train", "player_id", "arch_id"), &DominionSimBridge::issue_train);
+    ClassDB::bind_method(D_METHOD("issue_build", "player_id", "type_id", "wx", "wz"), &DominionSimBridge::issue_build);
+    ClassDB::bind_method(D_METHOD("run_parity_check"), &DominionSimBridge::run_parity_check);
+}
+
+bool DominionSimBridge::init_skirmish(int64_t seed, int players, int player_nation, const String& theatre_path) {
+    engine_mem_.match.reset(false);
+    asset_arena_.reset(false);
+    active_players_ = std::clamp(players, 2, 8);
+    (void)player_nation;
+
+    const bool has_theatre = !theatre_path.is_empty() &&
+        theatre_.load_file(theatre_path.utf8().get_data(), asset_arena_).is_ok();
+
+    if (!world_.init(engine_mem_.match, static_cast<ron::u64>(seed)).is_ok()) return false;
+    if (!sim_bridge_.init(engine_mem_.match).is_ok()) return false;
+    if (has_theatre) {
+        world_.set_surface_grid(theatre_.surface_grid());
+    }
+
+    for (int p = active_players_; p < static_cast<int>(ron::MAX_PLAYERS); ++p) {
+        world_.state().players[p].alive = 0u;
+    }
+
+    for (int p = 0; p < active_players_; ++p) {
+        float sx = 1600.0f + static_cast<float>(p % 2) * 500.0f;
+        float sz = 1600.0f + static_cast<float>(p / 2) * 500.0f;
+        if (has_theatre && p < static_cast<int>(theatre_.starts().size())) {
+            const auto& st = theatre_.starts()[static_cast<size_t>(p)];
+            sx = ron::assets::TheatreData::q_to_fx32(st.x_q).to_render_f32();
+            sz = ron::assets::TheatreData::q_to_fx32(st.z_q).to_render_f32();
+        }
+        start_x_[p] = sx;
+        start_z_[p] = sz;
+        const ron::Vec2fx cap_xz{
+            ron::fx32::from_raw(static_cast<ron::i32>(sx * 65536.0f)),
+            ron::fx32::from_raw(static_cast<ron::i32>(sz * 65536.0f))
+        };
+        (void)ron::building_place(
+            world_.state().buildings, world_.entities(),
+            world_.state().players, world_.state().techs, world_.state().territory_owner,
+            static_cast<ron::u8>(p), ron::BuildingType::CityCenter, cap_xz, true,
+            world_.surface_grid(), world_.game_db());
+        (void)ron::building_place(
+            world_.state().buildings, world_.entities(),
+            world_.state().players, world_.state().techs, world_.state().territory_owner,
+            static_cast<ron::u8>(p), ron::BuildingType::Barracks,
+            { cap_xz.x + ron::fx32::from_int(28), cap_xz.z }, true,
+            world_.surface_grid(), world_.game_db());
+        for (int c = 0; c < 2; ++c) {
+            ron::SpawnParams sp{};
+            sp.player_id = static_cast<ron::u8>(p);
+            sp.archetype_id = ron::ARCHETYPE_CITIZEN;
+            sp.domain = ron::MovementDomain::Land_Infantry;
+            sp.pos = ron::Vec3fx::from_xz({ cap_xz.x + ron::fx32::from_int(14 + c * 6), cap_xz.z + ron::fx32::from_int(14) }, ron::fx32::zero());
+            sp.move_speed = ron::fx32::from_int(8);
+            sp.radius = ron::fx32::one();
+            sp.max_hp = 60;
+            (void)world_.entities().spawn(sp);
+        }
+    }
+
+    step_acc_.reset();
+    initialized_ = true;
+    publish_snapshot();
+    return true;
+}
+
+void DominionSimBridge::spawn_skirmish_20v20(float cx, float cz) {
+    if (!initialized_) return;
+    static constexpr ron::u16 K_SQUAD[20] = {
+        0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+        3u, 3u, 3u, 3u,
+        1u, 1u, 1u, 1u,
+        2u, 2u,
+        ron::ARCHETYPE_GENERAL,
+        ron::ARCHETYPE_SUPPLY_WAGON
+    };
+    const ron::fx32 half_sep = ron::fx32::from_int(32);
+    const ron::fx32 fx_cx = ron::fx32::from_int(static_cast<ron::i32>(std::clamp(cx, 160.0f, 3930.0f)));
+    const ron::fx32 fx_cz = ron::fx32::from_int(static_cast<ron::i32>(std::clamp(cz, 160.0f, 3930.0f)));
+    for (ron::u8 pid = 0u; pid < 2u; ++pid) {
+        const ron::i32 side = (pid == 0u) ? -1 : 1;
+        const ron::fx32 base_x = ron::fx32::from_raw(fx_cx.raw + side * half_sep.raw);
+        for (ron::u32 i = 0u; i < 20u; ++i) {
+            const ron::u16 arch = K_SQUAD[i];
+            const auto& us = ron::get_unit_train_spec(arch);
+            const ron::i32 row = static_cast<ron::i32>(i / 5u) - 2;
+            const ron::i32 col = static_cast<ron::i32>(i % 5u) - 2;
+            ron::SpawnParams sp{};
+            sp.archetype_id = arch;
+            sp.player_id = pid;
+            sp.domain = us.domain;
+            sp.pos = ron::Vec3fx{
+                ron::fx32::from_raw(base_x.raw + side * row * ron::fx32::from_int(4).raw),
+                ron::fx32::zero(),
+                ron::fx32::from_raw(fx_cz.raw + col * ron::fx32::from_int(4).raw)
+            };
+            sp.move_speed = us.move_speed;
+            sp.radius = us.radius_m;
+            sp.max_hp = us.max_hp;
+            sp.max_capacitor = us.max_capacitor;
+            const auto res = world_.entities().spawn(sp);
+            if (!res.is_ok()) continue;
+            ron::SimCommand cmd{};
+            cmd.execute_tick = world_.state().current_tick + 1u;
+            cmd.player_id = pid;
+            cmd.type = ron::CommandType::AttackMove;
+            cmd.subject = res.value;
+            cmd.target_xz = ron::Vec2fx{ fx_cx, ron::fx32::from_raw(fx_cz.raw + col * ron::fx32::from_int(2).raw) };
+            (void)world_.command_bus().enqueue(cmd);
+        }
+    }
+    publish_snapshot();
+}
+
+void DominionSimBridge::publish_snapshot() {
+    sim_bridge_.extract_and_publish(world_.state(), nullptr, world_.compute_state_hash());
+}
+
+int DominionSimBridge::step(double dt) {
+    if (!initialized_) return 0;
+    const auto res = step_acc_.advance(dt);
+    return step_ticks(static_cast<int>(res.steps));
+}
+
+int DominionSimBridge::step_ticks(int count) {
+    if (!initialized_ || count <= 0) return 0;
+    ron::MatchTickConfig cfg{};
+    cfg.active_players = static_cast<ron::u8>(active_players_);
+    cfg.enable_ai = true;
+    for (int i = 0; i < count; ++i) {
+        ron::MatchTickOutput out{};
+        world_.step_match_tick(job_sys_, cfg, out);
+    }
+    publish_snapshot();
+    return count;
+}
+
+int64_t DominionSimBridge::get_tick() const {
+    return initialized_ ? static_cast<int64_t>(world_.state().current_tick) : 0;
+}
+
+String DominionSimBridge::get_state_hash_hex() const {
+    if (!initialized_) return "0x0";
+    char buf[32]{};
+    std::snprintf(buf, sizeof(buf), "0x%016llx", static_cast<unsigned long long>(world_.compute_state_hash()));
+    return String(buf);
+}
+
+int DominionSimBridge::get_entity_count() const {
+    return initialized_ ? static_cast<int>(sim_bridge_.front().entity_count) : 0;
+}
+
+int DominionSimBridge::get_building_count() const {
+    return initialized_ ? static_cast<int>(sim_bridge_.front().building_count) : 0;
+}
+
+int DominionSimBridge::get_projectile_count() const {
+    return initialized_ ? static_cast<int>(sim_bridge_.front().projectile_count) : 0;
+}
+
+float DominionSimBridge::get_start_x(int player_id) const {
+    return (player_id >= 0 && player_id < 8) ? start_x_[player_id] : 2048.0f;
+}
+
+float DominionSimBridge::get_start_z(int player_id) const {
+    return (player_id >= 0 && player_id < 8) ? start_z_[player_id] : 2048.0f;
+}
+
+float DominionSimBridge::sample_height(float x, float z) const {
+    if (!theatre_.is_valid()) return 0.0f;
+    const float cx = std::clamp(x, 0.0f, 4095.9f);
+    const float cz = std::clamp(z, 0.0f, 4095.9f);
+    return theatre_.sample_height_fx32(
+        ron::fx32::from_raw(static_cast<ron::i32>(cx * 65536.0f)),
+        ron::fx32::from_raw(static_cast<ron::i32>(cz * 65536.0f))).to_render_f32();
+}
+
+PackedFloat32Array DominionSimBridge::get_entities_packed() const {
+    PackedFloat32Array arr;
+    if (!initialized_) return arr;
+    const auto& snap = sim_bridge_.front();
+    arr.resize(static_cast<int64_t>(snap.entity_count) * 10);
+    float* dst = arr.ptrw();
+    for (ron::u32 i = 0u; i < snap.entity_count; ++i) {
+        const auto& e = snap.entities[i];
+        const float px = e.pos_curr[0];
+        const float pz = e.pos_curr[2];
+        const float py = sample_height(px, pz) + e.pos_curr[1];
+        const ron::u32 off = i * 10u;
+        dst[off + 0] = px;
+        dst[off + 1] = py;
+        dst[off + 2] = pz;
+        dst[off + 3] = e.yaw_curr;
+        dst[off + 4] = e.hp;
+        dst[off + 5] = static_cast<float>(e.model());
+        dst[off + 6] = static_cast<float>(e.owner());
+        dst[off + 7] = static_cast<float>(e.clip);
+        dst[off + 8] = static_cast<float>(e.flags());
+        dst[off + 9] = e.scale;
+    }
+    return arr;
+}
+
+PackedInt64Array DominionSimBridge::get_entity_handles() const {
+    PackedInt64Array arr;
+    if (!initialized_) return arr;
+    const auto& snap = sim_bridge_.front();
+    arr.resize(static_cast<int64_t>(snap.entity_count));
+    int64_t* dst = arr.ptrw();
+    for (ron::u32 i = 0u; i < snap.entity_count; ++i) {
+        dst[i] = static_cast<int64_t>(snap.entity_handles[i].raw);
+    }
+    return arr;
+}
+
+PackedFloat32Array DominionSimBridge::get_buildings_packed() const {
+    PackedFloat32Array arr;
+    if (!initialized_) return arr;
+    const auto& snap = sim_bridge_.front();
+    arr.resize(static_cast<int64_t>(snap.building_count) * 8);
+    float* dst = arr.ptrw();
+    for (ron::u32 i = 0u; i < snap.building_count; ++i) {
+        const auto& b = snap.buildings[i];
+        const ron::u32 off = i * 8u;
+        dst[off + 0] = b.x;
+        dst[off + 1] = sample_height(b.x, b.z);
+        dst[off + 2] = b.z;
+        dst[off + 3] = static_cast<float>(b.type_id);
+        dst[off + 4] = static_cast<float>(b.player_id);
+        dst[off + 5] = (b.max_hp > 0u) ? (static_cast<float>(b.hp) / static_cast<float>(b.max_hp)) : 1.0f;
+        dst[off + 6] = static_cast<float>(b.completed);
+        dst[off + 7] = b.progress;
+    }
+    return arr;
+}
+
+PackedFloat32Array DominionSimBridge::get_projectiles_packed() const {
+    PackedFloat32Array arr;
+    if (!initialized_) return arr;
+    const auto& snap = sim_bridge_.front();
+    arr.resize(static_cast<int64_t>(snap.projectile_count) * 8);
+    float* dst = arr.ptrw();
+    for (ron::u32 i = 0u; i < snap.projectile_count; ++i) {
+        const auto& p = snap.projectiles[i];
+        const ron::u32 off = i * 8u;
+        dst[off + 0] = p.pos_prev[0];
+        dst[off + 1] = sample_height(p.pos_prev[0], p.pos_prev[2]) + p.pos_prev[1] + 1.2f;
+        dst[off + 2] = p.pos_prev[2];
+        dst[off + 3] = p.pos_curr[0];
+        dst[off + 4] = sample_height(p.pos_curr[0], p.pos_curr[2]) + p.pos_curr[1] + 1.2f;
+        dst[off + 5] = p.pos_curr[2];
+        dst[off + 6] = static_cast<float>(p.kind);
+        dst[off + 7] = static_cast<float>(p.player_id);
+    }
+    return arr;
+}
+
+PackedInt32Array DominionSimBridge::get_player_resources(int player_id) const {
+    PackedInt32Array arr;
+    arr.resize(9);
+    if (!initialized_ || player_id < 0 || player_id >= static_cast<int>(ron::MAX_PLAYERS)) return arr;
+    const auto& snap = sim_bridge_.front();
+    for (int r = 0; r < 6; ++r) arr.set(r, snap.player_resources[player_id][r]);
+    arr.set(6, static_cast<int>(snap.player_pop_used[player_id]));
+    arr.set(7, static_cast<int>(snap.player_pop_cap[player_id]));
+    arr.set(8, static_cast<int>(snap.player_age[player_id]));
+    return arr;
+}
+
+PackedFloat32Array DominionSimBridge::sample_height_grid(int dim, float origin_x, float origin_z, float span_m) const {
+    PackedFloat32Array arr;
+    if (dim < 2) return arr;
+    arr.resize(static_cast<int64_t>(dim) * dim);
+    float* dst = arr.ptrw();
+    const float inv = span_m / static_cast<float>(dim - 1);
+    for (int gz = 0; gz < dim; ++gz) {
+        const float wz = origin_z + static_cast<float>(gz) * inv;
+        for (int gx = 0; gx < dim; ++gx) {
+            const float wx = origin_x + static_cast<float>(gx) * inv;
+            dst[gz * dim + gx] = sample_height(wx, wz);
+        }
+    }
+    return arr;
+}
+
+int DominionSimBridge::issue_move(const PackedInt64Array& handles, float tx, float tz, bool attack_move) {
+    if (!initialized_) return 0;
+    const ron::Vec2fx target{
+        ron::fx32::from_raw(static_cast<ron::i32>(std::clamp(tx, 0.0f, 4095.9f) * 65536.0f)),
+        ron::fx32::from_raw(static_cast<ron::i32>(std::clamp(tz, 0.0f, 4095.9f) * 65536.0f))
+    };
+    int issued = 0;
+    const int64_t n = handles.size();
+    for (int64_t i = 0; i < n; ++i) {
+        ron::EntityHandle h{};
+        h.raw = static_cast<ron::u32>(handles[i]);
+        const ron::u32 d = world_.entities().resolve_dense(h);
+        if (d == ron::INVALID_DENSE_IDX) continue;
+        ron::SimCommand cmd{};
+        cmd.execute_tick = world_.state().current_tick + 1u;
+        cmd.player_id = world_.entities().player_id[d];
+        cmd.type = attack_move ? ron::CommandType::AttackMove : ron::CommandType::Move;
+        cmd.subject = h;
+        cmd.target_xz = target;
+        if (world_.command_bus().enqueue(cmd).is_ok()) ++issued;
+    }
+    return issued;
+}
+
+bool DominionSimBridge::issue_train(int player_id, int arch_id) {
+    if (!initialized_) return false;
+    ron::SimCommand cmd{};
+    cmd.execute_tick = world_.state().current_tick + 1u;
+    cmd.player_id = static_cast<ron::u8>(std::clamp(player_id, 0, 7));
+    cmd.type = ron::CommandType::TrainUnit;
+    cmd.param_id = static_cast<ron::u16>(arch_id);
+    return world_.command_bus().enqueue(cmd).is_ok();
+}
+
+bool DominionSimBridge::issue_build(int player_id, int type_id, float wx, float wz) {
+    if (!initialized_) return false;
+    ron::SimCommand cmd{};
+    cmd.execute_tick = world_.state().current_tick + 1u;
+    cmd.player_id = static_cast<ron::u8>(std::clamp(player_id, 0, 7));
+    cmd.type = ron::CommandType::ConstructBuilding;
+    cmd.param_id = static_cast<ron::u16>(type_id);
+    cmd.target_xz = ron::Vec2fx{
+        ron::fx32::from_raw(static_cast<ron::i32>(std::clamp(wx, 0.0f, 4095.9f) * 65536.0f)),
+        ron::fx32::from_raw(static_cast<ron::i32>(std::clamp(wz, 0.0f, 4095.9f) * 65536.0f))
+    };
+    return world_.command_bus().enqueue(cmd).is_ok();
+}
+
+bool DominionSimBridge::run_parity_check() {
+    ron::MemoryArena tmp;
+    if (!tmp.init(128ull * 1024ull * 1024ull, 32ull * 1024ull * 1024ull, "gd_parity").is_ok()) return false;
+    ron::SimWorld w;
+    if (!w.init(tmp, 0xCAFEBABE12345678ull).is_ok()) return false;
+    for (int i = 0; i < 100; ++i) {
+        w.step_tick(job_sys_);
+    }
+    const ron::u64 h = w.compute_state_hash();
+    UtilityFunctions::print(String("DominionSimBridge parity check hash: ") + String::num_uint64(h, 16));
+    return h != 0u;
+}

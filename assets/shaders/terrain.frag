@@ -180,17 +180,17 @@ void main() {
     vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(372.0, 412.0, v_world.y + h_jit * 0.5));
     albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
 
-    // Crisp stratified cliff rock on steep slopes
-    float slope_rock_w = 1.0 - smoothstep(0.58, 0.76, clamp(Ng.y, 0.0, 1.0));
+    // Crisp stratified cliff rock only on true steep cliffs (> 53 deg)
+    float slope_rock_w = 1.0 - smoothstep(0.42, 0.60, clamp(Ng.y, 0.0, 1.0));
     if (slope_rock_w > 0.0) {
         uint rock_layer = uint(round(u_tparams0.y));
         vec3 rock_alb;
         vec2 rock_norm;
         sample_layer(rock_layer, uv_detail, uv_macro, rock_alb, rock_norm);
-        float strata = 0.5 + 0.5 * sin(v_world.y * 0.35 + fbm2(v_world.xz * 0.025) * 4.5);
+        float strata = 0.5 + 0.5 * sin(v_world.y * 0.18 + fbm2(v_world.xz * 0.025) * 5.2);
         vec3 cliff_dark  = vec3(0.20, 0.19, 0.17);
         vec3 cliff_light = vec3(0.42, 0.39, 0.34);
-        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.45 + mid_n * 0.55) * tex_luma;
+        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.25 + mid_n * 0.75) * tex_luma;
         vec3 styled_rock = mix(rock_alb * 0.88, strata_col, 0.58);
         albedo = mix(albedo, styled_rock, slope_rock_w);
         normal_rg = mix(normal_rg, rock_norm, slope_rock_w);

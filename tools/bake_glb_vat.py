@@ -35,9 +35,10 @@ def _bucket_name_human(name: str) -> int:
     n = name.lower()
     if any(k in n for k in ("head", "neck")):
         return 1
-    if "upperarm.l" in n or "lowerarm.l" in n or "palm.l" in n or "hand.l" in n or "finger" in n or "thumb.l" in n:
+    arm_keys = ("upperarm", "lowerarm", "palm", "hand", "finger", "thumb")
+    if ".l" in n and any(k in n for k in arm_keys):
         return 2
-    if "upperarm.r" in n or "lowerarm.r" in n or "palm.r" in n or "hand.r" in n or "thumb.r" in n:
+    if (".r" in n and any(k in n for k in arm_keys)) or any(k in n for k in ("sword", "weapon", "shield")):
         return 3
     if any(k in n for k in ("upperleg.l", "lowerleg.l", "foot.l")):
         return 4

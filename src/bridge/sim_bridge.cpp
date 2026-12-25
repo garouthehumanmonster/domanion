@@ -763,12 +763,12 @@ u32 SimBridge::translate_events_to_vfx(
                 break;
             }
             case SimEventType::HitImpact: {
-                for (int sp = 0; sp < 3 && written < max_out; ++sp) {
-                    const float ang = static_cast<float>((ev.tick * 7u + static_cast<u64>(sp) * 19u) & 63u) * 0.1f;
+                for (int sp = 0; sp < 2 && written < max_out; ++sp) {
+                    const float ang = static_cast<float>((ev.tick * 7u + static_cast<u64>(sp) * 23u) & 63u) * 0.1f;
                     out_spawns[written++] = render::make_particle_spawn(
                         ev.pos[0], ev.pos[1], ev.pos[2],
-                        std::cos(ang) * 2.2f, 4.2f + static_cast<float>(sp) * 0.8f, std::sin(ang) * 2.2f,
-                        0.22f, 3.8f, 2.7f, 1.0f, 1.0f, 0.34f * mag, 0.72f * mag,
+                        std::cos(ang) * 2.0f, 3.6f + static_cast<float>(sp) * 0.7f, std::sin(ang) * 2.0f,
+                        0.15f, 2.3f, 1.65f, 0.55f, 0.90f, 0.18f * mag, 0.38f * mag,
                         -11.0f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
                 }
                 if (written < max_out) {

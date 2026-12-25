@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
     shader_reloader.init(shaders_dir); app::smoke_driver_init(smoke_st, smoke_dir, p0_x, p0_z);
     if (scenario_20v20) {
         app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 125.0f, p0_z + 30.0f);
-        camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 92.0f);
+        camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 112.0f);
         camera_snap(cam, &sampler);
     }
     ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u && smoke_dir.empty()) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
         if (in_res.reset_scenario) {
             launch_configured_match(false);
             app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 125.0f, p0_z + 30.0f);
-            camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 92.0f);
+            camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 112.0f);
             camera_snap(cam, &sampler);
             toast.show("20v20 SCENARIO RESET [CTRL+F5]", ui_theme::ACCENT, 2.0f);
         }

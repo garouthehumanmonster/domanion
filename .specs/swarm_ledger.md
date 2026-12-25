@@ -5,6 +5,20 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 8 (T8.1–T8.3): Right-Hand Finger Bucket Fix, True Steep Cliffs & Clean Clash Framing
+- **T8.1 (`tools/bake_glb_vat.py`):** Verified `knight.glb` joint `21` (`Fingers.R`) and `MiddleHand.L/R` were mis-bucketed (`"finger"` lacked `.l` guard). Fixed `_bucket_name_human()` to require `.l`/`.r` side matching for `upperarm`/`lowerarm`/`palm`/`hand`/`finger`/`thumb` (plus `sword`/`weapon`/`shield` -> bucket `3`). Knight bounding radius snapped from **`~0.96m` -> `0.40–0.51m`** (`models_2026.mdbin` `11.92 MB`, `xxh64=0xbbd971efaf8b8874`).
+- **T8.2 (`assets/shaders/terrain.frag`):** Tightened `slope_rock_w` from `0.58..0.76` to `0.42..0.60` (only true `> 53°` cliffs receive grey rock) and softened cliff strata (`sin(v_world.y * 0.18 + ...)`, blend `strata * 0.25 + mid_n * 0.75`). Grey contour rock bands on right hillside completely eliminated.
+- **T8.3 (`src/bridge/sim_bridge.cpp`, `src/app/dominion_main.cpp`):** Dialed `HitImpact` from `3 -> 2` crisp steel sparks (`0.15s`, `(2.3, 1.65, 0.55)`, `0.18..0.38`); pulled `scenario_20v20` camera distance to `112.0f` (centered open-meadow clash).
+- **Verified (Windows 11 RTX 3050): `ALL GATES PASSED.`**
+  - `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS` (`UBO=9 SSBO=22 TEX=28/32 IMG=6/8`), `COMPILE_DEBUG`/`RELEASE`, `LINK_AUDIT`, `import_glb_mdbin.py --verify`: **PASS / OK**
+  - `TEST_DEBUG`: **137/137 PASS** (`0xaab314453e2cc3fe`)
+  - `TEST_RELEASE`: **137/137 PASS** (`0xaab314453e2cc3fe`, `Debug == Release`)
+  - `RENDER_RELEASE`: **95/95 PASS** (`5.70s`)
+  - `RENDER_DEBUG`: **95/95 PASS** (`16.42s`)
+  - `ron_soak --matches 2 --ticks 600 --players 4`: **2/2 PASS**
+- **Screenshots:** `inmatch` `[93.2, 97.0, 71.6]`, `skirmish_20v20` `[59.2, 75.8, 55.4]`, `skirmish_clash` `[85.0, 104.2, 68.3]` (`ARM:12 00:08`).
+- **Remaining Polish for CP9:** (1) Fine parallel diagonal ripples on steep right slope in `skirmish_20v20`/`clash` are likely CSM shadow acne / grazing-angle bias in `shadow_common.glsl` (rock bands are now gone), (2) dotted `SPARK_BURST` trails from `emit_projectile_tracers` create yellow streaks across the melee center, (3) 1–2 stretched forearm/weapon triangles on `Run_swordAttack` (dominant-joint rigid skinning boundary), (4) T8.4 live 60s human playtest pending on RTX 3050.
+
 ### [x] Checkpoint 7 (T7.1–T7.3): 3-Class Heraldry, Deterministic Clash Capture & Natural Mounts/Siege
 - **T7.1 (`assets/shaders/entity_draw.vert`, `assets/shaders/entity_draw.frag`, `tools/bake_glb_vat.py`):**
   - Replaced binary `v_is_building` with 3-class `v_tint_class`: `1u` buildings (`36..53 || 71..93`, T5.1 limestone/cedar intact), `2u` mounts & timber siege (`9, 10, 11, 12, 98`, bay/chestnut coats & oak timber with accent tint `0.10..0.30`), `0u` infantry (moderated head/helmet albedo `0.86`, tunic floor `0.28`, `team_weight 0.44..0.24`).

@@ -4,7 +4,7 @@
   {"slot": "bld_city_center_c",      "glb": "assets/source/glb/senate_w1.glb",      "height": 22.0, "fallback_trim": 15},
   {"slot": "bld_barracks",           "glb": "assets/source/glb/barracks.glb",       "height": 11.5, "fallback_trim": 14},
   {"slot": "bld_barracks_gunpowder", "glb": "assets/source/glb/barracks_s2.glb",    "height": 13.0, "fallback_trim": 14},
-  {"slot": "bld_house",              "glb": "assets/source/glb/house_s2.glb",       "height": 7.6,  "fallback_trim": 14},
+  {"slot": "bld_house",              "glb": "assets/source/glb/house_s2.glb",       "height": 9.6,  "fallback_trim": 14},
   {"slot": "bld_house_gunpowder",    "glb": "assets/source/glb/house_s2.glb",       "height": 8.0,  "fallback_trim": 12},
   {"slot": "bld_farm",               "glb": "assets/source/glb/farm.glb",           "height": 3.2,  "fallback_trim": 29},
   {"slot": "bld_farm_gunpowder",     "glb": "assets/source/glb/farm_s2.glb",        "height": 3.6,  "fallback_trim": 29},

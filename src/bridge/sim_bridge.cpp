@@ -763,14 +763,20 @@ u32 SimBridge::translate_events_to_vfx(
                 break;
             }
             case SimEventType::HitImpact: {
-                // Spark burst (additive)
-                out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1], ev.pos[2],
-                    0.0f, 4.5f, 0.0f,
-                    0.35f,
-                    3.5f, 2.5f, 0.9f, 1.0f,
-                    0.4f * mag, 0.9f * mag,
-                    -9.8f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
+                for (int sp = 0; sp < 3 && written < max_out; ++sp) {
+                    const float ang = static_cast<float>((ev.tick * 7u + static_cast<u64>(sp) * 19u) & 63u) * 0.1f;
+                    out_spawns[written++] = render::make_particle_spawn(
+                        ev.pos[0], ev.pos[1], ev.pos[2],
+                        std::cos(ang) * 2.2f, 4.2f + static_cast<float>(sp) * 0.8f, std::sin(ang) * 2.2f,
+                        0.22f, 3.8f, 2.7f, 1.0f, 1.0f, 0.34f * mag, 0.72f * mag,
+                        -11.0f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
+                }
+                if (written < max_out) {
+                    out_spawns[written++] = render::make_particle_spawn(
+                        ev.pos[0], ev.pos[1] + 0.25f, ev.pos[2],
+                        0.0f, 1.4f, 0.0f, 0.40f, 0.62f, 0.56f, 0.44f, 0.36f,
+                        0.65f * mag, 1.75f * mag, -0.5f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
+                }
                 break;
             }
             case SimEventType::CraterCreated: {

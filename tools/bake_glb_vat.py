@@ -166,6 +166,7 @@ def bake_rigged_slot(
     anim_names: List[str],
     is_quadruped: bool = False,
     fallback_trim: int = 1,
+    trim_overrides: Dict[str, int] | None = None,
 ):
     gltf, bin_blob = _load_glb_chunks(glb_path)
     trims = json.loads(trims_json.read_text(encoding="utf-8"))
@@ -238,8 +239,14 @@ def bake_rigged_slot(
         mi = prim.get("material", None)
         if mi is not None and 0 <= mi < len(materials):
             mt = materials[mi]
-            bcf = tuple(mt.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.5, 0.5, 0.5, 1.0])[:3])
-            tid = imp._pick_trim_for_material(mt.get("name", ""), bcf, trims, fallback_trim)
+            mname = mt.get("name", "")
+            mlow = mname.lower()
+            ov = next((v for k, v in (trim_overrides or {}).items() if k in mlow), None)
+            if ov is not None:
+                tid = ov
+            else:
+                bcf = tuple(mt.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.5, 0.5, 0.5, 1.0])[:3])
+                tid = imp._pick_trim_for_material(mname, bcf, trims, fallback_trim)
         else:
             tid = fallback_trim
         all_pos.append(pos)
@@ -349,11 +356,17 @@ def main() -> int:
     k_anims = ["HumanArmature|Idle", "HumanArmature|Walking", "HumanArmature|Run_swordAttack", "HumanArmature|Death"]
     h_anims = ["AnimalArmature|Idle", "AnimalArmature|Gallop", "AnimalArmature|Attack_Headbutt", "AnimalArmature|Death"]
 
-    bake_rigged_slot(st, "inf_spear",   knight, trims, 2.5, k_anims, is_quadruped=False, fallback_trim=1)
-    bake_rigged_slot(st, "inf_sword",   knight, trims, 2.4, k_anims, is_quadruped=False, fallback_trim=1)
-    bake_rigged_slot(st, "inf_general", knight, trims, 2.8, k_anims, is_quadruped=False, fallback_trim=29)
-    bake_rigged_slot(st, "cav_light",   horse,  trims, 2.9, h_anims, is_quadruped=True,  fallback_trim=10)
-    bake_rigged_slot(st, "cav_heavy",   horse,  trims, 3.2, h_anims, is_quadruped=True,  fallback_trim=10)
+    bake_rigged_slot(st, "inf_spear",    knight, trims, 2.50, k_anims, is_quadruped=False, fallback_trim=1)
+    bake_rigged_slot(st, "inf_sword",    knight, trims, 2.40, k_anims, is_quadruped=False, fallback_trim=1)
+    bake_rigged_slot(st, "inf_bow",      knight, trims, 2.35, k_anims, is_quadruped=False, fallback_trim=8,  trim_overrides={"armor": 8})
+    bake_rigged_slot(st, "inf_worker",   knight, trims, 2.25, k_anims, is_quadruped=False, fallback_trim=10, trim_overrides={"armor": 10})
+    bake_rigged_slot(st, "inf_pikeman",  knight, trims, 2.65, k_anims, is_quadruped=False, fallback_trim=0,  trim_overrides={"armor": 0})
+    bake_rigged_slot(st, "inf_general",  knight, trims, 2.80, k_anims, is_quadruped=False, fallback_trim=29, trim_overrides={"armor": 29})
+    bake_rigged_slot(st, "inf_patriot",  knight, trims, 2.90, k_anims, is_quadruped=False, fallback_trim=29, trim_overrides={"armor": 29})
+    bake_rigged_slot(st, "inf_merchant", knight, trims, 2.35, k_anims, is_quadruped=False, fallback_trim=8,  trim_overrides={"armor": 8})
+    bake_rigged_slot(st, "cav_light",    horse,  trims, 2.90, h_anims, is_quadruped=True,  fallback_trim=10)
+    bake_rigged_slot(st, "cav_heavy",    horse,  trims, 3.20, h_anims, is_quadruped=True,  fallback_trim=10)
+    bake_rigged_slot(st, "cav_chariot",  horse,  trims, 3.10, h_anims, is_quadruped=True,  fallback_trim=10)
 
     digest = imp.save_mdbin(st, mdbin)
     print(f"Saved {mdbin} ({mdbin.stat().st_size} bytes, xxh64={digest:#018x})")

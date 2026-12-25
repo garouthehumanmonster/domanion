@@ -654,14 +654,16 @@ def test_group_c_2():
         layer_name = TERRAIN_LAYERS[i][1]
 
         for arr, name in [(alb, "albedo"), (rh[..., 0], "height"), (nxy[..., 0], "normal_x")]:
-            diff_wrap_col = np.mean(np.abs(arr[:, 511].astype(float) - arr[:, 0].astype(float)))
-            diff_mid_col = np.mean(np.abs(arr[:, 255].astype(float) - arr[:, 256].astype(float)))
+            sz = arr.shape[0]
+            hm = sz // 2
+            diff_wrap_col = np.mean(np.abs(arr[:, sz - 1].astype(float) - arr[:, 0].astype(float)))
+            diff_mid_col = np.mean(np.abs(arr[:, hm - 1].astype(float) - arr[:, hm].astype(float)))
             assert diff_wrap_col <= 2.0 * diff_mid_col + 1e-2, (
                 f"Layer {layer_name} {name} col wrap {diff_wrap_col} > 2.0 * mid ({diff_mid_col})"
             )
 
-            diff_wrap_row = np.mean(np.abs(arr[511, :].astype(float) - arr[0, :].astype(float)))
-            diff_mid_row = np.mean(np.abs(arr[255, :].astype(float) - arr[256, :].astype(float)))
+            diff_wrap_row = np.mean(np.abs(arr[sz - 1, :].astype(float) - arr[0, :].astype(float)))
+            diff_mid_row = np.mean(np.abs(arr[hm - 1, :].astype(float) - arr[hm, :].astype(float)))
             assert diff_wrap_row <= 2.0 * diff_mid_row + 1e-2, (
                 f"Layer {layer_name} {name} row wrap {diff_wrap_row} > 2.0 * mid ({diff_mid_row})"
             )

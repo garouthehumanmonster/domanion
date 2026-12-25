@@ -99,14 +99,24 @@ func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float,
 	var normals := PackedVector3Array(); normals.resize(dim * dim)
 	for gz in range(dim):
 		for gx in range(dim):
-			# Wider ±2 normal filter smooths out low-res terrain ridges cleanly with zero GPU cost!
 			var xl: int = maxi(gx - 2, 0)
 			var xr: int = mini(gx + 2, dim - 1)
 			var zd: int = maxi(gz - 2, 0)
 			var zu: int = mini(gz + 2, dim - 1)
 			var dx := float(xr - xl) * step
-			var dz := float(zu - zd) * step
 			normals[gz * dim + gx] = Vector3(heights[gz * dim + xl] - heights[gz * dim + xr], dx, heights[zd * dim + gx] - heights[zu * dim + gx]).normalized()
+	# 1-pass 3x3 box smooth on normals kills 6.9m diagonal mesh creases completely!
+	var sm_normals := PackedVector3Array(); sm_normals.resize(dim * dim)
+	for gz in range(dim):
+		for gx in range(dim):
+			var acc := Vector3.ZERO
+			for oz_i in range(-1, 2):
+				var rz := clampi(gz + oz_i, 0, dim - 1)
+				for ox_i in range(-1, 2):
+					var rx := clampi(gx + ox_i, 0, dim - 1)
+					acc += normals[rz * dim + rx]
+			sm_normals[gz * dim + gx] = acc.normalized()
+	normals = sm_normals
 	var arrays := []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
@@ -362,8 +372,8 @@ func _make_grass_tuft_mesh() -> ArrayMesh:
 		var dz := cos(ang)
 		var lean_x := cos(ang) * 0.36
 		var lean_z := sin(ang) * 0.36
-		var bw := 0.25
-		var bh := 0.68 + float(bi % 3) * 0.14
+		var bw := 0.34
+		var bh := 0.72 + float(bi % 3) * 0.14
 		var v0 := Vector3(off_x - dx * bw, 0.0, off_z - dz * bw)
 		var v1 := Vector3(off_x + dx * bw, 0.0, off_z + dz * bw)
 		var v2 := Vector3(lean_x, bh, lean_z)
@@ -404,7 +414,7 @@ func _approx_slope_y(sim: DominionSimBridge, x: float, z: float) -> float:
 
 func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
 	var center := (plaza_xz + clash_xz) * 0.5
-	var target_grass := 8800
+	var target_grass := 5200
 	var grass_xforms: Array[Transform3D] = []
 	var idx := 0
 	var span := 260.0
@@ -449,6 +459,7 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	g_inst.multimesh = g_mm
 	g_inst.material_override = g_mat
 	g_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g_inst.visibility_range_end = 155.0
 	parent.add_child(g_inst)
 
 	# Wildflower clusters
@@ -458,7 +469,7 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 		Color(0.88, 0.34, 0.26), # poppy red
 		Color(0.86, 0.80, 0.96), # pale lavender
 	]
-	var target_flowers := 3000
+	var target_flowers := 1100
 	var f_xforms: Array[Transform3D] = []
 	var f_cols: Array[Color] = []
 	var fi := 0
@@ -582,7 +593,18 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if placed >= 115:
 			break
 
-	# Coastal boulders scattered along golden beach waterline (y = 0.1..5.6m)
+	# Extra surf boulders hugging the y = -0.35..2.0m waterline to break up smooth oval beach!
+	for si in range(95):
+		var ang := _hash01(si * 43 + 701) * TAU
+		var rad := 70.0 + _hash01(si * 47 + 719) * 180.0
+		var rx := center.x + cos(ang) * rad
+		var rz := center.y + sin(ang) * rad
+		var hy := sim.sample_height(rx, rz)
+		if hy < -0.4 or hy > 2.2:
+			continue
+		var rp: String = rock_paths[si % rock_paths.size()]
+		var sc := 8.5 + _hash01(si * 53) * 7.5
+		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.25, rz), _hash01(si * 59) * TAU, sc, false)
 	for i in range(60):
 		var ang := _hash01(i * 23 + 401) * TAU
 		var rad := 26.0 + _hash01(i * 17 + 419) * 150.0

@@ -862,7 +862,13 @@ func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_cente
 	var img_full := Image.create(dim, dim, false, Image.FORMAT_RGBA8)
 	for gz in range(dim):
 		for gx in range(dim):
+			var hl: float = grid[gz * dim + maxi(gx - 1, 0)]
+			var hr: float = grid[gz * dim + mini(gx + 1, dim - 1)]
+			var hu: float = grid[maxi(gz - 1, 0) * dim + gx]
+			var hd: float = grid[mini(gz + 1, dim - 1) * dim + gx]
+			var hill := clampf((hl - hr) * 0.04 + (hu - hd) * 0.04, -0.18, 0.18)
 			var c := _map_pixel_color(grid[gz * dim + gx], terr_bytes, td, gx * 4096.0 / dim, gz * 4096.0 / dim, gx, gz)
+			c = c.lightened(hill) if hill > 0.0 else c.darkened(-hill)
 			img_full.set_pixel(gx, gz, c)
 	_minimap_tex_full = ImageTexture.create_from_image(img_full)
 
@@ -918,9 +924,9 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 		var fz := clampi(int(wz * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
 		var fv := _fow_bytes[fz * _fow_dim + fx]
 		if fv == 0:
-			c = c.lerp(Color(0.18, 0.17, 0.14), 0.38)
+			c = c.lerp(Color(0.24, 0.21, 0.16), 0.24)
 		elif fv == 1:
-			c = c.lerp(Color(0.14, 0.13, 0.11), 0.16)
+			c = c.lerp(Color(0.18, 0.16, 0.12), 0.10)
 	return c
 
 func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array(), tick: int = 0) -> void:

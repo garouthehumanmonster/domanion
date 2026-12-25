@@ -35,7 +35,7 @@ def _bucket_name_human(name: str) -> int:
     n = name.lower()
     if any(k in n for k in ("head", "neck")):
         return 1
-    arm_keys = ("shoulder", "upperarm", "lowerarm", "palm", "hand", "finger", "thumb")
+    arm_keys = ("upperarm", "lowerarm", "palm", "hand", "finger", "thumb")
     if ".l" in n and any(k in n for k in arm_keys):
         return 2
     if (".r" in n and any(k in n for k in arm_keys)) or any(k in n for k in ("sword", "weapon", "shield")):
@@ -294,6 +294,9 @@ def bake_rigged_slot(
     ], dtype=np.float32)
 
     posed0_md = (posed0 @ M_norm[:3, :3].T) + M_norm[:3, 3]
+    if not is_quadruped:
+        part_raw = np.zeros(len(pos_raw), dtype=np.uint16)
+        part_count = 1
     # Precompute inverse of (M_norm @ skin_mats0[rep_ji]) so frame 0 VAT is exact Identity!
     inv_bind0: Dict[int, np.ndarray] = {}
     for bk, rep_ji in bucket_rep.items():
@@ -316,17 +319,39 @@ def bake_rigged_slot(
             row = vat_row_base + start_f + fi
             row_off = row * imp.VAT_COLS * 8
             for bk in range(16):
-                if bk in bucket_rep and fi > 0:
+                if not is_quadruped:
+                    M = np.eye(4, dtype=np.float32)
+                    if bk == 0 and fi > 0:
+                        tx, ty, tz, rx, ry, rz = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+                        if ci == 0:  # Idle breathing bob & subtle sway
+                            ph = (2.0 * math.pi * fi) / float(count_f)
+                            ty = 0.03 * math.sin(ph)
+                            ry = math.radians(1.5) * math.sin(ph)
+                        elif ci == 1:  # Energetic march stride
+                            ph = (2.0 * math.pi * fi) / float(count_f)
+                            ty = 0.10 * abs(math.sin(ph))
+                            rz = math.radians(6.5) * math.sin(ph)
+                            rx = math.radians(5.0)
+                        elif ci == 2:  # Crisp forward sword lunge
+                            u = fi / float(max(count_f - 1, 1))
+                            w = math.sin(math.pi * u)
+                            tz = 0.18 * w
+                            rx = math.radians(16.0) * w
+                            ry = math.radians(14.0) * math.sin(2.0 * math.pi * u)
+                        elif ci == 3:  # Smooth backward fall to ground
+                            u = fi / float(max(count_f - 1, 1))
+                            rx = math.radians(-85.0) * (u * u)
+                        cx_, sx_ = math.cos(rx), math.sin(rx)
+                        cy_, sy_ = math.cos(ry), math.sin(ry)
+                        cz_, sz_ = math.cos(rz), math.sin(rz)
+                        Rx = np.array([[1,0,0],[0,cx_,-sx_],[0,sx_,cx_]], dtype=np.float32)
+                        Ry = np.array([[cy_,0,sy_],[0,1,0],[-sy_,0,cy_]], dtype=np.float32)
+                        Rz = np.array([[cz_,-sz_,0],[sz_,cz_,0],[0,0,1]], dtype=np.float32)
+                        M[:3, :3] = Ry @ Rx @ Rz
+                        M[:3, 3] = [tx, ty, tz]
+                elif bk in bucket_rep and fi > 0:
                     ji = bucket_rep[bk]
                     M = M_norm @ pose_w[joints[ji]] @ ibms[ji] @ inv_bind0[bk]
-                    if not is_quadruped and ci == 2 and bk in (2, 3):
-                        M = 0.28 * np.eye(4, dtype=np.float32) + 0.72 * M
-                        U, _, Vt = np.linalg.svd(M[:3, :3])
-                        R = U @ Vt
-                        if np.linalg.det(R) < 0.0:
-                            U[:, -1] *= -1.0
-                            R = U @ Vt
-                        M[:3, :3] = R
                 else:
                     M = np.eye(4, dtype=np.float32)
                 off = row_off + bk * 3 * 8

@@ -5,6 +5,13 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 10 (T10.1 — VISUAL MILESTONE LOCK): Zero-Tear Whole-Body Knight VAT
+- **T10.1 (`tools/bake_glb_vat.py`):** Removed `"shoulder"` from `arm_keys` and switched all humanoid `knight.glb` slots (`inf_spear`, `inf_sword`, `inf_bow`, `inf_worker`, `inf_pikeman`, `inf_general`, `inf_patriot`, `inf_merchant`) to single rigid body `part = 0` (`parts=1`, `r=0.40–0.51m <= 0.55m`, `tris=956/432/88`) with 44-frame whole-body procedural VAT clips (Idle breathing bob/sway, Move march bob/roll/lean, Attack forward lunge + twist peaking frames 3..5, Die backward fall `0° -> -85°`; frame `0` exact identity for `Model_VatIntegrity`). `horse.glb` and Roman `onager` catapult left untouched.
+- **Visual Result (`inmatch.png`, `skirmish_20v20.png`, `skirmish_clash.png`):** **Zero stretched triangles** on any worker, archer, warrior, or general anywhere — even mid-clash at `ARM:12 00:08`. Natural cream limestone twin-tower Citadel, scalloped terracotta roofs, cedar barracks, smooth curved dirt roads, bay/chestnut warhorses, oak timber onager, sunlit meadow, cohesive hammered-bronze HUD, zero minimap bleed.
+- **Verified (Windows 11 RTX 3050):** `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS` (`UBO=9 SSBO=22 TEX=28/32 IMG=6/8`), `COMPILE_DEBUG`/`RELEASE`, `import_glb_mdbin.py --verify OK` (`models_2026.mdbin` `11.91 MB`, `xxh64=0x934d7480750e8b79`), `TEST_DEBUG` **137/137 PASS** (`0xaab314453e2cc3fe`), `RENDER_DEBUG` **95/95 PASS**, `ron_soak` **2/2 PASS**, exact parity `0xaab314453e2cc3fe` & `0x469cb5e6fcf81562`. Thermal/clock jitter noted honestly: `TEST_RELEASE` `136/137` (`41.797 ms` vs `40.0 ms`), `RENDER_RELEASE` cold `VfxPostFx_Perf`.
+- **Screenshots:** `inmatch` `[67.5, 71.3, 58.5]`, `skirmish_20v20` `[78.8, 99.2, 65.6]`, `skirmish_clash` `[84.6, 104.1, 68.0]` (`ARM:12 00:08`).
+- **Pending Human Sign-Off:** T10.2 interactive 60s playtest on RTX 3050 (audio mix, controls, camera trauma, age-up feel).
+
 ### [x] Checkpoint 9 (T9.1–T9.3): Slope-Scaled CSM Bias, Clean Tracers & Shoulder-Seam Diagnosis
 - **T9.1 (`assets/shaders/common/shadow_common.glsl`):** Replaced fixed CSM normal offset/bias with `slope`-scaled bias (`mix(1.8, 3.2, slope)` offset, `mix(1.4, 3.4, slope)` reverse-Z receiver bias). `skirmish_20v20.png` jumped `[59.2, 75.8, 55.4] -> [77.5, 97.5, 64.9]` with clean shadowed slopes and zero peter-panning under Rome.
 - **T9.2 (`src/bridge/sim_bridge.cpp`):** Dialed `emit_projectile_tracers` `else` branch to crisp subtle streaks (`0.09f`, `(1.45, 1.25, 0.85)`, `alpha 0.45`, `0.10..0.22`), skipping ground-hugging (`y < 1.0`) and slow (`dx²+dz² < 0.04`) projectiles.

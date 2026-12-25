@@ -27,6 +27,7 @@ public:
     ~DominionSimBridge() override;
 
     bool init_skirmish(int64_t seed, int players, int player_nation, const String& theatre_path);
+    void set_ai_difficulty(int diff);
     void spawn_skirmish_20v20(float cx, float cz);
     int step(double dt);
     int step_ticks(int count);

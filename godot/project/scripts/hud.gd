@@ -4,7 +4,7 @@ extends CanvasLayer
 signal train_requested(arch_id: int)
 signal build_requested(type_id: int)
 signal minimap_clicked(world_x: float, world_z: float)
-signal play_requested()
+signal play_requested(players: int, difficulty: int, seed_val: int)
 signal resume_requested()
 signal restart_requested()
 signal toggle_edge_scroll_requested()
@@ -15,6 +15,7 @@ signal alert_jump_requested()
 signal advance_age_requested()
 signal research_tech_requested(tech_bit: int)
 signal town_alarm_requested()
+signal group_select_requested(group_idx: int)
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -27,13 +28,22 @@ const TEAM_COLORS := [
 
 var _res_values: Array[Label] = []
 var _age_label: Label
+var _clock_label: Label
 var _idle_btn: Button
 var _alert_btn: Button
 var _alert_timer: float = 0.0
 var _alert_world_pos := Vector2.ZERO
 var _alarm_btn: Button
+var _group_row: HBoxContainer
 var _debug_pill: PanelContainer
 var _debug_label: Label
+
+var _setup_players: int = 4
+var _setup_diff: int = 1
+var _setup_seed: int = 2026001
+var _setup_mode_btn: Button
+var _setup_diff_btn: Button
+var _setup_seed_label: Label
 
 var _tech_panel: PanelContainer
 var _age_next_label: Label
@@ -161,6 +171,12 @@ func _ready() -> void:
 	tech_tab_btn.pressed.connect(toggle_tech_drawer)
 	res_row.add_child(tech_tab_btn)
 
+	_clock_label = Label.new()
+	_clock_label.add_theme_font_size_override("font_size", 13)
+	_clock_label.add_theme_color_override("font_color", Color(0.88, 0.86, 0.78))
+	_clock_label.text = "00:00"
+	res_row.add_child(_clock_label)
+
 	# Dedicated Idle Citizen Pill (below top bar — never clipped by resource row width!)
 	_idle_btn = _make_btn("Idle: 0 [.]")
 	_idle_btn.position = Vector2(14, 52)
@@ -258,6 +274,16 @@ func _ready() -> void:
 	_minimap_ctrl.gui_input.connect(_on_minimap_input)
 	mm_vbox.add_child(_minimap_ctrl)
 
+	# Control Group Pills (above Selection Card)
+	_group_row = HBoxContainer.new()
+	_group_row.add_theme_constant_override("separation", 6)
+	_group_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_group_row.offset_left = 244
+	_group_row.offset_right = 680
+	_group_row.offset_top = -138
+	_group_row.offset_bottom = -112
+	add_child(_group_row)
+
 	# Bottom-Center Selection Card (cleanly positioned between minimap & command card)
 	_sel_panel = PanelContainer.new()
 	_sel_panel.add_theme_stylebox_override("panel", _slate_style)
@@ -339,7 +365,7 @@ func _ready() -> void:
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(build_row)
-	for entry in [["[1] Farm", 1], ["[2] Lumbr", 2], ["[3] Mine", 3], ["[4] Barr", 7], ["[5] Mkt", 5], ["[6] Towr", 10]]:
+	for entry in [["[Z] Farm", 1], ["[X] Lumbr", 2], ["[C] Mine", 3], ["[V] Barr", 7], ["[B] Mkt", 5], ["[N] Towr", 10]]:
 		var b := _make_btn(String(entry[0]))
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
@@ -353,12 +379,12 @@ func _build_tech_drawer() -> void:
 	_tech_panel = PanelContainer.new()
 	_tech_panel.add_theme_stylebox_override("panel", _slate_style)
 	_tech_panel.position = Vector2(14, 86)
-	_tech_panel.custom_minimum_size = Vector2(440, 224)
+	_tech_panel.custom_minimum_size = Vector2(440, 0)
 	_tech_panel.visible = false
 	add_child(_tech_panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 7)
+	vb.add_theme_constant_override("separation", 6)
 	_tech_panel.add_child(vb)
 
 	var hdr := HBoxContainer.new()
@@ -375,10 +401,10 @@ func _build_tech_drawer() -> void:
 	hdr.add_child(_age_btn)
 
 	var tracks := [
-		["CIVIC", [["Civic I", 0], ["Civic II", 1]]],
-		["MILITARY", [["Military I", 4], ["Military II", 5]]],
-		["COMMERCE", [["Commerce I", 8], ["Commerce II", 9]]],
-		["SCIENCE", [["Science I", 12], ["Science II", 13]]],
+		["CIVIC", [["Civic I", 0, "City limit +1, +15% border radius"], ["Civic II", 1, "City limit +2, faster build speed"]]],
+		["MILITARY", [["Military I", 4, "+15% unit HP, unlocks stronger army"], ["Military II", 5, "+15% attack damage & armor"]]],
+		["COMMERCE", [["Commerce I", 8, "+50 commerce cap, +15% wealth"], ["Commerce II", 9, "+75 commerce cap, +20% gather"]]],
+		["SCIENCE", [["Science I", 12, "-15% tech cost, +15% line of sight"], ["Science II", 13, "-20% tech & age advance cost"]]],
 	]
 	for tr in tracks:
 		var row := HBoxContainer.new()
@@ -393,6 +419,7 @@ func _build_tech_drawer() -> void:
 		for td in tr[1]:
 			var b := _make_btn(String(td[0]))
 			var tbit: int = int(td[1])
+			b.tooltip_text = "%s\nEffect: %s" % [String(td[0]), String(td[2])]
 			b.pressed.connect(func(): research_tech_requested.emit(tbit))
 			row.add_child(b)
 			_tech_btns[tbit] = b
@@ -478,13 +505,41 @@ func _build_overlays() -> void:
 	_title_overlay = t_arr[0]
 	var t_vb: VBoxContainer = t_arr[1]
 	var t_sub := Label.new()
-	t_sub.text = "Stylized RTS Vertical Slice"
+	t_sub.text = "Skirmish Setup"
 	t_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t_sub.add_theme_font_size_override("font_size", 13)
-	t_sub.add_theme_color_override("font_color", Color(0.84, 0.84, 0.78))
+	t_sub.add_theme_color_override("font_color", Color(0.86, 0.84, 0.76))
 	t_vb.add_child(t_sub)
-	var play_b := _make_btn("Play Skirmish")
-	play_b.pressed.connect(func(): play_requested.emit())
+	_setup_mode_btn = _make_btn("Mode: 4-Player FFA")
+	_setup_mode_btn.pressed.connect(func():
+		_setup_players = 2 if _setup_players == 4 else 4
+		_setup_mode_btn.text = "Mode: 1v1 Duel" if _setup_players == 2 else "Mode: 4-Player FFA"
+	)
+	t_vb.add_child(_setup_mode_btn)
+	_setup_diff_btn = _make_btn("AI Difficulty: Normal")
+	_setup_diff_btn.pressed.connect(func():
+		_setup_diff = (_setup_diff + 1) % 3
+		var dn := ["Easy", "Normal", "Hard"]
+		_setup_diff_btn.text = "AI Difficulty: %s" % dn[_setup_diff]
+	)
+	t_vb.add_child(_setup_diff_btn)
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 6)
+	t_vb.add_child(seed_row)
+	_setup_seed_label = Label.new()
+	_setup_seed_label.text = "Seed: %d" % _setup_seed
+	_setup_seed_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_setup_seed_label.add_theme_font_size_override("font_size", 12)
+	_setup_seed_label.add_theme_color_override("font_color", Color(0.88, 0.86, 0.80))
+	seed_row.add_child(_setup_seed_label)
+	var rand_b := _make_btn("Randomize")
+	rand_b.pressed.connect(func():
+		_setup_seed = 1000000 + (randi() % 8999999)
+		_setup_seed_label.text = "Seed: %d" % _setup_seed
+	)
+	seed_row.add_child(rand_b)
+	var play_b := _make_btn("Start Skirmish")
+	play_b.pressed.connect(func(): play_requested.emit(_setup_players, _setup_diff, _setup_seed))
 	t_vb.add_child(play_b)
 	var quit_tb := _make_btn("Quit")
 	quit_tb.pressed.connect(func(): quit_requested.emit())
@@ -626,7 +681,7 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 			c = c.lerp(Color(0.05, 0.06, 0.08), 0.45)
 	return c
 
-func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array()) -> void:
+func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array(), tick: int = 0) -> void:
 	if res.size() < 9:
 		return
 	var names := ["FOOD", "TIMBER", "METAL", "OIL", "WEALTH", "KNOW"]
@@ -638,6 +693,26 @@ func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt
 	_res_values[6].text = "POP %d/%d" % [res[6], res[7]]
 	var roman := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
 	_age_label.text = "AGE %s" % roman[clampi(res[8], 0, 7)]
+	if _clock_label != null:
+		var secs := maxi(tick / 20, 0)
+		_clock_label.text = "%02d:%02d" % [secs / 60, secs % 60]
+
+func update_control_groups(groups: Array) -> void:
+	if _group_row == null:
+		return
+	for c in _group_row.get_children():
+		c.queue_free()
+	for gi in range(groups.size()):
+		var g: Array = groups[gi]
+		if g.is_empty():
+			continue
+		var b := _make_btn("[%d]x%d" % [gi + 1, g.size()])
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		b.custom_minimum_size = Vector2(58, 22)
+		b.add_theme_font_size_override("font_size", 11)
+		var cap_i := gi
+		b.pressed.connect(func(): group_select_requested.emit(cap_i))
+		_group_row.add_child(b)
 
 func update_idle_citizens(count: int) -> void:
 	_idle_btn.visible = count > 0

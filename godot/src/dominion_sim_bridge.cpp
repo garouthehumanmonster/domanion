@@ -30,6 +30,7 @@ DominionSimBridge::~DominionSimBridge() {
 
 void DominionSimBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("init_skirmish", "seed", "players", "player_nation", "theatre_path"), &DominionSimBridge::init_skirmish);
+    ClassDB::bind_method(D_METHOD("set_ai_difficulty", "diff"), &DominionSimBridge::set_ai_difficulty);
     ClassDB::bind_method(D_METHOD("spawn_skirmish_20v20", "cx", "cz"), &DominionSimBridge::spawn_skirmish_20v20);
     ClassDB::bind_method(D_METHOD("step", "dt"), &DominionSimBridge::step);
     ClassDB::bind_method(D_METHOD("step_ticks", "count"), &DominionSimBridge::step_ticks);
@@ -185,6 +186,14 @@ bool DominionSimBridge::init_skirmish(int64_t seed, int players, int player_nati
     initialized_ = true;
     publish_snapshot();
     return true;
+}
+
+void DominionSimBridge::set_ai_difficulty(int diff) {
+    if (!initialized_) return;
+    const ron::u8 d = static_cast<ron::u8>(std::clamp(diff, 0, 2));
+    for (int p = 1; p < active_players_; ++p) {
+        world_.state().players[p].ai_difficulty = d;
+    }
 }
 
 void DominionSimBridge::spawn_skirmish_20v20(float cx, float cz) {

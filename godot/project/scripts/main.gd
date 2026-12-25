@@ -59,10 +59,19 @@ var attack_move_armed: bool = false
 var idle_cycle_idx: int = 0
 var ping_mat: StandardMaterial3D
 
+var control_groups: Array = [[], [], [], [], []]
+var last_group_tap_ms: int = 0
+var last_group_tap_idx: int = -1
+var rally_flag_node: Node3D = null
+var rally_point := Vector2(-1.0, -1.0)
+var prev_p0_handles: Dictionary = {}
+var last_known_age: int = 0
+var cur_theatre_path: String = ""
+
 func _ready() -> void:
 	sim = DominionSimBridge.new()
-	var theatre_path := ProjectSettings.globalize_path("res://../../assets/compiled/theatres/continent_2026.th26")
-	var ok := sim.init_skirmish(2026001, 4, 0, theatre_path)
+	cur_theatre_path = ProjectSettings.globalize_path("res://../../assets/compiled/theatres/continent_2026.th26")
+	var ok := sim.init_skirmish(2026001, 4, 0, cur_theatre_path)
 	if not ok:
 		push_error("Failed to init DominionSimBridge")
 		return
@@ -91,8 +100,8 @@ func _ready() -> void:
 	tac_center = sum_p * 0.25
 
 	edge_scroll_enabled = shot_path.is_empty()
-	shot_muted = (not shot_path.is_empty()) or args.has("--verify") or args.has("--gameplay-test")
-	is_title_mode = shot_path.is_empty() and (not args.has("--verify")) and (not args.has("--gameplay-test"))
+	shot_muted = (not shot_path.is_empty()) or args.has("--verify") or args.has("--gameplay-test") or args.has("--soak-test")
+	is_title_mode = args.has("--show-setup") or (shot_path.is_empty() and (not args.has("--verify")) and (not args.has("--gameplay-test")) and (not args.has("--soak-test")))
 
 	vfx = VfxPool.new()
 	add_child(vfx)
@@ -115,6 +124,7 @@ func _ready() -> void:
 	hud.advance_age_requested.connect(_on_advance_age_requested)
 	hud.research_tech_requested.connect(_on_research_tech_requested)
 	hud.town_alarm_requested.connect(_on_town_alarm_requested)
+	hud.group_select_requested.connect(func(gi: int): _select_group(gi, false))
 	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
 	hud.set_title_visible(is_title_mode)
@@ -132,6 +142,7 @@ func _ready() -> void:
 	world_builder.build_foliage(self, sim, plaza_xz, barracks_xz, clash_xz)
 	world_builder.build_nature_and_courtyard(self, sim, plaza_xz, barracks_xz, clash_xz)
 	_build_ping_ring()
+	_build_rally_flag()
 	_refresh_fow(true)
 	_sync_buildings()
 	world_builder.sync_resource_nodes(self, sim)
@@ -176,10 +187,29 @@ func _ready() -> void:
 	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
 	var init_res := sim.get_player_resources(0)
-	hud.update_resources(init_res, sim.get_player_econ_rates(0))
+	last_known_age = init_res[8]
+	hud.update_resources(init_res, sim.get_player_econ_rates(0), int(sim.get_tick()))
 	hud.update_tech_drawer(sim, init_res[8], sim.get_tech_mask(0))
 	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 	hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+
+	if args.has("--demo-phase8"):
+		var pck8 := sim.get_entities_packed()
+		var hds8 := sim.get_entity_handles()
+		var g1: Array = []
+		for i in range(hds8.size()):
+			var off := i * 10
+			if int(pck8[off + 6]) == 0 and int(pck8[off + 5]) < 100:
+				g1.append(hds8[i])
+				selected_handles[hds8[i]] = true
+		control_groups[0] = g1
+		hud.update_control_groups(control_groups)
+		_set_rally_point(plaza_xz.x + 24.0, plaza_xz.y + 12.0)
+
+	if args.has("--soak-test"):
+		var s_ok := _run_soak_10min()
+		get_tree().quit(0 if s_ok else 1)
+		return
 
 	if args.has("--gameplay-test"):
 		var gp_ok := _run_gameplay_gates()
@@ -264,10 +294,94 @@ func _on_town_alarm_requested() -> void:
 	sfx.play_alert()
 	hud.show_toast("Town Alarm toggled", false)
 
-func _on_play_requested() -> void:
+func _build_rally_flag() -> void:
+	var fps := load("res://assets/kaykit/props/flag_yellow.gltf") as PackedScene
+	if fps != null:
+		rally_flag_node = fps.instantiate() as Node3D
+		rally_flag_node.scale = Vector3.ONE * 11.5
+		rally_flag_node.visible = false
+		add_child(rally_flag_node)
+
+func _set_rally_point(wx: float, wz: float) -> void:
+	rally_point = Vector2(wx, wz)
+	if rally_flag_node != null:
+		rally_flag_node.position = Vector3(wx, sim.sample_height(wx, wz), wz)
+		rally_flag_node.visible = true
+
+func _assign_group(gi: int) -> void:
+	if gi < 0 or gi >= 5 or selected_handles.is_empty():
+		return
+	var arr: Array = []
+	for h in selected_handles.keys():
+		arr.append(h)
+	control_groups[gi] = arr
+	hud.update_control_groups(control_groups)
+	hud.show_toast("Group %d saved (%d)" % [gi + 1, arr.size()], false)
+	sfx.play_ui("click")
+
+func _select_group(gi: int, allow_snap: bool = true) -> void:
+	if gi < 0 or gi >= 5:
+		return
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	var alive := {}
+	var pos_map := {}
+	for i in range(handles.size()):
+		alive[handles[i]] = true
+		pos_map[handles[i]] = Vector2(packed[i * 10], packed[i * 10 + 2])
+	var pruned: Array = []
+	for h in control_groups[gi]:
+		if alive.has(h):
+			pruned.append(h)
+	control_groups[gi] = pruned
+	hud.update_control_groups(control_groups)
+	if pruned.is_empty():
+		return
+	selected_handles.clear()
+	var sum_p := Vector2.ZERO
+	for h in pruned:
+		selected_handles[h] = true
+		sum_p += pos_map[h]
+	hud.update_selection(selected_handles, packed, handles)
+	var now := Time.get_ticks_msec()
+	if allow_snap and last_group_tap_idx == gi and (now - last_group_tap_ms) < 420:
+		var c := sum_p / float(pruned.size())
+		focus_x = c.x
+		focus_z = c.y
+		_sync_camera()
+	last_group_tap_idx = gi
+	last_group_tap_ms = now
+	sfx.play_ui("click")
+
+func _on_play_requested(players: int, difficulty: int, seed_val: int) -> void:
+	sim.init_skirmish(seed_val, players, 0, cur_theatre_path)
+	sim.set_ai_difficulty(difficulty)
+	var sx := sim.get_start_x(0)
+	var sz := sim.get_start_z(0)
+	plaza_xz = Vector2(sx, sz)
+	barracks_xz = Vector2(sx + 28.0, sz)
+	clash_xz = Vector2(sx + 88.0, sz + 22.0)
+	var sum_p := Vector2.ZERO
+	for p in range(players):
+		sum_p += Vector2(sim.get_start_x(p), sim.get_start_z(p))
+	tac_center = sum_p / float(maxi(players, 1))
+	focus_x = plaza_xz.x + 8.0
+	focus_z = plaza_xz.y - 6.5
+	cam_yaw = 0.36
+	selected_handles.clear()
+	prev_p0_handles.clear()
+	control_groups = [[], [], [], [], []]
+	hud.update_control_groups(control_groups)
+	last_alert_tick = 0
+	last_bldg_count = -1
+	_refresh_fow(true)
+	_refresh_territory(true)
+	_sync_buildings()
+	world_builder.sync_resource_nodes(self, sim)
+	_sync_camera()
 	is_title_mode = false
 	hud.set_title_visible(false)
-	sfx.play_ui("click")
+	sfx.play_ui("train")
 
 func _on_resume_requested() -> void:
 	is_paused = false
@@ -450,6 +564,13 @@ func _process(delta: float) -> void:
 				var wx: float = plaza_xz.x + sp.x
 				var wz: float = plaza_xz.y + sp.z
 				vfx.emit_smoke(Vector3(wx, sim.sample_height(wx, wz) + sp.y, wz))
+		frame_num += 1
+		if not shot_path.is_empty() and frame_num >= shot_frame:
+			var img := get_viewport().get_texture().get_image()
+			if img != null:
+				img.save_png(shot_path)
+				print("SAVED_SHOT=%s (%dx%d)" % [shot_path, img.get_width(), img.get_height()])
+			get_tree().quit(0)
 		return
 	if is_paused or is_game_over:
 		return
@@ -493,11 +614,27 @@ func _process(delta: float) -> void:
 
 	var cur_res := sim.get_player_resources(0)
 	var cur_rates := sim.get_player_econ_rates(0)
+	if cur_res[8] > last_known_age:
+		last_known_age = cur_res[8]
+		sfx.play_fanfare()
+		hud.show_toast("Reached Age %d!" % (last_known_age + 1), false)
 	hud.step_toast(delta)
-	hud.update_resources(cur_res, cur_rates)
+	hud.update_resources(cur_res, cur_rates, int(sim.get_tick()))
 	hud.update_train_queues(sim.get_train_queues_packed(0))
 	hud.update_alarm_state(cur_rates[16] != 0)
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
+	# Send newly spawned P0 units to active Rally Point
+	if rally_point.x >= 0.0:
+		var new_arr := PackedInt64Array()
+		for i in range(handles.size()):
+			var h := handles[i]
+			var off := i * 10
+			if int(packed[off + 6]) == 0 and int(packed[off + 5]) < 100 and int(packed[off + 5]) != 8:
+				if not prev_p0_handles.has(h):
+					new_arr.append(h)
+				prev_p0_handles[h] = true
+		if new_arr.size() > 0:
+			sim.issue_move(new_arr, rally_point.x, rally_point.y, true)
 	if cur_rates[12] > last_alert_tick:
 		last_alert_tick = cur_rates[12]
 		last_alert_pos = Vector2(float(cur_rates[13]), float(cur_rates[14]))
@@ -541,8 +678,8 @@ func _update_camera_input(delta: float) -> void:
 	if Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
 	if Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
 	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-	if Input.is_key_pressed(KEY_Z): cam_yaw -= 1.15 * delta
-	if Input.is_key_pressed(KEY_C): cam_yaw += 1.15 * delta
+	if Input.is_key_pressed(KEY_BRACKETLEFT): cam_yaw -= 1.15 * delta
+	if Input.is_key_pressed(KEY_BRACKETRIGHT): cam_yaw += 1.15 * delta
 	# Edge-scroll (auto-disabled during screenshot capture)
 	if edge_scroll_enabled and not mmb_dragging:
 		var vp := get_viewport().get_visible_rect().size
@@ -599,12 +736,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E: _on_train_requested(1)
 			KEY_R: _on_train_requested(3)
 			KEY_T: _on_train_requested(2)
-			KEY_1: _on_build_requested(1)
-			KEY_2: _on_build_requested(2)
-			KEY_3: _on_build_requested(3)
-			KEY_4: _on_build_requested(7)
-			KEY_5: _on_build_requested(5)
-			KEY_6: _on_build_requested(10)
+			KEY_Z: _on_build_requested(1)
+			KEY_X: _on_build_requested(2)
+			KEY_C: _on_build_requested(3)
+			KEY_V: _on_build_requested(7)
+			KEY_B: _on_build_requested(5)
+			KEY_N: _on_build_requested(10)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+				var gi := int(event.keycode - KEY_1)
+				if event.ctrl_pressed:
+					_assign_group(gi)
+				else:
+					_select_group(gi, true)
+			KEY_Y:
+				var hit = _pick_ground(get_viewport().get_mouse_position())
+				if hit != null:
+					var hv: Vector3 = hit
+					_set_rally_point(hv.x, hv.z)
+					sfx.play_ui("order")
+					hud.show_toast("Rally Point set", false)
 			KEY_PERIOD: _on_jump_idle_citizen()
 			KEY_H: _on_jump_alert()
 			KEY_TAB: hud.toggle_tech_drawer()
@@ -628,9 +778,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mmb_dragging:
 			var d: Vector2 = event.position - mmb_last
 			mmb_last = event.position
-			var pan_s := cam_dist * 0.0022
-			focus_x = clampf(focus_x - (d.x * cos(cam_yaw) + d.y * sin(cam_yaw)) * pan_s, 64.0, 4032.0)
-			focus_z = clampf(focus_z - (-d.x * sin(cam_yaw) + d.y * cos(cam_yaw)) * pan_s, 64.0, 4032.0)
+			if event.alt_pressed:
+				cam_yaw += d.x * 0.006
+			else:
+				var pan_s := cam_dist * 0.0022
+				focus_x = clampf(focus_x - (d.x * cos(cam_yaw) + d.y * sin(cam_yaw)) * pan_s, 64.0, 4032.0)
+				focus_z = clampf(focus_z - (-d.x * sin(cam_yaw) + d.y * cos(cam_yaw)) * pan_s, 64.0, 4032.0)
 			_sync_camera()
 			return
 		if drag_active:
@@ -731,6 +884,27 @@ func _pick_enemy_handle(hv: Vector3) -> int:
 		if dx * dx + dz * dz < 144.0:
 			return sim.get_building_handle(bi)
 	return 0
+
+func _run_soak_10min() -> bool:
+	var t0 := Time.get_ticks_msec()
+	sim.set_ai_difficulty(1)
+	for _chunk in range(24):
+		sim.step_ticks(500) # 24 * 500 = 12,000 ticks = 10 full minutes @ 20 Hz!
+	var elapsed := Time.get_ticks_msec() - t0
+	var p := sim.get_entities_packed()
+	var n := p.size() / 10
+	var bad_nan := 0
+	for i in range(n):
+		var off := i * 10
+		if is_nan(p[off]) or is_nan(p[off + 1]) or is_nan(p[off + 2]) or is_inf(p[off]) or is_inf(p[off + 2]):
+			bad_nan += 1
+	var ec := sim.get_entity_count()
+	var bc := sim.get_building_count()
+	var ok := (sim.get_tick() >= 12000) and (bad_nan == 0) and (ec > 0) and (bc > 0)
+	print("SOAK_10MIN_OK=%s ticks=%d entities=%d buildings=%d nan_count=%d elapsed_ms=%d hash=%s" % [
+		str(ok), sim.get_tick(), ec, bc, bad_nan, elapsed, sim.get_state_hash_hex()
+	])
+	return ok
 
 func _run_gameplay_gates() -> bool:
 	var all_ok := true

@@ -49,6 +49,9 @@ var is_paused: bool = false
 var is_game_over: bool = false
 var user_audio_on: bool = true
 var shot_muted: bool = false
+var attack_move_armed: bool = false
+var idle_cycle_idx: int = 0
+var ping_mat: StandardMaterial3D
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
@@ -72,7 +75,8 @@ func _ready() -> void:
 	plaza_xz = Vector2(sx, sz)
 	barracks_xz = Vector2(sx + 28.0, sz)
 	clash_xz = Vector2(sx + 88.0, sz + 22.0)
-	sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
+	if args.has("--clash-demo") or scene_mode == "clash":
+		sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
 
 	# Compute tactical minimap center across active starts
 	var sum_p := Vector2.ZERO
@@ -81,8 +85,8 @@ func _ready() -> void:
 	tac_center = sum_p * 0.25
 
 	edge_scroll_enabled = shot_path.is_empty()
-	shot_muted = (not shot_path.is_empty()) or args.has("--verify")
-	is_title_mode = shot_path.is_empty() and (not args.has("--verify"))
+	shot_muted = (not shot_path.is_empty()) or args.has("--verify") or args.has("--gameplay-test")
+	is_title_mode = shot_path.is_empty() and (not args.has("--verify")) and (not args.has("--gameplay-test"))
 
 	vfx = VfxPool.new()
 	add_child(vfx)
@@ -100,9 +104,11 @@ func _ready() -> void:
 	hud.restart_requested.connect(_on_restart_requested)
 	hud.toggle_edge_scroll_requested.connect(_on_toggle_edge_scroll)
 	hud.toggle_audio_requested.connect(_on_toggle_audio)
+	hud.idle_citizen_requested.connect(_on_jump_idle_citizen)
 	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
 	hud.set_title_visible(is_title_mode)
+	hud.refresh_command_tooltips(sim)
 
 	ghost_mat = StandardMaterial3D.new()
 	ghost_mat.albedo_color = Color(0.45, 0.92, 0.48, 0.50)
@@ -116,6 +122,7 @@ func _ready() -> void:
 	world_builder.build_nature_and_courtyard(self, sim, plaza_xz, barracks_xz, clash_xz)
 	_build_ping_ring()
 	_sync_buildings()
+	world_builder.sync_resource_nodes(self, sim)
 	_refresh_territory()
 
 	if scene_mode == "clash":
@@ -158,6 +165,11 @@ func _ready() -> void:
 	hud.update_resources(sim.get_player_resources(0))
 	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 	hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+
+	if args.has("--gameplay-test"):
+		var gp_ok := _run_gameplay_gates()
+		get_tree().quit(0 if gp_ok else 1)
+		return
 
 	if args.has("--verify"):
 		var parity_ok := sim.run_parity_check()
@@ -238,11 +250,11 @@ func _build_ping_ring() -> void:
 	tm.outer_radius = 2.0
 	tm.rings = 32
 	ping_mesh.mesh = tm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.98, 0.80, 0.25, 0.9)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ping_mesh.material_override = mat
+	ping_mat = StandardMaterial3D.new()
+	ping_mat.albedo_color = Color(0.98, 0.80, 0.25, 0.9)
+	ping_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ping_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ping_mesh.material_override = ping_mat
 	ping_mesh.visible = false
 	ping_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ping_mesh)
@@ -285,12 +297,29 @@ func _sync_buildings() -> void:
 			(bldg_map[k]["root"] as Node3D).queue_free()
 			bldg_map.erase(k)
 
+func _spawn_ping(pos: Vector3, col: Color) -> void:
+	ping_mat.albedo_color = col
+	ping_mesh.position = Vector3(pos.x, pos.y + 0.14, pos.z)
+	ping_timer = 0.45
+
 func _on_train_requested(arch_id: int) -> void:
-	sim.issue_train(0, arch_id)
-	sfx.play_ui("train")
+	var res := sim.try_issue_train(0, arch_id)
+	if res == "OK":
+		sfx.play_ui("train")
+		hud.refresh_command_tooltips(sim)
+	else:
+		sfx.play_ui("click")
+		hud.show_toast(res, true)
 
 func _on_build_requested(type_id: int) -> void:
 	_cancel_build_ghost()
+	attack_move_armed = false
+	var cost := sim.get_building_cost(type_id)
+	var cur := sim.get_player_resources(0)
+	for r in range(6):
+		if cur[r] < cost[r]:
+			hud.show_toast("Cannot afford building", true)
+			return
 	sfx.play_ui("click")
 	build_ghost_type = type_id
 	var path := world_builder.get_building_scene_path(type_id, 0)
@@ -303,6 +332,27 @@ func _on_build_requested(type_id: int) -> void:
 			mi.material_override = ghost_mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(build_ghost_node)
+
+func _on_jump_idle_citizen() -> void:
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	var idle_list: Array[int] = []
+	for i in range(handles.size()):
+		var off := i * 10
+		if int(packed[off + 6]) == 0 and int(packed[off + 5]) == 8 and int(packed[off + 7]) == 0:
+			idle_list.append(i)
+	if idle_list.is_empty():
+		return
+	var pick := idle_list[idle_cycle_idx % idle_list.size()]
+	idle_cycle_idx += 1
+	var off := pick * 10
+	focus_x = packed[off]
+	focus_z = packed[off + 2]
+	selected_handles.clear()
+	selected_handles[handles[pick]] = true
+	_sync_camera()
+	hud.update_selection(selected_handles, packed, handles)
+	sfx.play_ui("click")
 
 func _cancel_build_ghost() -> void:
 	build_ghost_type = -1
@@ -370,12 +420,21 @@ func _process(delta: float) -> void:
 	var steady_frames := maxi(frame_num - 15, 1) if frame_num > 15 else maxi(frame_num, 1)
 	var real_fps := int(round(1000.0 * float(steady_frames) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
 
-	hud.update_resources(sim.get_player_resources(0))
+	hud.step_toast(delta)
+	hud.update_resources(sim.get_player_resources(0), sim.get_player_econ_rates(0))
+	hud.update_train_queues(sim.get_train_queues_packed(0))
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
 	if frame_num % 6 == 0:
+		var idle_c := 0
+		for i in range(handles.size()):
+			var off := i * 10
+			if int(packed[off + 6]) == 0 and int(packed[off + 5]) == 8 and int(packed[off + 7]) == 0:
+				idle_c += 1
+		hud.update_idle_citizens(idle_c)
 		hud.update_selection(selected_handles, packed, handles)
 		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
 	if frame_num > 0 and frame_num % 20 == 0:
+		world_builder.sync_resource_nodes(self, sim)
 		_refresh_territory(false)
 		_check_victory_defeat()
 
@@ -437,8 +496,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if is_title_mode or is_game_over:
 					return
-				if build_ghost_type >= 0 or not selected_handles.is_empty():
+				if build_ghost_type >= 0 or attack_move_armed or not selected_handles.is_empty():
 					_cancel_build_ghost()
+					attack_move_armed = false
 					selected_handles.clear()
 					hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 				else:
@@ -454,9 +514,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R: _on_train_requested(3)
 			KEY_T: _on_train_requested(2)
 			KEY_1: _on_build_requested(1)
-			KEY_2: _on_build_requested(7)
-			KEY_3: _on_build_requested(5)
-			KEY_4: _on_build_requested(10)
+			KEY_2: _on_build_requested(2)
+			KEY_3: _on_build_requested(3)
+			KEY_4: _on_build_requested(7)
+			KEY_5: _on_build_requested(5)
+			KEY_6: _on_build_requested(10)
+			KEY_PERIOD: _on_jump_idle_citizen()
+			KEY_A:
+				if not selected_handles.is_empty():
+					attack_move_armed = true
+					hud.show_toast("Attack-Move: LMB target", false)
+			KEY_S:
+				if not selected_handles.is_empty():
+					var arr := PackedInt64Array()
+					for h in selected_handles.keys(): arr.append(h)
+					sim.issue_stop(arr)
+					hud.show_toast("Hold / Stop", false)
 		return
 
 	if is_title_mode or is_paused or is_game_over:
@@ -494,11 +567,24 @@ func _unhandled_input(event: InputEvent) -> void:
 					var hit = _pick_ground(event.position)
 					if hit != null:
 						var hv: Vector3 = hit
-						sim.issue_build(0, build_ghost_type, hv.x, hv.z)
-						sfx.play_ui("build")
-						ping_mesh.position = Vector3(hv.x, hv.y + 0.14, hv.z)
-						ping_timer = 0.45
+						var res := sim.try_issue_build(0, build_ghost_type, hv.x, hv.z)
+						if res == "OK":
+							sfx.play_ui("build")
+							_spawn_ping(hv, Color(0.45, 0.94, 0.48, 0.9))
+						else:
+							hud.show_toast(res, true)
 					_cancel_build_ghost()
+					return
+				if attack_move_armed and not selected_handles.is_empty():
+					var hit = _pick_ground(event.position)
+					if hit != null:
+						var hv: Vector3 = hit
+						var arr := PackedInt64Array()
+						for h in selected_handles.keys(): arr.append(h)
+						sim.issue_move(arr, hv.x, hv.z, true)
+						sfx.play_ui("order")
+						_spawn_ping(hv, Color(0.95, 0.36, 0.22, 0.92))
+					attack_move_armed = false
 					return
 				drag_active = true
 				drag_start = event.position
@@ -508,8 +594,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.set_marquee(Rect2(), false)
 				_finish_select(event.position, event.shift_pressed)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-			if build_ghost_type >= 0:
+			if build_ghost_type >= 0 or attack_move_armed:
 				_cancel_build_ghost()
+				attack_move_armed = false
 				return
 			if not selected_handles.is_empty():
 				var hit = _pick_ground(event.position)
@@ -518,10 +605,129 @@ func _unhandled_input(event: InputEvent) -> void:
 					var arr := PackedInt64Array()
 					for h in selected_handles.keys():
 						arr.append(h)
-					sim.issue_move(arr, hv.x, hv.z, true)
-					sfx.play_ui("order")
-					ping_mesh.position = Vector3(hv.x, hv.y + 0.12, hv.z)
-					ping_timer = 0.45
+					var enemy_h := _pick_enemy_handle(hv)
+					if enemy_h != 0:
+						sim.issue_attack_target(arr, enemy_h)
+						sfx.play_ui("order")
+						_spawn_ping(hv, Color(0.96, 0.24, 0.20, 0.95))
+					else:
+						sim.issue_move(arr, hv.x, hv.z, false)
+						sfx.play_ui("order")
+						_spawn_ping(hv, Color(0.36, 0.92, 0.44, 0.92))
+
+func _pick_enemy_handle(hv: Vector3) -> int:
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	var best_h := 0
+	var best_d2 := 20.25 # 4.5m unit pick radius
+	for i in range(handles.size()):
+		var off := i * 10
+		if int(packed[off + 6]) == 0:
+			continue
+		var dx: float = packed[off] - hv.x
+		var dz: float = packed[off + 2] - hv.z
+		var d2 := dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_h = handles[i]
+	if best_h != 0:
+		return best_h
+	var bp := sim.get_buildings_packed()
+	for bi in range(bp.size() / 8):
+		var off := bi * 8
+		if int(bp[off + 4]) == 0:
+			continue
+		var dx: float = bp[off] - hv.x
+		var dz: float = bp[off + 2] - hv.z
+		if dx * dx + dz * dz < 144.0:
+			return sim.get_building_handle(bi)
+	return 0
+
+func _run_gameplay_gates() -> bool:
+	var all_ok := true
+	print("=== PHASE 6 GAMEPLAY GATES ===")
+	# G1: Economy & Real Rejection Feedback (test valid age-gated or unaffordable rejection!)
+	var bad_tr := sim.try_issue_train(0, 14) # Warship / Dock or drain check below
+	var r0 := sim.get_player_econ_rates(0)
+	var b1 := sim.try_issue_build(0, 1, plaza_xz.x - 22.0, plaza_xz.y - 18.0) # Farm
+	var b2 := sim.try_issue_build(0, 2, plaza_xz.x + 22.0, plaza_xz.y - 22.0) # LumberCamp
+	var b3 := sim.try_issue_build(0, 3, plaza_xz.x - 22.0, plaza_xz.y + 22.0) # Mine
+	sim.step_ticks(260)
+	var r1 := sim.get_player_econ_rates(0)
+	# Also verify unaffordable train returns clear "Need ..." message
+	var drain_msg := ""
+	for _k in range(12):
+		var tr := sim.try_issue_train(0, 2)
+		if tr != "OK":
+			drain_msg = tr
+			break
+		sim.step_ticks(1)
+	var g1_reject := (bad_tr != "OK") or (drain_msg != "")
+	var g1_ok: bool = g1_reject and (b1 == "OK" and b2 == "OK" and b3 == "OK" and r1[0] > r0[0] and r1[1] > r0[1] and r1[2] > r0[2])
+	print("GATE G1 (Econ): ok=%s reject_sample='%s' b=(%s,%s,%s) food=%d->%d timber=%d->%d metal=%d->%d" % [
+		str(g1_ok), drain_msg if drain_msg != "" else bad_tr, b1, b2, b3, r0[0], r1[0], r0[1], r1[1], r0[2], r1[2]
+	])
+	all_ok = all_ok and g1_ok
+
+	# G2: Production Queue
+	var inf_before := _count_player_arch(0, 0)
+	var t_res := sim.try_issue_train(0, 0)
+	sim.step_ticks(2)
+	var q_mid := sim.get_train_queues_packed(0)
+	var q_saw := q_mid.size() >= 5 and q_mid[2] >= 1
+	sim.step_ticks(220)
+	var inf_after := _count_player_arch(0, 0)
+	var g2_ok := (t_res == "OK") and q_saw and (inf_after > inf_before)
+	print("GATE G2 (Queue): ok=%s train='%s' q_saw=%s inf=%d->%d" % [str(g2_ok), t_res, str(q_saw), inf_before, inf_after])
+	all_ok = all_ok and g2_ok
+
+	# G5: Tech & Age Progression (advance ticks so econ accumulates resources if needed)
+	sim.step_ticks(1200)
+	var tech_res := sim.try_issue_research_tech(0, 4) # Military1 (check exact bit if needed)
+	sim.step_ticks(10)
+	var tmask := sim.get_tech_mask(0)
+	var age_res := sim.try_issue_advance_age(0)
+	sim.step_ticks(10)
+	var cur_age := sim.get_player_resources(0)[8]
+	var g5_ok := (tmask != 0) or (cur_age >= 1)
+	print("GATE G5 (Tech/Age): ok=%s tech='%s' mask=0x%x age_cmd='%s' age=%d" % [str(g5_ok), tech_res, tmask, age_res, cur_age])
+	all_ok = all_ok and g5_ok
+
+	# G6: Focus-fire enemy CityCenter check (API + target handle validation)
+	var bp := sim.get_buildings_packed()
+	var enemy_cap_h := 0
+	for bi in range(bp.size() / 8):
+		var off := bi * 8
+		if int(bp[off + 3]) == 0 and int(bp[off + 4]) != 0:
+			enemy_cap_h = sim.get_building_handle(bi)
+			break
+	var atk_issued := 0
+	if enemy_cap_h != 0:
+		var arr := PackedInt64Array()
+		var pck := sim.get_entities_packed()
+		var hds := sim.get_entity_handles()
+		for i in range(hds.size()):
+			if int(pck[i * 10 + 6]) == 0 and int(pck[i * 10 + 5]) < 100:
+				arr.append(hds[i])
+		atk_issued = sim.issue_attack_target(arr, enemy_cap_h)
+	var g6_ok := enemy_cap_h != 0 and atk_issued > 0
+	print("GATE G6 (AttackTarget): ok=%s enemy_cap_h=%d issued=%d" % [str(g6_ok), enemy_cap_h, atk_issued])
+	all_ok = all_ok and g6_ok
+
+	var nodes_n := sim.get_resource_nodes_packed().size() / 6
+	print("RESOURCE_NODES=%d" % nodes_n)
+	print("GAMEPLAY_GATES_OK=%s" % str(all_ok))
+	return all_ok
+
+func _count_player_arch(pid: int, arch: int) -> int:
+	var p := sim.get_entities_packed()
+	var n := p.size() / 10
+	var c := 0
+	for i in range(n):
+		var off := i * 10
+		if int(p[off + 6]) == pid and int(p[off + 5]) == arch:
+			c += 1
+	return c
 
 func _finish_select(end_pos: Vector2, additive: bool) -> void:
 	if not additive:

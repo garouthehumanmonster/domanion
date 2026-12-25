@@ -8,6 +8,7 @@ var _ao_mat: ShaderMaterial
 var _hp_shader: Shader
 var _hp_quad: QuadMesh
 var _terrain_mat: ShaderMaterial
+var _res_node_map: Dictionary = {}
 
 func _init() -> void:
 	_ao_mat = ShaderMaterial.new()
@@ -140,7 +141,80 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	skirt.position = Vector3(2048.0, -0.08, 2048.0)
 	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(skirt)
+
+	# Stylized translucent ocean plane at sea level (y = -0.25m)
+	var water := MeshInstance3D.new()
+	water.name = "OceanWater"
+	var wmesh := PlaneMesh.new()
+	wmesh.size = Vector2(4096.0, 4096.0)
+	water.mesh = wmesh
+	var wmat := ShaderMaterial.new()
+	wmat.shader = load("res://shaders/water_stylized.gdshader")
+	water.material_override = wmat
+	water.position = Vector3(2048.0, -0.25, 2048.0)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(water)
 	return mi
+
+func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
+	var np := sim.get_resource_nodes_packed()
+	var n := np.size() / 6
+	var seen := {}
+	var ring_cols := [
+		Color(0.28, 0.72, 0.30, 0.65), # 0 Timber
+		Color(0.76, 0.80, 0.88, 0.75), # 1 Metal
+		Color(0.92, 0.62, 0.18, 0.75), # 2 Oil
+		Color(0.96, 0.84, 0.36, 0.80), # 3 Ancient Ruins
+		Color(0.88, 0.56, 0.94, 0.75), # 4..7 Rare
+	]
+	for i in range(n):
+		var off := i * 6
+		var rem: float = np[off + 4]
+		var wx: float = np[off + 0]
+		var wy: float = np[off + 1]
+		var wz: float = np[off + 2]
+		var kind := int(np[off + 3])
+		var claimed := int(np[off + 5])
+		if rem <= 0.0 and kind < 3:
+			continue
+		if claimed != 0 and kind == 3:
+			continue
+		seen[i] = true
+		if _res_node_map.has(i):
+			continue
+		var root := Node3D.new()
+		root.position = Vector3(wx, wy, wz)
+		var gpath := "res://assets/kaykit/nature/trees_A_large.gltf"
+		var sc := 7.2
+		match kind:
+			0: gpath = "res://assets/kaykit/nature/trees_A_large.gltf"; sc = 7.4
+			1: gpath = "res://assets/kaykit/props/resource_stone.gltf"; sc = 9.0
+			2: gpath = "res://assets/kaykit/props/barrel.gltf"; sc = 8.2
+			3: gpath = "res://assets/kaykit/buildings/wall_straight.gltf"; sc = 5.4
+			_: gpath = "res://assets/kaykit/props/crate_A_big.gltf"; sc = 7.5
+		_spawn_gltf(root, gpath, Vector3.ZERO, float(i) * 0.9, sc, false)
+		# Crisp resource indicator ring
+		var rm := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 4.6
+		tm.outer_radius = 5.1
+		tm.rings = 24
+		rm.mesh = tm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = ring_cols[mini(kind, 4)]
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.material_override = mat
+		rm.position.y = 0.12
+		rm.scale = Vector3(1.0, 0.25, 1.0)
+		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rm)
+		parent.add_child(root)
+		_res_node_map[i] = root
+	for k in _res_node_map.keys():
+		if not seen.has(k):
+			(_res_node_map[k] as Node3D).queue_free()
+			_res_node_map.erase(k)
 
 func set_territory_texture(tex: Texture2D) -> void:
 	if _terrain_mat == null or tex == null:

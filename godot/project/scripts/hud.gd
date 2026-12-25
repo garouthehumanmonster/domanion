@@ -10,6 +10,7 @@ signal restart_requested()
 signal toggle_edge_scroll_requested()
 signal toggle_audio_requested()
 signal quit_requested()
+signal idle_citizen_requested()
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -22,8 +23,18 @@ const TEAM_COLORS := [
 
 var _res_values: Array[Label] = []
 var _age_label: Label
+var _idle_btn: Button
 var _debug_pill: PanelContainer
 var _debug_label: Label
+
+var _toast_panel: PanelContainer
+var _toast_label: Label
+var _toast_timer: float = 0.0
+
+var _queue_panel: PanelContainer
+var _queue_box: VBoxContainer
+var _train_btns: Dictionary = {} # arch_id -> Button
+var _build_btns: Dictionary = {} # type_id -> Button
 
 var _sel_panel: PanelContainer
 var _sel_title: Label
@@ -129,6 +140,32 @@ func _ready() -> void:
 	_age_label.text = "AGE I"
 	age_bg.add_child(_age_label)
 
+	_idle_btn = _make_btn("Idle: 0 [.]")
+	_idle_btn.custom_minimum_size = Vector2(92, 22)
+	_idle_btn.add_theme_font_size_override("font_size", 11)
+	_idle_btn.visible = false
+	_idle_btn.pressed.connect(func(): idle_citizen_requested.emit())
+	res_row.add_child(_idle_btn)
+
+	# Floating feedback / rejection toast (top center below resource bar)
+	var t_style := _slate_style.duplicate() as StyleBoxFlat
+	t_style.bg_color = Color(0.24, 0.08, 0.08, 0.94)
+	t_style.border_color = Color(0.92, 0.42, 0.34, 0.95)
+	_toast_panel = PanelContainer.new()
+	_toast_panel.add_theme_stylebox_override("panel", t_style)
+	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_panel.offset_left = -210
+	_toast_panel.offset_right = 210
+	_toast_panel.offset_top = 56
+	_toast_panel.offset_bottom = 90
+	_toast_panel.visible = false
+	add_child(_toast_panel)
+	_toast_label = Label.new()
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.add_theme_font_size_override("font_size", 13)
+	_toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.86))
+	_toast_panel.add_child(_toast_label)
+
 	# Toggleable F3 Debug Pill (top-right)
 	_debug_pill = PanelContainer.new()
 	_debug_pill.add_theme_stylebox_override("panel", _slate_style)
@@ -189,8 +226,8 @@ func _ready() -> void:
 	_sel_panel = PanelContainer.new()
 	_sel_panel.add_theme_stylebox_override("panel", _slate_style)
 	_sel_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_sel_panel.offset_left = 250
-	_sel_panel.offset_right = 820
+	_sel_panel.offset_left = 244
+	_sel_panel.offset_right = 796
 	_sel_panel.offset_top = -108
 	_sel_panel.offset_bottom = -14
 	_sel_panel.visible = false
@@ -222,11 +259,25 @@ func _ready() -> void:
 	hint.add_theme_color_override("font_color", Color(0.68, 0.68, 0.62))
 	sv.add_child(hint)
 
+	# Live Production Queue Strip (above command card)
+	_queue_panel = PanelContainer.new()
+	_queue_panel.add_theme_stylebox_override("panel", _slate_style)
+	_queue_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_queue_panel.offset_left = -436
+	_queue_panel.offset_right = -14
+	_queue_panel.offset_top = -156
+	_queue_panel.offset_bottom = -104
+	_queue_panel.visible = false
+	add_child(_queue_panel)
+	_queue_box = VBoxContainer.new()
+	_queue_box.add_theme_constant_override("separation", 3)
+	_queue_panel.add_child(_queue_box)
+
 	# Bottom-Right Command Card
 	var cmd_panel := PanelContainer.new()
 	cmd_panel.add_theme_stylebox_override("panel", _slate_style)
 	cmd_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cmd_panel.offset_left = -436
+	cmd_panel.offset_left = -466
 	cmd_panel.offset_right = -14
 	cmd_panel.offset_top = -98
 	cmd_panel.offset_bottom = -14
@@ -244,15 +295,17 @@ func _ready() -> void:
 		var arch_id: int = int(entry[1])
 		b.pressed.connect(func(): train_requested.emit(arch_id))
 		train_row.add_child(b)
+		_train_btns[arch_id] = b
 
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(build_row)
-	for entry in [["[1] Farm", 1], ["[2] Barr", 7], ["[3] Mkt", 5], ["[4] Towr", 10]]:
+	for entry in [["[1] Farm", 1], ["[2] Lumbr", 2], ["[3] Mine", 3], ["[4] Barr", 7], ["[5] Mkt", 5], ["[6] Towr", 10]]:
 		var b := _make_btn(String(entry[0]))
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
 		build_row.add_child(b)
+		_build_btns[tid] = b
 
 	_build_overlays()
 
@@ -429,18 +482,92 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 		c = c.lightened(0.08)
 	return c
 
-func update_resources(res: PackedInt32Array) -> void:
+func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array()) -> void:
 	if res.size() < 9:
 		return
-	_res_values[0].text = "FOOD %d" % res[0]
-	_res_values[1].text = "TIMBER %d" % res[1]
-	_res_values[2].text = "METAL %d" % res[2]
-	_res_values[3].text = "OIL %d" % res[3]
-	_res_values[4].text = "WEALTH %d" % res[4]
-	_res_values[5].text = "KNOW %d" % res[5]
+	var names := ["FOOD", "TIMBER", "METAL", "OIL", "WEALTH", "KNOW"]
+	for r in range(6):
+		if rates.size() >= 6 and rates[r] > 0:
+			_res_values[r].text = "%s %d (+%d)" % [names[r], res[r], rates[r]]
+		else:
+			_res_values[r].text = "%s %d" % [names[r], res[r]]
 	_res_values[6].text = "POP %d/%d" % [res[6], res[7]]
 	var roman := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
 	_age_label.text = "AGE %s" % roman[clampi(res[8], 0, 7)]
+
+func update_idle_citizens(count: int) -> void:
+	_idle_btn.visible = count > 0
+	_idle_btn.text = "Idle: %d [.]" % count
+
+func show_toast(msg: String, is_error: bool = true) -> void:
+	_toast_label.text = msg
+	var st := _toast_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if st != null:
+		if is_error:
+			st.bg_color = Color(0.24, 0.08, 0.08, 0.94)
+			st.border_color = Color(0.92, 0.42, 0.34, 0.95)
+		else:
+			st.bg_color = Color(0.09, 0.16, 0.11, 0.94)
+			st.border_color = Color(0.68, 0.86, 0.42, 0.95)
+	_toast_panel.visible = true
+	_toast_timer = 2.5
+
+func step_toast(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer = maxf(0.0, _toast_timer - delta)
+		if _toast_timer <= 0.0:
+			_toast_panel.visible = false
+
+func _format_cost_str(cost: PackedInt32Array) -> String:
+	var rnames := ["Food", "Timber", "Metal", "Oil", "Wealth", "Know"]
+	var parts: Array[String] = []
+	for r in range(mini(cost.size(), 6)):
+		if cost[r] > 0:
+			parts.append("%d %s" % [cost[r], rnames[r]])
+	return "Free" if parts.is_empty() else ", ".join(parts)
+
+func refresh_command_tooltips(sim: DominionSimBridge) -> void:
+	var req := {8: "CityCenter", 0: "Barracks", 1: "Barracks", 3: "Barracks", 2: "Barracks"}
+	for arch_id in _train_btns.keys():
+		var b: Button = _train_btns[arch_id]
+		var cs := _format_cost_str(sim.get_unit_cost(0, int(arch_id)))
+		b.tooltip_text = "Cost: %s\nTrained at: %s" % [cs, req.get(arch_id, "Barracks")]
+	for tid in _build_btns.keys():
+		var b: Button = _build_btns[tid]
+		var cs := _format_cost_str(sim.get_building_cost(int(tid)))
+		b.tooltip_text = "Build Cost: %s" % cs
+
+func update_train_queues(qp: PackedInt32Array) -> void:
+	for c in _queue_box.get_children():
+		c.queue_free()
+	var n := qp.size() / 5
+	if n == 0:
+		_queue_panel.visible = false
+		return
+	_queue_panel.visible = true
+	var arch_names := {0: "Infantry", 1: "Cavalry", 2: "Catapult", 3: "Archer", 8: "Citizen"}
+	var shown := mini(n, 2)
+	for i in range(shown):
+		var off := i * 5
+		var arch := qp[off + 1]
+		var qcnt := qp[off + 2]
+		var left := qp[off + 3]
+		var total := maxi(qp[off + 4], 1)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var lbl := Label.new()
+		lbl.text = "%s x%d" % [arch_names.get(arch, "Unit"), qcnt]
+		lbl.custom_minimum_size = Vector2(98, 0)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.96, 0.88, 0.62))
+		row.add_child(lbl)
+		var pb := ProgressBar.new()
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size = Vector2(0, 10)
+		pb.show_percentage = false
+		pb.value = clampf((1.0 - float(left) / float(total)) * 100.0, 0.0, 100.0)
+		row.add_child(pb)
+		_queue_box.add_child(row)
 
 func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles: PackedInt64Array) -> void:
 	if selected.is_empty():

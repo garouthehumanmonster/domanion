@@ -67,6 +67,7 @@ var rally_point := Vector2(-1.0, -1.0)
 var prev_p0_handles: Dictionary = {}
 var last_known_age: int = 0
 var cur_theatre_path: String = ""
+var record_demo: bool = false
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
@@ -77,6 +78,7 @@ func _ready() -> void:
 		return
 
 	var args := OS.get_cmdline_user_args()
+	record_demo = args.has("--record-demo")
 	for ai in range(args.size() - 1):
 		if args[ai] == "--shot":
 			shot_path = args[ai + 1]
@@ -90,7 +92,7 @@ func _ready() -> void:
 	plaza_xz = Vector2(sx, sz)
 	barracks_xz = Vector2(sx + 28.0, sz)
 	clash_xz = Vector2(sx + 88.0, sz + 22.0)
-	if args.has("--clash-demo") or scene_mode == "clash":
+	if args.has("--clash-demo") or scene_mode == "clash" or record_demo:
 		sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
 
 	# Compute tactical minimap center across active starts
@@ -99,9 +101,9 @@ func _ready() -> void:
 		sum_p += Vector2(sim.get_start_x(p), sim.get_start_z(p))
 	tac_center = sum_p * 0.25
 
-	edge_scroll_enabled = shot_path.is_empty()
+	edge_scroll_enabled = shot_path.is_empty() and (not record_demo)
 	shot_muted = (not shot_path.is_empty()) or args.has("--verify") or args.has("--gameplay-test") or args.has("--soak-test")
-	is_title_mode = args.has("--show-setup") or (shot_path.is_empty() and (not args.has("--verify")) and (not args.has("--gameplay-test")) and (not args.has("--soak-test")))
+	is_title_mode = args.has("--show-setup") or (shot_path.is_empty() and (not record_demo) and (not args.has("--verify")) and (not args.has("--gameplay-test")) and (not args.has("--soak-test")))
 
 	vfx = VfxPool.new()
 	add_child(vfx)
@@ -612,6 +614,9 @@ func _process(delta: float) -> void:
 	var steady_frames := maxi(frame_num - 15, 1) if frame_num > 15 else maxi(frame_num, 1)
 	var real_fps := int(round(1000.0 * float(steady_frames) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
 
+	if record_demo:
+		_step_record_demo(frame_num)
+
 	var cur_res := sim.get_player_resources(0)
 	var cur_rates := sim.get_player_econ_rates(0)
 	if cur_res[8] > last_known_age:
@@ -1108,6 +1113,57 @@ func _finish_select(end_pos: Vector2, additive: bool) -> void:
 		if not selected_handles.is_empty():
 			sfx.play_ui("click")
 	hud.update_selection(selected_handles, packed, handles)
+
+func _step_record_demo(f: int) -> void:
+	# 14s (420 frames @ 30fps): City -> Build/Train/Tech -> Live 20v20 Clash -> Aftermath pullback
+	if f == 60:
+		sim.try_issue_build(0, 1, plaza_xz.x - 20.0, plaza_xz.y - 16.0)
+		sim.try_issue_train(0, 0)
+		sim.try_issue_train(0, 1)
+		hud.show_toast("Building Farm & Training Squad", false)
+		hud.set_tech_drawer_visible(true)
+	elif f == 110:
+		sim.try_issue_research_tech(0, 4)
+		hud.show_toast("Researched Military I!", false)
+	elif f == 145:
+		hud.set_tech_drawer_visible(false)
+		# Select P0 clash squad briefly for live UI card
+		var pck := sim.get_entities_packed()
+		var hds := sim.get_entity_handles()
+		selected_handles.clear()
+		var g1: Array = []
+		for i in range(hds.size()):
+			if int(pck[i * 10 + 6]) == 0 and int(pck[i * 10 + 5]) < 100 and int(pck[i * 10 + 5]) != 8:
+				selected_handles[hds[i]] = true
+				g1.append(hds[i])
+		control_groups[0] = g1
+		hud.update_control_groups(control_groups)
+		_set_rally_point(clash_xz.x - 6.0, clash_xz.y)
+	if f < 135:
+		focus_x = lerpf(plaza_xz.x + 6.0, plaza_xz.x + 14.0, float(f) / 135.0)
+		focus_z = plaza_xz.y - 4.0
+		cam_dist = lerpf(82.0, 74.0, float(f) / 135.0)
+		cam_yaw = lerpf(0.32, 0.44, float(f) / 135.0)
+	elif f < 210:
+		var t := float(f - 135) / 75.0
+		t = t * t * (3.0 - 2.0 * t)
+		focus_x = lerpf(plaza_xz.x + 14.0, clash_xz.x, t)
+		focus_z = lerpf(plaza_xz.y - 4.0, clash_xz.y, t)
+		cam_dist = lerpf(74.0, 50.0, t)
+		cam_yaw = lerpf(0.44, 0.24, t)
+	elif f < 350:
+		var t := float(f - 210) / 140.0
+		focus_x = clash_xz.x
+		focus_z = clash_xz.y
+		cam_dist = lerpf(50.0, 44.0, sin(t * PI))
+		cam_yaw = lerpf(0.24, -0.18, t)
+	else:
+		var t := float(f - 350) / 70.0
+		focus_x = clash_xz.x
+		focus_z = clash_xz.y
+		cam_dist = lerpf(50.0, 82.0, t)
+		cam_yaw = lerpf(-0.18, 0.08, t)
+	_sync_camera()
 
 func _sync_camera() -> void:
 	var gy := sim.sample_height(focus_x, focus_z)

@@ -316,7 +316,7 @@ func _ready() -> void:
 	_sel_hp.add_theme_stylebox_override("fill", hp_fg)
 	sv.add_child(_sel_hp)
 	var hint := Label.new()
-	hint.text = "RMB: Attack-Move  |  Dbl-Click: Same Type  |  Esc: Clear"
+	hint.text = "RMB: Move/Attack  |  A+LMB: Attack-Move  |  Esc: Clear"
 	hint.add_theme_font_size_override("font_size", 10)
 	hint.add_theme_color_override("font_color", Color(0.68, 0.68, 0.62))
 	sv.add_child(hint)

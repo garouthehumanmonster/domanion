@@ -74,6 +74,7 @@ var prev_p0_handles: Dictionary = {}
 var last_known_age: int = 0
 var cur_theatre_path: String = ""
 var record_demo: bool = false
+var active_players: int = 4
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
@@ -475,7 +476,8 @@ func _select_group(gi: int, allow_snap: bool = true) -> void:
 	sfx.play_ui("click")
 
 func _on_play_requested(players: int, difficulty: int, seed_val: int) -> void:
-	sim.init_skirmish(seed_val, players, 0, cur_theatre_path)
+	active_players = clampi(players, 2, 4)
+	sim.init_skirmish(seed_val, active_players, 0, cur_theatre_path)
 	sim.set_ai_difficulty(difficulty)
 	var sx := sim.get_start_x(0)
 	var sz := sim.get_start_z(0)
@@ -544,7 +546,7 @@ func _check_victory_defeat() -> void:
 		var secs := maxi(int(sim.get_tick()) / 20, 0)
 		var fnames := ["Rome", "Cobalt", "Emerald", "Gold"]
 		var lines: Array[String] = ["Match Time: %02d:%02d" % [secs / 60, secs % 60], ""]
-		for p in range(4):
+		for p in range(active_players):
 			var st := sim.get_match_stats_packed(p)
 			lines.append("%s — Score:%d  Age %d  Cities:%d  Units:%d" % [fnames[p], st[0], st[1] + 1, st[2], st[4]])
 		hud.show_end_screen(enemy_caps == 0, "\n".join(lines))
@@ -833,7 +835,7 @@ func _process(delta: float) -> void:
 	var recent_combat := (sim.get_projectile_count() > 0) or (last_alert_ms > 0 and (Time.get_ticks_msec() - last_alert_ms) < 10000)
 	sfx.update_music_state(delta, recent_combat)
 	if frame_num % 6 == 0:
-		hud.update_diplomacy(sim, 4)
+		hud.update_diplomacy(sim, active_players)
 		var idle_c := 0
 		for i in range(handles.size()):
 			var off := i * 10
@@ -1205,7 +1207,7 @@ func _on_diplomacy_requested(target_p: int, new_status: int) -> void:
 	if sim.issue_diplomacy(0, target_p, new_status):
 		hud.show_toast("Treaty updated: %s" % ("Peace" if new_status == 1 else "War"), false)
 		sfx.play_ui("click")
-		hud.update_diplomacy(sim, 4)
+		hud.update_diplomacy(sim, active_players)
 
 func _on_tribute_requested(target_p: int) -> void:
 	if sim.issue_tribute(0, target_p, 0):

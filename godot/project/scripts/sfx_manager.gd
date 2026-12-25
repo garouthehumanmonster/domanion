@@ -20,6 +20,7 @@ var muted: bool = false:
 var music_gain: float = 0.70:
 	set(v):
 		music_gain = clampf(v, 0.0, 1.0)
+		_apply_music_gains()
 var sfx_gain: float = 1.0:
 	set(v):
 		sfx_gain = clampf(v, 0.0, 1.0)
@@ -149,11 +150,9 @@ func _apply_sfx_gains() -> void:
 	for p in _pool:
 		p.volume_db = -1.5 + db_off
 
-func update_music_state(delta: float, combat_active: bool) -> void:
+func _apply_music_gains() -> void:
 	if _peace_player == null or _war_player == null:
 		return
-	var target := 1.0 if combat_active else 0.0
-	_war_blend = lerpf(_war_blend, target, clampf(delta * 0.65, 0.0, 1.0))
 	if muted or music_gain <= 0.001:
 		_peace_player.volume_db = -80.0
 		_war_player.volume_db = -80.0
@@ -163,3 +162,10 @@ func update_music_state(delta: float, combat_active: bool) -> void:
 	var ww := maxf(_war_blend, 0.001)
 	_peace_player.volume_db = -14.5 + m_db + linear_to_db(pw) if pw > 0.02 else -80.0
 	_war_player.volume_db = -13.0 + m_db + linear_to_db(ww) if ww > 0.02 else -80.0
+
+func update_music_state(delta: float, combat_active: bool) -> void:
+	if _peace_player == null or _war_player == null:
+		return
+	var target := 1.0 if combat_active else 0.0
+	_war_blend = lerpf(_war_blend, target, clampf(delta * 0.65, 0.0, 1.0))
+	_apply_music_gains()

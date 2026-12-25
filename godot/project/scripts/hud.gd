@@ -56,6 +56,8 @@ var _tech_panel: PanelContainer
 var _diplo_panel: PanelContainer
 var _diplo_box: VBoxContainer
 var _diplo_btn: Button
+var _diplo_rows: Array[Dictionary] = []
+var _diplo_status: Array[int] = [2, 0, 0, 0]
 var _age_next_label: Label
 var _age_btn: Button
 var _tech_btns: Dictionary = {} # tech_bit -> Button
@@ -440,10 +442,10 @@ func _build_diplo_panel() -> void:
 	_diplo_panel = PanelContainer.new()
 	_diplo_panel.add_theme_stylebox_override("panel", _slate_style)
 	_diplo_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_diplo_panel.offset_left = -356
+	_diplo_panel.offset_left = -410
 	_diplo_panel.offset_right = -14
 	_diplo_panel.offset_top = 46
-	_diplo_panel.custom_minimum_size = Vector2(342, 0)
+	_diplo_panel.custom_minimum_size = Vector2(396, 0)
 	_diplo_panel.visible = false
 	add_child(_diplo_panel)
 
@@ -458,6 +460,38 @@ func _build_diplo_panel() -> void:
 	_diplo_box = VBoxContainer.new()
 	_diplo_box.add_theme_constant_override("separation", 4)
 	vb.add_child(_diplo_box)
+	# Pre-create 4 faction rows once (zero queue_free() churn -> clicks & tooltips never drop!)
+	var fnames := ["Rome (You)", "Cobalt", "Emerald", "Gold"]
+	for p in range(4):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", TEAM_COLORS[p].lightened(0.25))
+		row.add_child(lbl)
+		var d_btn: Button = null
+		var t_btn: Button = null
+		if p > 0:
+			var target_p := p
+			d_btn = _make_btn("Offer Peace")
+			d_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+			d_btn.custom_minimum_size = Vector2(76, 18)
+			d_btn.add_theme_font_size_override("font_size", 10)
+			d_btn.pressed.connect(func():
+				var cur_s := _diplo_status[target_p]
+				diplomacy_requested.emit(target_p, 1 if cur_s == 0 else 0)
+			)
+			row.add_child(d_btn)
+			t_btn = _make_btn("100F")
+			t_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+			t_btn.custom_minimum_size = Vector2(40, 18)
+			t_btn.add_theme_font_size_override("font_size", 10)
+			t_btn.tooltip_text = "Send 100 Food tribute"
+			t_btn.pressed.connect(func(): tribute_requested.emit(target_p))
+			row.add_child(t_btn)
+		_diplo_box.add_child(row)
+		_diplo_rows.append({"row": row, "lbl": lbl, "d_btn": d_btn, "t_btn": t_btn, "name": fnames[p]})
 
 func toggle_diplo_panel() -> void:
 	_diplo_panel.visible = not _diplo_panel.visible
@@ -468,39 +502,26 @@ func set_diplo_visible(vis: bool) -> void:
 func update_diplomacy(sim: DominionSimBridge, active_players: int) -> void:
 	if _diplo_panel == null or not _diplo_panel.visible:
 		return
-	for c in _diplo_box.get_children():
-		c.queue_free()
-	var fnames := ["Rome (You)", "Cobalt", "Emerald", "Gold"]
 	var diplo := sim.get_diplomacy_packed(0)
-	for p in range(mini(active_players, 4)):
+	var s_tags := ["WAR", "PEACE", "ALLY"]
+	for p in range(_diplo_rows.size()):
+		var entry: Dictionary = _diplo_rows[p]
+		var row: HBoxContainer = entry["row"]
+		var active := p < mini(active_players, 4)
+		row.visible = active
+		if not active:
+			continue
 		var st := sim.get_match_stats_packed(p)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		var lbl := Label.new()
-		lbl.text = "%s  •  Sc:%d  A%d  C:%d  U:%d" % [fnames[p], st[0], st[1] + 1, st[2], st[4]]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_color_override("font_color", TEAM_COLORS[p].lightened(0.25))
-		row.add_child(lbl)
-		if p > 0:
-			var d_st := int(diplo[p])
-			var d_btn := _make_btn("Peace" if d_st == 0 else "War")
-			d_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-			d_btn.custom_minimum_size = Vector2(48, 18)
-			d_btn.add_theme_font_size_override("font_size", 10)
-			var target_p := p
-			var next_s := 1 if d_st == 0 else 0
-			d_btn.tooltip_text = "Set status to %s" % ("Peace" if next_s == 1 else "War")
-			d_btn.pressed.connect(func(): diplomacy_requested.emit(target_p, next_s))
-			row.add_child(d_btn)
-			var t_btn := _make_btn("100F")
-			t_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-			t_btn.custom_minimum_size = Vector2(42, 18)
-			t_btn.add_theme_font_size_override("font_size", 10)
-			t_btn.tooltip_text = "Send 100 Food tribute"
-			t_btn.pressed.connect(func(): tribute_requested.emit(target_p))
-			row.add_child(t_btn)
-		_diplo_box.add_child(row)
+		var d_st := clampi(int(diplo[p]), 0, 2)
+		_diplo_status[p] = d_st
+		var lbl: Label = entry["lbl"]
+		if p == 0:
+			lbl.text = "%s  •  Sc:%d  A%d  C:%d  U:%d" % [entry["name"], st[0], st[1] + 1, st[2], st[4]]
+		else:
+			lbl.text = "%s [%s]  •  Sc:%d  A%d  C:%d" % [entry["name"], s_tags[d_st], st[0], st[1] + 1, st[2]]
+			var d_btn: Button = entry["d_btn"]
+			d_btn.text = "Offer Peace" if d_st == 0 else "Declare War"
+			d_btn.tooltip_text = "Set treaty to %s" % ("Peace" if d_st == 0 else "War")
 
 func _build_tech_drawer() -> void:
 	_tech_panel = PanelContainer.new()

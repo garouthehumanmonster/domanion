@@ -848,14 +848,11 @@ u32 SimBridge::emit_projectile_tracers(
                     0.15f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
             }
         } else {
-            // Arrow / artillery shell tracer streak
+            const float dx = rp.pos_curr[0] - rp.pos_prev[0], dz = rp.pos_curr[2] - rp.pos_prev[2];
+            if (rp.pos_curr[1] < 1.0f || dx * dx + dz * dz < 0.04f) continue;
             out_spawns[written++] = render::make_particle_spawn(
-                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
-                0.0f, 0.1f, 0.0f,
-                0.18f,
-                3.6f, 2.7f, 1.1f, 0.90f,
-                0.32f, 0.65f,
-                0.0f, render::VFX_EFF_SPARK_BURST, 1u, 1u);
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, 0.1f, 0.0f, 0.09f,
+                1.45f, 1.25f, 0.85f, 0.45f, 0.10f, 0.22f, 0.0f, render::VFX_EFF_SPARK_BURST, 1u, 1u);
         }
     }
     return written;

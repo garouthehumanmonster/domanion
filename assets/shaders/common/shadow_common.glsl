@@ -35,7 +35,8 @@ float sample_csm_shadow(vec3 world_pos, float depth, vec3 N, float NdotL) {
     int c = select_cascade(depth);
     if (c < 0) return 1.0;
 
-    vec3 p = world_pos + N * (u_shadow_texel[c] * 2.0);
+    float slope = clamp(1.0 - clamp(NdotL, 0.0, 1.0), 0.0, 1.0);
+    vec3 p = world_pos + N * (u_shadow_texel[c] * mix(1.8, 3.2, slope));
     vec4 clip = u_light_vp[c] * vec4(p, 1.0);
     vec3 ndc = clip.xyz / clip.w;
     vec2 uv = ndc.xy * 0.5 + 0.5;
@@ -43,8 +44,8 @@ float sample_csm_shadow(vec3 world_pos, float depth, vec3 N, float NdotL) {
         return 1.0;
     }
 
-    // Bias (Reverse-Z): pulls receiver toward light (larger Z in Reverse-Z)
-    float ref = ndc.z + u_shadow_texel[c] * 1.5 * u_inv_range[c];
+    // Slope-scaled bias (Reverse-Z): pulls grazing receivers toward light to kill hillside acne
+    float ref = ndc.z + u_shadow_texel[c] * mix(1.4, 3.4, slope) * u_inv_range[c];
 
     // 3x3 PCF filter
     vec2 texel_sz = vec2(1.0 / float(textureSize(u_shadow_map, 0).x));

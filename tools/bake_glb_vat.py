@@ -35,7 +35,7 @@ def _bucket_name_human(name: str) -> int:
     n = name.lower()
     if any(k in n for k in ("head", "neck")):
         return 1
-    arm_keys = ("upperarm", "lowerarm", "palm", "hand", "finger", "thumb")
+    arm_keys = ("shoulder", "upperarm", "lowerarm", "palm", "hand", "finger", "thumb")
     if ".l" in n and any(k in n for k in arm_keys):
         return 2
     if (".r" in n and any(k in n for k in arm_keys)) or any(k in n for k in ("sword", "weapon", "shield")):
@@ -319,6 +319,14 @@ def bake_rigged_slot(
                 if bk in bucket_rep and fi > 0:
                     ji = bucket_rep[bk]
                     M = M_norm @ pose_w[joints[ji]] @ ibms[ji] @ inv_bind0[bk]
+                    if not is_quadruped and ci == 2 and bk in (2, 3):
+                        M = 0.28 * np.eye(4, dtype=np.float32) + 0.72 * M
+                        U, _, Vt = np.linalg.svd(M[:3, :3])
+                        R = U @ Vt
+                        if np.linalg.det(R) < 0.0:
+                            U[:, -1] *= -1.0
+                            R = U @ Vt
+                        M[:3, :3] = R
                 else:
                     M = np.eye(4, dtype=np.float32)
                 off = row_off + bk * 3 * 8

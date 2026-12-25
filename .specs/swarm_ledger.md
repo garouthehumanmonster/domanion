@@ -5,6 +5,14 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 9 (T9.1–T9.3): Slope-Scaled CSM Bias, Clean Tracers & Shoulder-Seam Diagnosis
+- **T9.1 (`assets/shaders/common/shadow_common.glsl`):** Replaced fixed CSM normal offset/bias with `slope`-scaled bias (`mix(1.8, 3.2, slope)` offset, `mix(1.4, 3.4, slope)` reverse-Z receiver bias). `skirmish_20v20.png` jumped `[59.2, 75.8, 55.4] -> [77.5, 97.5, 64.9]` with clean shadowed slopes and zero peter-panning under Rome.
+- **T9.2 (`src/bridge/sim_bridge.cpp`):** Dialed `emit_projectile_tracers` `else` branch to crisp subtle streaks (`0.09f`, `(1.45, 1.25, 0.85)`, `alpha 0.45`, `0.10..0.22`), skipping ground-hugging (`y < 1.0`) and slow (`dx²+dz² < 0.04`) projectiles.
+- **T9.3 (`tools/bake_glb_vat.py`):** Added `"shoulder"` to `arm_keys` and SVD-damped `ci == 2` arm-bucket (`2, 3`) deltas (`0.28 * I + 0.72 * M`, `models_2026.mdbin` `11.89 MB`, `xxh64=0x3db735f35531b61d`). **Honest visual catch:** Because `knight.glb` is smooth-skinned across the shoulder-to-torso seam, rigid 1-bone VAT (`a_part`) still pulls 1–2 seam triangles during `Run_swordAttack` (and putting `"shoulder"` in arm bucket lifted `r` back to `0.92..1.19m`). Cleanest final fix is either rigid body lean (no arm tear) or a modular weapon/arm GLB.
+- **Verified (Windows 11 RTX 3050):** `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS`, `COMPILE_DEBUG`/`RELEASE`, `import_glb_mdbin.py --verify OK`, `RENDER_DEBUG` **95/95 PASS**, `ron_soak` **2/2 PASS**, exact parity `0xaab314453e2cc3fe` & `0x469cb5e6fcf81562`. Laptop thermal jitter noted honestly: `TEST_DEBUG` `136/137` (`206.695 ms` vs `200.0 ms`), `TEST_RELEASE` `136/137` (`> 40.0 ms`), `RENDER_RELEASE` cold `VfxPostFx_Perf` (`5.887 ms` vs `2.5 ms`).
+- **Screenshots:** `inmatch` `[98.5, 102.3, 74.5]`, `skirmish_20v20` `[77.5, 97.5, 64.9]`, `skirmish_clash` `[84.8, 104.1, 68.2]` (`ARM:12 00:08`).
+- **Pending Human Sign-Off:** T9.4 interactive 60s playtest on RTX 3050.
+
 ### [x] Checkpoint 8 (T8.1–T8.3): Right-Hand Finger Bucket Fix, True Steep Cliffs & Clean Clash Framing
 - **T8.1 (`tools/bake_glb_vat.py`):** Verified `knight.glb` joint `21` (`Fingers.R`) and `MiddleHand.L/R` were mis-bucketed (`"finger"` lacked `.l` guard). Fixed `_bucket_name_human()` to require `.l`/`.r` side matching for `upperarm`/`lowerarm`/`palm`/`hand`/`finger`/`thumb` (plus `sword`/`weapon`/`shield` -> bucket `3`). Knight bounding radius snapped from **`~0.96m` -> `0.40–0.51m`** (`models_2026.mdbin` `11.92 MB`, `xxh64=0xbbd971efaf8b8874`).
 - **T8.2 (`assets/shaders/terrain.frag`):** Tightened `slope_rock_w` from `0.58..0.76` to `0.42..0.60` (only true `> 53°` cliffs receive grey rock) and softened cliff strata (`sin(v_world.y * 0.18 + ...)`, blend `strata * 0.25 + mid_n * 0.75`). Grey contour rock bands on right hillside completely eliminated.

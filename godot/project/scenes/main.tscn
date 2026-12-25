@@ -16,9 +16,9 @@ sky_material = SubResource("SkyMat")
 background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
-ambient_light_color = Color(0.32, 0.46, 0.74, 1)
-ambient_light_energy = 0.56
-ambient_light_sky_contribution = 0.30
+ambient_light_color = Color(0.46, 0.54, 0.68, 1)
+ambient_light_energy = 0.66
+ambient_light_sky_contribution = 0.42
 tonemap_mode = 3
 tonemap_exposure = 0.90
 ssao_enabled = false
@@ -49,7 +49,7 @@ shadow_enabled = true
 shadow_bias = 0.06
 shadow_normal_bias = 2.4
 directional_shadow_mode = 1
-directional_shadow_max_distance = 195.0
+directional_shadow_max_distance = 165.0
 
 [node name="CameraPivot" type="Node3D" parent="."]
 

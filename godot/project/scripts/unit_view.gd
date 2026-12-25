@@ -2,19 +2,15 @@ class_name UnitView
 extends RefCounted
 
 const TEAM_COLORS := [
-	Color(0.80, 0.17, 0.16), # P0 Imperial Crimson
-	Color(0.17, 0.40, 0.85), # P1 Cobalt Blue
-	Color(0.18, 0.62, 0.28), # P2 Emerald
-	Color(0.86, 0.66, 0.16), # P3 Gold
+	Color(0.74, 0.24, 0.20), # P0 Muted Imperial Crimson
+	Color(0.22, 0.42, 0.76), # P1 Muted Cobalt Blue
+	Color(0.24, 0.56, 0.32), # P2 Muted Forest Green
+	Color(0.80, 0.62, 0.22), # P3 Muted Ochre Gold
 ]
 const TEAM_DIRS := ["red", "blue", "green", "yellow"]
 
-const CHAR_PATHS := {
-	"knight": "res://assets/kaykit/characters/Knight.glb",
-	"barbarian": "res://assets/kaykit/characters/Barbarian.glb",
-	"rogue": "res://assets/kaykit/characters/Rogue_Hooded.glb",
-	"mage": "res://assets/kaykit/characters/Mage.glb",
-}
+const REAL_KNIGHT_PATH := "res://assets/real_models/knight.glb"
+const REAL_HORSE_PATH  := "res://assets/real_models/horse.glb"
 
 var _scenes: Dictionary = {}
 var _team_mats: Array[StandardMaterial3D] = []
@@ -46,16 +42,27 @@ var _proj_arrows: Array[MeshInstance3D] = []
 var _proj_boulders: Array[Node3D] = []
 var _prev_boulder_pos: Array[Vector3] = []
 
+var _skin_mat: StandardMaterial3D
+var _boots_mat: StandardMaterial3D
+var _archer_leather_mat: StandardMaterial3D
+var _worker_tunic_mat: StandardMaterial3D
+var _gold_trim_mat: StandardMaterial3D
+
 func _init() -> void:
-	for k in CHAR_PATHS.keys():
-		_scenes[k] = load(CHAR_PATHS[k]) as PackedScene
+	_scenes["knight"] = load(REAL_KNIGHT_PATH) as PackedScene
+	_scenes["horse"] = load(REAL_HORSE_PATH) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
 
-	var rogue_tex := load("res://assets/kaykit/characters/rogue_leather_texture.png") as Texture2D
-	if rogue_tex != null:
-		_rogue_leather_mat = StandardMaterial3D.new()
-		_rogue_leather_mat.albedo_texture = rogue_tex
-		_rogue_leather_mat.roughness = 0.82
+	_skin_mat = StandardMaterial3D.new()
+	_skin_mat.albedo_color = Color(0.80, 0.64, 0.50); _skin_mat.roughness = 0.78
+	_boots_mat = StandardMaterial3D.new()
+	_boots_mat.albedo_color = Color(0.24, 0.18, 0.13); _boots_mat.roughness = 0.88
+	_archer_leather_mat = StandardMaterial3D.new()
+	_archer_leather_mat.albedo_color = Color(0.26, 0.22, 0.18); _archer_leather_mat.roughness = 0.86
+	_worker_tunic_mat = StandardMaterial3D.new()
+	_worker_tunic_mat.albedo_color = Color(0.58, 0.52, 0.42); _worker_tunic_mat.roughness = 0.92
+	_gold_trim_mat = StandardMaterial3D.new()
+	_gold_trim_mat.albedo_color = Color(0.82, 0.64, 0.26); _gold_trim_mat.metallic = 0.78; _gold_trim_mat.roughness = 0.32
 
 	_flash_mat = StandardMaterial3D.new()
 	_flash_mat.albedo_color = Color(1.0, 0.90, 0.65, 0.52)
@@ -89,17 +96,23 @@ func _init() -> void:
 	_wheel_mesh.height = 0.24
 	_wheel_mesh.radial_segments = 14
 	_wood_mat = StandardMaterial3D.new()
-	_wood_mat.albedo_color = Color(0.36, 0.23, 0.13)
-	_wood_mat.roughness = 0.88
+	_wood_mat.albedo_texture = load("res://assets/pbr/bark_albedo.jpg")
+	_wood_mat.albedo_color = Color(0.76, 0.56, 0.38)
+	_wood_mat.normal_enabled = true
+	_wood_mat.normal_texture = load("res://assets/pbr/bark_normal.jpg")
+	_wood_mat.roughness = 0.90
+	_wood_mat.uv1_triplanar = true
+	_wood_mat.uv1_world_triplanar = true
+	_wood_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
 	_iron_mat = StandardMaterial3D.new()
-	_iron_mat.albedo_color = Color(0.24, 0.24, 0.26)
-	_iron_mat.roughness = 0.55
-	_iron_mat.metallic = 0.65
+	_iron_mat.albedo_color = Color(0.26, 0.27, 0.30)
+	_iron_mat.roughness = 0.44
+	_iron_mat.metallic = 0.76
 	_horse_coat_mat = StandardMaterial3D.new()
-	_horse_coat_mat.albedo_color = Color(0.42, 0.24, 0.13)
-	_horse_coat_mat.roughness = 0.82
+	_horse_coat_mat.albedo_color = Color(0.38, 0.22, 0.13)
+	_horse_coat_mat.roughness = 0.80
 	_horse_mane_mat = StandardMaterial3D.new()
-	_horse_mane_mat.albedo_color = Color(0.14, 0.09, 0.06)
+	_horse_mane_mat.albedo_color = Color(0.14, 0.10, 0.08)
 	_horse_mane_mat.roughness = 0.90
 
 	_sel_ring_mat = ShaderMaterial.new()
@@ -171,75 +184,129 @@ func _find_anim_player(n: Node) -> AnimationPlayer:
 		return found[0] as AnimationPlayer
 	return null
 
-func _build_stylized_horse(team_mat: Material) -> Node3D:
-	var h := Node3D.new()
-	# Sculpted rounded chestnut torso (CapsuleMesh matching KayKit aesthetic)
-	var body := MeshInstance3D.new()
-	var bcap := CapsuleMesh.new(); bcap.radius = 0.62; bcap.height = 2.65; bcap.radial_segments = 14
-	body.mesh = bcap; body.material_override = _horse_coat_mat
-	body.position = Vector3(0.0, 1.56, 0.0); body.rotation.x = PI * 0.5
-	h.add_child(body)
-	# Draped rounded team saddlecloth
+func _apply_real_knight_mats(root: Node, armor_mat: Material, _team_mat: Material) -> Array[MeshInstance3D]:
+	var body_meshes: Array[MeshInstance3D] = []
+	for ch in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for si in range(mi.mesh.get_surface_count()):
+			var src := mi.mesh.surface_get_material(si)
+			var nm := src.resource_name if src != null else ""
+			if nm == "Armor":
+				mi.set_surface_override_material(si, armor_mat)
+			elif nm == "Boots":
+				mi.set_surface_override_material(si, _boots_mat)
+			elif nm == "Skin":
+				mi.set_surface_override_material(si, _skin_mat)
+		body_meshes.append(mi)
+	return body_meshes
+
+func _apply_real_horse_mats(root: Node) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	for ch in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for si in range(mi.mesh.get_surface_count()):
+			var src := mi.mesh.surface_get_material(si)
+			var nm := src.resource_name if src != null else ""
+			if nm == "Hair" or nm == "Main_Dark":
+				mi.set_surface_override_material(si, _horse_mane_mat)
+			elif nm == "Hooves":
+				mi.set_surface_override_material(si, _iron_mat)
+			elif nm == "Muzzle" or nm == "Main_Light":
+				mi.set_surface_override_material(si, _boots_mat)
+			elif nm == "Main":
+				mi.set_surface_override_material(si, _horse_coat_mat)
+		out.append(mi)
+	return out
+
+func _attach_bone_prop(skel: Skeleton3D, bone_name: String, prop: Node3D) -> void:
+	if skel == null or skel.find_bone(bone_name) < 0:
+		return
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone_name
+	# Quaternius knight.glb HumanArmature has pscale=100 -> wrap prop at 0.01!
+	var inv := Node3D.new()
+	inv.scale = Vector3.ONE * 0.01
+	inv.add_child(prop)
+	ba.add_child(inv)
+	skel.add_child(ba)
+
+func _build_helmet_group(arch: int, team_mat: Material) -> Node3D:
+	var g := Node3D.new()
+	var dome := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.78; sp.height = 1.05; sp.radial_segments = 10; sp.rings = 5
+	dome.mesh = sp
+	dome.position = Vector3(0.0, 0.56, 0.0)
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if arch == 3 or arch == 13:
+		# Dark leather archer hood / cap
+		dome.material_override = _archer_leather_mat
+		sp.radius = 0.80; sp.height = 1.12
+		g.add_child(dome)
+		var trim := MeshInstance3D.new()
+		var tb := BoxMesh.new(); tb.size = Vector3(0.28, 0.55, 0.90)
+		trim.mesh = tb; trim.material_override = team_mat
+		trim.position = Vector3(0.0, 0.85, -0.35); trim.rotation.x = -0.35
+		trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(trim)
+	elif arch == 8:
+		# Homespun linen worker cap
+		dome.material_override = _worker_tunic_mat
+		dome.position = Vector3(0.0, 0.62, 0.0)
+		g.add_child(dome)
+	else:
+		# Real steel medieval kettle/spangenhelm + brim + faction crest plume!
+		dome.material_override = _gold_trim_mat if arch == 10 else _steel_mat
+		g.add_child(dome)
+		var brim := MeshInstance3D.new()
+		var br := CylinderMesh.new(); br.top_radius = 0.84; br.bottom_radius = 1.02; br.height = 0.16; br.radial_segments = 12
+		brim.mesh = br; brim.material_override = _gold_trim_mat if arch == 10 else _steel_mat
+		brim.position = Vector3(0.0, 0.24, 0.0)
+		brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(brim)
+		# Faction crest plume along top of helmet (readable at RTS distance!)
+		var plume := MeshInstance3D.new()
+		var pb := BoxMesh.new(); pb.size = Vector3(0.18, 0.42 if arch == 1 or arch == 10 else 0.28, 1.18)
+		plume.mesh = pb; plume.material_override = team_mat
+		plume.position = Vector3(0.0, 1.08, -0.10)
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(plume)
+	return g
+
+func _build_real_horse(team_mat: Material) -> Dictionary:
+	var hs := (_scenes["horse"] as PackedScene).instantiate() as Node3D
+	hs.scale = Vector3.ONE * 0.82
+	var hmeshes := _apply_real_horse_mats(hs)
+	var ap := _find_anim_player(hs)
+	if ap != null:
+		for ln in ["AnimalArmature|Idle", "AnimalArmature|Walk", "AnimalArmature|Gallop", "AnimalArmature|Attack_Headbutt"]:
+			if ap.has_animation(ln):
+				ap.get_animation(ln).loop_mode = Animation.LOOP_LINEAR
+		if ap.has_animation("AnimalArmature|Idle"):
+			ap.play("AnimalArmature|Idle")
+	# Draped faction saddlecloth & cavalry lance with fluttering pennant
 	var cloth := MeshInstance3D.new()
-	var ccap := CapsuleMesh.new(); ccap.radius = 0.67; ccap.height = 1.60; ccap.radial_segments = 14
-	cloth.mesh = ccap; cloth.material_override = team_mat
-	cloth.position = Vector3(0.0, 1.60, -0.05); cloth.rotation.x = PI * 0.5
-	h.add_child(cloth)
-	# Arched muscular neck
-	var neck := MeshInstance3D.new()
-	var ncap := CapsuleMesh.new(); ncap.radius = 0.36; ncap.height = 1.42; ncap.radial_segments = 12
-	neck.mesh = ncap; neck.material_override = _horse_coat_mat
-	neck.position = Vector3(0.0, 2.18, 1.04); neck.rotation.x = 0.46
-	h.add_child(neck)
-	# Rounded horse head & snout
-	var head := MeshInstance3D.new()
-	var hcap := CapsuleMesh.new(); hcap.radius = 0.30; hcap.height = 1.15; hcap.radial_segments = 12
-	head.mesh = hcap; head.material_override = _horse_coat_mat
-	head.position = Vector3(0.0, 2.68, 1.56); head.rotation.x = 1.28
-	h.add_child(head)
-	# Pointed ears
-	var ear_mesh := CylinderMesh.new(); ear_mesh.top_radius = 0.02; ear_mesh.bottom_radius = 0.09; ear_mesh.height = 0.28; ear_mesh.radial_segments = 6
-	for ex in [-0.15, 0.15]:
-		var ear := MeshInstance3D.new()
-		ear.mesh = ear_mesh; ear.material_override = _horse_coat_mat
-		ear.position = Vector3(ex, 3.06, 1.28); ear.rotation.x = 0.2
-		h.add_child(ear)
-	# Flowing dark mane & tail
-	var mane := MeshInstance3D.new()
-	var mcap := CapsuleMesh.new(); mcap.radius = 0.16; mcap.height = 1.10; mcap.radial_segments = 8
-	mane.mesh = mcap; mane.material_override = _horse_mane_mat
-	mane.position = Vector3(0.0, 2.40, 0.72); mane.rotation.x = 0.46
-	h.add_child(mane)
-	var tail := MeshInstance3D.new()
-	var tcap := CapsuleMesh.new(); tcap.radius = 0.16; tcap.height = 1.18; tcap.radial_segments = 8
-	tail.mesh = tcap; tail.material_override = _horse_mane_mat
-	tail.position = Vector3(0.0, 1.38, -1.38); tail.rotation.x = -0.34
-	h.add_child(tail)
-	# 4 tapered legs with dark iron/charcoal hooves
-	var leg_mesh := CylinderMesh.new(); leg_mesh.top_radius = 0.16; leg_mesh.bottom_radius = 0.11; leg_mesh.height = 1.18; leg_mesh.radial_segments = 10
-	var hoof_mesh := CylinderMesh.new(); hoof_mesh.top_radius = 0.12; hoof_mesh.bottom_radius = 0.14; hoof_mesh.height = 0.18; hoof_mesh.radial_segments = 10
-	for lx in [-0.36, 0.36]:
-		for lz in [-0.82, 0.82]:
-			var leg := MeshInstance3D.new()
-			leg.mesh = leg_mesh; leg.material_override = _horse_coat_mat
-			leg.position = Vector3(lx, 0.68, lz)
-			h.add_child(leg)
-			var hoof := MeshInstance3D.new()
-			hoof.mesh = hoof_mesh; hoof.material_override = _iron_mat
-			hoof.position = Vector3(lx, 0.09, lz)
-			h.add_child(hoof)
-	# Upright angled cavalry lance + fluttering team pennant in rider's right hand
+	var cb := BoxMesh.new(); cb.size = Vector3(1.18, 0.72, 1.85)
+	cloth.mesh = cb; cloth.material_override = team_mat
+	cloth.position = Vector3(0.0, 2.55, 0.1)
 	var lance := MeshInstance3D.new()
-	var lc := CylinderMesh.new(); lc.top_radius = 0.035; lc.bottom_radius = 0.075; lc.height = 4.5; lc.radial_segments = 8
+	var lc := CylinderMesh.new(); lc.top_radius = 0.03; lc.bottom_radius = 0.07; lc.height = 4.8; lc.radial_segments = 8
 	lance.mesh = lc; lance.material_override = _wood_mat
-	lance.position = Vector3(0.92, 3.65, 0.72); lance.rotation.x = 0.42
-	h.add_child(lance)
+	lance.position = Vector3(0.76, 3.85, 0.92); lance.rotation.x = 0.42
 	var pen := MeshInstance3D.new()
-	var pb := BoxMesh.new(); pb.size = Vector3(0.05, 0.50, 1.05)
+	var pb := BoxMesh.new(); pb.size = Vector3(0.04, 0.48, 1.15)
 	pen.mesh = pb; pen.material_override = team_mat
-	pen.position = Vector3(0.92, 5.20, 0.92); pen.rotation.x = -0.18
-	h.add_child(pen)
-	return h
+	pen.position = Vector3(0.76, 5.45, 1.32); pen.rotation.x = -0.18
+	var wrap := Node3D.new()
+	wrap.add_child(hs)
+	wrap.add_child(cloth)
+	wrap.add_child(lance)
+	wrap.add_child(pen)
+	return {"node": wrap, "ap": ap, "meshes": hmeshes}
 
 func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dictionary:
 	var o := clampi(owner_id, 0, 3)
@@ -275,10 +342,11 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 
 	var model: Node3D
 	var horse_node: Node3D = null
+	var horse_ap: AnimationPlayer = null
 	var ap: AnimationPlayer = null
 	var cat_arm: Node3D = null
 	var body_meshes: Array[MeshInstance3D] = []
-	var sc := 1.40
+	var sc := 0.72
 
 	if arch == 2:
 		var cat_ps := load("res://assets/kaykit/buildings/%s/building_tower_catapult_%s.gltf" % [tdir, tdir]) as PackedScene
@@ -290,9 +358,11 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 				mi.mesh = null
 			elif mi.name.begins_with("catapult_turret"):
 				mi.position = Vector3(0.0, 0.19, 0.0)
+				mi.material_override = _wood_mat
 				body_meshes.append(mi)
 			elif mi.name.begins_with("catapult_arm"):
 				cat_arm = mi
+				mi.material_override = _iron_mat
 				body_meshes.append(mi)
 		ring.scale = Vector3(1.95, 0.35, 1.95)
 		ao.scale = Vector3(2.1, 1.0, 2.1)
@@ -315,103 +385,120 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 				wh.rotation.z = PI * 0.5
 				root.add_child(wh)
 	else:
-		var kind := "knight"
+		model = (_scenes["knight"] as PackedScene).instantiate() as Node3D
+		var armor_m: Material = _steel_mat
 		if arch == 3 or arch == 13:
-			kind = "rogue"
-		elif arch == 8 or arch == 11 or arch == 17:
-			kind = "barbarian"
-		elif arch == 6 or arch == 21:
-			kind = "mage"
+			sc = 0.66
+			armor_m = _archer_leather_mat
+		elif arch == 8:
+			sc = 0.60
+			armor_m = _worker_tunic_mat
+		elif arch == 10:
+			sc = 0.86
+			armor_m = _gold_trim_mat
+		elif arch == 1:
+			sc = 0.60
+			armor_m = _steel_mat
+		elif arch == 11 or arch == 17:
+			sc = 0.78
+			armor_m = _steel_mat
+		else:
+			sc = 0.72
+			armor_m = _steel_mat
 
-		model = (_scenes[kind] as PackedScene).instantiate() as Node3D
-		match kind:
-			"knight":
-				if arch == 1:
-					# Mounted cavalry knight on stylized warhorse + lance pennant!
-					sc = 1.24
-					body_meshes = _set_parts(model,
-						["1H_Sword", "Badge_Shield", "Knight_Cape", "Knight_Helmet"],
-						["2H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
-						["Knight_Cape", "Badge_Shield"],
-						team_mat)
-					horse_node = _build_stylized_horse(team_mat)
-					root.add_child(horse_node)
-					model.position = Vector3(0.0, 1.68, -0.05)
-					ring.scale = Vector3(1.58, 0.35, 1.58)
-					ao.scale = Vector3(1.75, 1.0, 1.75)
-				elif arch == 10:
-					sc = 1.78
-					body_meshes = _set_parts(model,
-						["2H_Sword", "Badge_Shield", "Knight_Cape", "Knight_Helmet"],
-						["1H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
-						["Knight_Cape", "Badge_Shield"],
-						team_mat)
-					var flag_ps := load("res://assets/kaykit/props/flag_%s.gltf" % tdir) as PackedScene
-					if flag_ps != null:
-						var fl := flag_ps.instantiate() as Node3D
-						fl.position = Vector3(0.45, 0.0, -0.55)
-						fl.scale = Vector3.ONE * 7.8
-						root.add_child(fl)
-					ring.scale = Vector3(1.30, 0.35, 1.30)
-				else:
-					sc = 1.38
-					body_meshes = _set_parts(model,
-						["1H_Sword", "Rectangle_Shield", "Knight_Cape", "Knight_Helmet"],
-						["1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Round_Shield", "Spike_Shield"],
-						["Knight_Cape", "Rectangle_Shield"],
-						team_mat)
-			"rogue":
-				sc = 1.34
-				if arch == 3:
-					body_meshes = _set_parts(model,
-						["2H_Crossbow", "Rogue_Cape"],
-						["Knife", "Knife_Offhand", "1H_Crossbow", "Throwable"],
-						["Rogue_Cape"],
-						team_mat,
-						_rogue_leather_mat)
-				else:
-					body_meshes = _set_parts(model,
-						["Knife", "Rogue_Cape"],
-						["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Throwable"],
-						["Rogue_Cape"],
-						team_mat,
-						_rogue_leather_mat)
-			"barbarian":
-				if arch == 8:
-					sc = 1.24
-					body_meshes = _set_parts(model,
-						["1H_Axe", "Barbarian_Cape"],
-						["1H_Axe_Offhand", "2H_Axe", "Barbarian_Round_Shield", "Mug", "Barbarian_Hat"],
-						["Barbarian_Cape"],
-						team_mat)
-				else:
-					sc = 1.56 if arch == 11 else 1.46
-					body_meshes = _set_parts(model,
-						["2H_Axe" if arch == 11 else "1H_Axe", "Barbarian_Cape", "Barbarian_Hat"],
-						["1H_Axe_Offhand", "Mug", "1H_Axe" if arch == 11 else "2H_Axe"],
-						["Barbarian_Cape", "Barbarian_Round_Shield"],
-						team_mat)
-			"mage":
-				sc = 1.34
-				body_meshes = _set_parts(model,
-					["2H_Staff", "Mage_Cape"],
-					["Spellbook", "Spellbook_open", "1H_Wand", "Mage_Hat"],
-					["Mage_Cape"],
-					team_mat)
+		body_meshes = _apply_real_knight_mats(model, armor_m, team_mat)
+		var skels := model.find_children("*", "Skeleton3D", true, false)
+		var skel: Skeleton3D = skels[0] as Skeleton3D if not skels.is_empty() else null
+
+		# Steel kettle/spangenhelm + faction plume locked to Head bone (kills bald heads!)
+		var helm := _build_helmet_group(arch, team_mat)
+		if skel != null:
+			_attach_bone_prop(skel, "Head", helm)
+		else:
+			helm.position = Vector3(0.0, 4.35, 0.0)
+			model.add_child(helm)
+
+		# Crisp faction heraldic cloak locked to Torso
+		var cloak := MeshInstance3D.new()
+		var cm := BoxMesh.new(); cm.size = Vector3(1.18, 2.15, 0.14)
+		cloak.mesh = cm; cloak.material_override = team_mat
+		cloak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if skel != null:
+			cloak.position = Vector3(0.0, -0.35, -0.58)
+			cloak.rotation.x = 0.14
+			_attach_bone_prop(skel, "Torso", cloak)
+		else:
+			cloak.position = Vector3(0.0, 2.45, -0.58)
+			cloak.rotation.x = 0.14
+			model.add_child(cloak)
+		body_meshes.append(cloak)
+
+		if arch == 1:
+			var hdata := _build_real_horse(team_mat)
+			horse_node = hdata["node"]
+			horse_ap = hdata["ap"]
+			root.add_child(horse_node)
+			body_meshes.append_array(hdata["meshes"])
+			model.position = Vector3(0.0, 1.95, 0.05)
+			ring.scale = Vector3(1.62, 0.35, 1.62)
+			ao.scale = Vector3(1.80, 1.0, 1.80)
+		elif arch == 10:
+			var flag_ps := load("res://assets/kaykit/props/flag_%s.gltf" % tdir) as PackedScene
+			if flag_ps != null:
+				var fl := flag_ps.instantiate() as Node3D
+				fl.position = Vector3(0.55, 0.0, -0.55)
+				fl.scale = Vector3.ONE * 8.2
+				root.add_child(fl)
+			ring.scale = Vector3(1.30, 0.35, 1.30)
+		elif arch == 3 or arch == 13:
+			var bow := MeshInstance3D.new()
+			var bm := CylinderMesh.new(); bm.top_radius = 0.04; bm.bottom_radius = 0.04; bm.height = 2.6; bm.radial_segments = 6
+			bow.mesh = bm; bow.material_override = _wood_mat
+			bow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if skel != null:
+				bow.rotation.x = PI * 0.5
+				_attach_bone_prop(skel, "Palm.L", bow)
+			else:
+				bow.position = Vector3(-0.72, 2.55, 0.65); bow.rotation.z = 0.18
+				model.add_child(bow)
+		elif arch != 8:
+			# Heraldic kite shield + steel sword swinging with hands!
+			var shield := MeshInstance3D.new()
+			var shm := BoxMesh.new(); shm.size = Vector3(0.18, 1.85, 1.05)
+			shield.mesh = shm; shield.material_override = team_mat
+			shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if skel != null:
+				shield.position = Vector3(-0.18, 0.0, 0.22); shield.rotation.y = 0.45
+				_attach_bone_prop(skel, "Palm.L", shield)
+			else:
+				shield.position = Vector3(-1.05, 2.40, 0.35); shield.rotation.y = 0.55
+				model.add_child(shield)
+			body_meshes.append(shield)
+			var sword := MeshInstance3D.new()
+			var swm := BoxMesh.new(); swm.size = Vector3(0.10, 2.35, 0.20)
+			sword.mesh = swm; sword.material_override = _steel_mat
+			sword.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if skel != null:
+				sword.position = Vector3(0.0, 1.05, 0.10)
+				_attach_bone_prop(skel, "Palm.R", sword)
+			else:
+				sword.position = Vector3(1.05, 2.55, 0.62); sword.rotation.x = 0.45
+				model.add_child(sword)
 
 		model.scale = Vector3.ONE * sc
 		root.add_child(model)
 		ap = _find_anim_player(model)
 		if ap != null:
-			for lname in ["Idle", "Running_A", "Walking_A", "1H_Melee_Attack_Slice_Diagonal", "2H_Melee_Attack_Chop", "2H_Ranged_Shooting", "Interact"]:
+			for lname in ["HumanArmature|Idle", "HumanArmature|Idle_swordRight", "HumanArmature|Run", "HumanArmature|Walking", "HumanArmature|Run_swordAttack"]:
 				if ap.has_animation(lname):
 					ap.get_animation(lname).loop_mode = Animation.LOOP_LINEAR
-			if ap.has_animation("Death_A"):
-				ap.get_animation("Death_A").loop_mode = Animation.LOOP_NONE
+			if ap.has_animation("HumanArmature|Death"):
+				ap.get_animation("HumanArmature|Death").loop_mode = Animation.LOOP_NONE
 			var phase := fmod(absf(float(handle) * 0.371), 1.0)
-			if ap.has_animation("Idle"):
-				ap.play("Idle")
-				ap.seek(phase * ap.get_animation("Idle").length, true)
+			var idle_n := "HumanArmature|Idle_swordRight" if ap.has_animation("HumanArmature|Idle_swordRight") else "HumanArmature|Idle"
+			if ap.has_animation(idle_n):
+				ap.play(idle_n)
+				ap.seek(phase * ap.get_animation(idle_n).length, true)
 
 	var hp_mat := ShaderMaterial.new()
 	hp_mat.shader = _hp_shader
@@ -420,7 +507,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var hp_bar := MeshInstance3D.new()
 	hp_bar.mesh = _hp_quad
 	hp_bar.material_override = hp_mat
-	var bar_y := 4.3 if arch == 2 else (5.2 if arch == 1 else (sc * 2.55 + 0.55))
+	var bar_y := 4.3 if arch == 2 else (5.6 if arch == 1 else (sc * 5.8 + 0.55))
 	hp_bar.position = Vector3(0.0, bar_y, 0.0)
 	hp_bar.visible = false
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -430,7 +517,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"root": root,
 		"model": model,
 		"ap": ap,
-		"cur_anim": "Idle",
+		"cur_anim": "HumanArmature|Idle_swordRight",
 		"hp_bar": hp_bar,
 		"hp_mat": hp_mat,
 		"ring": ring,
@@ -440,6 +527,8 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"owner": o,
 		"cat_arm": cat_arm,
 		"horse": horse_node,
+		"horse_ap": horse_ap,
+		"horse_anim": "AnimalArmature|Idle",
 		"body_meshes": body_meshes,
 		"prev_hp": 1.0,
 		"flash_t": 0.0,
@@ -449,19 +538,13 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 func _pick_anim(arch: int, clip: int) -> String:
 	match clip:
 		1:
-			return "Walking_A" if arch == 8 else "Running_A"
+			return "HumanArmature|Walking" if arch == 8 else "HumanArmature|Run"
 		2:
-			if arch == 3:
-				return "2H_Ranged_Shooting"
-			if arch == 8:
-				return "Interact"
-			if arch == 1 or arch == 10 or arch == 11:
-				return "2H_Melee_Attack_Chop"
-			return "1H_Melee_Attack_Slice_Diagonal"
+			return "HumanArmature|Run_swordAttack"
 		3:
-			return "Death_A"
+			return "HumanArmature|Death"
 		_:
-			return "Idle"
+			return "HumanArmature|Idle_swordRight"
 
 func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float, sfx: SfxManager = null, fow_bytes: PackedByteArray = PackedByteArray(), fow_dim: int = 0) -> int:
 	var packed := sim.get_entities_packed()
@@ -541,28 +624,22 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 
 		var horse = entry["horse"]
 		if horse != null:
-			var hn: Node3D = horse
-			var mn: Node3D = entry["model"]
-			if clip == 1:
-				var bob := sin(Time.get_ticks_msec() * 0.012 + float(h))
-				hn.rotation.x = bob * 0.08
-				hn.position.y = absf(bob) * 0.22
-				mn.position.y = 1.68 + absf(bob) * 0.22
-			else:
-				hn.rotation.x = 0.0
-				hn.position.y = 0.0
-				mn.position.y = 1.68
+			var hap: AnimationPlayer = entry["horse_ap"]
+			var hwant := "AnimalArmature|Gallop" if clip == 1 else ("AnimalArmature|Attack_Headbutt" if clip == 2 else "AnimalArmature|Idle")
+			if hap != null and entry["horse_anim"] != hwant and hap.has_animation(hwant):
+				entry["horse_anim"] = hwant
+				hap.play(hwant, 0.14)
 
 		var ap: AnimationPlayer = entry["ap"]
 		if ap != null:
 			var want := _pick_anim(arch, clip)
 			if not ap.has_animation(want):
-				want = "Idle"
+				want = "HumanArmature|Idle"
 			if entry["cur_anim"] != want:
 				entry["cur_anim"] = want
 				ap.play(want, 0.14)
 
-	# Move dead units into death-linger pool (Death_A -> hold 0.8s -> sink 0.6s -> free)
+	# Move dead units into death-linger pool (Death -> hold 0.8s -> sink 0.6s -> free)
 	for h in _units.keys():
 		if not seen.has(h):
 			var e: Dictionary = _units[h]
@@ -571,8 +648,11 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			(e["ring"] as MeshInstance3D).visible = false
 			(e["sel_ring"] as MeshInstance3D).visible = false
 			var ap: AnimationPlayer = e["ap"]
-			if ap != null and ap.has_animation("Death_A"):
-				ap.play("Death_A", 0.08)
+			if ap != null and ap.has_animation("HumanArmature|Death"):
+				ap.play("HumanArmature|Death", 0.08)
+			var hap: AnimationPlayer = e.get("horse_ap", null)
+			if hap != null and hap.has_animation("AnimalArmature|Death"):
+				hap.play("AnimalArmature|Death", 0.08)
 			if vfx != null:
 				vfx.emit_dust(e["last_pos"], 4, 0.85)
 			_dying.append({"root": e["root"], "timer": 0.0, "base_y": (e["root"] as Node3D).position.y})

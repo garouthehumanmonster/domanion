@@ -21,8 +21,8 @@ void fragment() {
 	vec4 tex = texture(u_leaf_tex, UV);
 	ALPHA = tex.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.36;
-	ALBEDO = tex.rgb * u_tint * v_shade;
+	ALBEDO = tex.rgb * u_tint * v_shade * 1.18;
 	ROUGHNESS = 0.78;
 	SPECULAR = 0.14;
-	BACKLIGHT = tex.rgb * vec3(0.42, 0.50, 0.20);
+	BACKLIGHT = tex.rgb * vec3(0.48, 0.58, 0.24);
 }

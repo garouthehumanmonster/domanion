@@ -11,6 +11,90 @@ var _terrain_mat: ShaderMaterial
 var _far_terrain_mat: ShaderMaterial
 var _res_node_map: Dictionary = {}
 
+var _pbr_reg: Dictionary = {}
+var _pbr_team_roof: Array[StandardMaterial3D] = []
+var _pbr_team_cloth: Array[StandardMaterial3D] = []
+
+const TEAM_ROOF_TINTS := [
+	Color(0.56, 0.26, 0.22), # P0 Weathered Roman Terracotta
+	Color(0.22, 0.36, 0.64), # P1 Weathered Slate Cobalt
+	Color(0.24, 0.48, 0.28), # P2 Weathered Forest Moss
+	Color(0.68, 0.50, 0.22), # P3 Weathered Ochre Gold
+]
+
+func _make_triplanar_pbr(prefix: String, tint: Color, uv_sc: float, rough: float = 0.88, metal: float = 0.0, nrm_depth: float = 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/pbr/%s_albedo.jpg" % prefix)
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = load("res://assets/pbr/%s_normal.jpg" % prefix)
+	m.normal_scale = nrm_depth
+	m.roughness = rough
+	m.roughness_texture = load("res://assets/pbr/%s_rough.jpg" % prefix)
+	m.metallic = metal
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(uv_sc, uv_sc, uv_sc)
+	return m
+
+func _ensure_pbr_registry() -> void:
+	if not _pbr_reg.is_empty():
+		return
+	var stone := _make_triplanar_pbr("cobble", Color(1.06, 1.00, 0.90), 0.22, 0.88, 0.0, 0.95)
+	var stone_lt := _make_triplanar_pbr("cobble", Color(1.18, 1.12, 1.02), 0.24, 0.86, 0.0, 0.80)
+	var stone_dk := _make_triplanar_pbr("rock", Color(0.84, 0.80, 0.74), 0.24, 0.92, 0.0, 1.05)
+	var plaster := _make_triplanar_pbr("plaster", Color(1.02, 0.96, 0.86), 0.28, 0.90, 0.0, 0.65)
+	var plaster_lt := _make_triplanar_pbr("plaster", Color(1.08, 1.04, 0.96), 0.30, 0.88, 0.0, 0.55)
+	var wood := _make_triplanar_pbr("bark", Color(0.88, 0.64, 0.44), 0.30, 0.88, 0.0, 0.85)
+	var wood_lt := _make_triplanar_pbr("bark", Color(1.12, 0.86, 0.62), 0.32, 0.86, 0.0, 0.75)
+	var wood_dk := _make_triplanar_pbr("bark", Color(0.50, 0.36, 0.24), 0.30, 0.90, 0.0, 0.90)
+	var wheat := _make_triplanar_pbr("dirt", Color(1.52, 1.28, 0.54), 0.42, 0.94, 0.0, 0.85)
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.72, 0.74, 0.78); steel.metallic = 0.74; steel.roughness = 0.30
+	var gold := StandardMaterial3D.new()
+	gold.albedo_color = Color(0.86, 0.68, 0.28); gold.metallic = 0.82; gold.roughness = 0.34
+	var win := StandardMaterial3D.new()
+	win.albedo_color = Color(0.14, 0.16, 0.20); win.metallic = 0.35; win.roughness = 0.22
+	var green := StandardMaterial3D.new()
+	green.albedo_color = Color(0.28, 0.42, 0.24); green.roughness = 0.88
+	var yellow := StandardMaterial3D.new()
+	yellow.albedo_color = Color(0.82, 0.64, 0.28); yellow.roughness = 0.88
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color(0.06, 0.30, 0.46); water.roughness = 0.12; water.metallic = 0.10
+
+	_pbr_reg = {
+		"Stone": stone, "Walls": plaster, "Stone_Light": stone_lt, "Stone_Dark": stone_dk, "Rock": stone_dk,
+		"Plaster": plaster, "Beige": plaster_lt, "White": plaster_lt,
+		"Wood": wood, "Wood_Side": wood, "Wood_Light": wood_lt, "DarkWood": wood_dk,
+		"Wheat": wheat, "Metal": steel, "Metal_Light": steel, "Armor": steel,
+		"Gold": gold, "Bell": gold, "Windows": win, "Green": green, "Yellow": yellow, "Water": water,
+	}
+	for t in TEAM_ROOF_TINTS:
+		_pbr_team_roof.append(_make_triplanar_pbr("roof", t, 0.52, 0.86, 0.0, 1.45))
+		var cl := StandardMaterial3D.new()
+		cl.albedo_color = t.darkened(0.08)
+		cl.roughness = 0.86
+		_pbr_team_cloth.append(cl)
+
+func apply_real_pbr_materials(root: Node, owner_id: int = 0) -> void:
+	_ensure_pbr_registry()
+	var o := clampi(owner_id, 0, 3)
+	var roof_m := _pbr_team_roof[o]
+	var cloth_m := _pbr_team_cloth[o]
+	for ch in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for si in range(mi.mesh.get_surface_count()):
+			var src := mi.mesh.surface_get_material(si)
+			var nm := src.resource_name if src != null else ""
+			if nm == "RoofTiles" or nm == "RoofTiles_Red" or nm == "Red":
+				mi.set_surface_override_material(si, roof_m)
+			elif nm == "Main":
+				mi.set_surface_override_material(si, cloth_m)
+			elif _pbr_reg.has(nm):
+				mi.set_surface_override_material(si, _pbr_reg[nm])
+
 func _init() -> void:
 	_ao_mat = ShaderMaterial.new()
 	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
@@ -456,58 +540,11 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	g_inst.visibility_range_end = 155.0
 	parent.add_child(g_inst)
 
-	# Wildflower clusters
-	var flower_colors := [
-		Color(0.98, 0.96, 0.84), # cream daisy
-		Color(0.96, 0.78, 0.22), # buttercup gold
-		Color(0.88, 0.34, 0.26), # poppy red
-		Color(0.86, 0.80, 0.96), # pale lavender
-	]
-	var target_flowers := 1100
-	var f_xforms: Array[Transform3D] = []
-	var f_cols: Array[Color] = []
-	var fi := 0
-	while f_xforms.size() < target_flowers and fi < 18000:
-		var rx := center.x + (_hash01(fi * 13 + 901) - 0.5) * 240.0
-		var rz := center.y + (_hash01(fi * 17 + 907) - 0.5) * 240.0
-		var p2 := Vector2(rx, rz)
-		fi += 1
-		if p2.distance_to(plaza_xz) < 18.0 or p2.distance_to(barracks_xz) < 12.0:
-			continue
-		if _is_on_segment(p2, plaza_xz, clash_xz, 4.2):
-			continue
-		var hy := sim.sample_height(rx, rz)
-		if hy < 4.5 or _approx_slope_y(sim, rx, rz) < 0.74:
-			continue
-		var sc := 0.80 + _hash01(fi * 19 + 31) * 0.75
-		var yaw := _hash01(fi * 23 + 41) * TAU
-		f_xforms.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(rx, hy, rz)))
-		f_cols.append(flower_colors[int(_hash01(fi * 29 + 53) * float(flower_colors.size())) % flower_colors.size()])
-
-	var f_mm := MultiMesh.new()
-	f_mm.transform_format = MultiMesh.TRANSFORM_3D
-	f_mm.use_colors = true
-	f_mm.mesh = _make_flower_mesh()
-	f_mm.instance_count = f_xforms.size()
-	for i in range(f_xforms.size()):
-		f_mm.set_instance_transform(i, f_xforms[i])
-		f_mm.set_instance_color(i, f_cols[i])
-
-	var f_mat := StandardMaterial3D.new()
-	f_mat.vertex_color_use_as_albedo = true
-	f_mat.roughness = 0.88
-	f_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var f_inst := MultiMeshInstance3D.new()
-	f_inst.name = "Wildflowers"
-	f_inst.multimesh = f_mm
-	f_inst.material_override = f_mat
-	f_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(f_inst)
-	print("FOLIAGE_BUILT plaza_h=%.2f clash_h=%.2f grass=%d flowers=%d" % [
+	# No floating circular flower confetti dots — clean realistic PBR meadow!
+	print("FOLIAGE_BUILT plaza_h=%.2f clash_h=%.2f grass=%d flowers=0" % [
 		sim.sample_height(plaza_xz.x, plaza_xz.y),
 		sim.sample_height(clash_xz.x, clash_xz.y),
 		grass_xforms.size(),
-		f_xforms.size(),
 	])
 
 func _make_branching_tree_meshes(species: int) -> Dictionary:
@@ -658,7 +695,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			if hy < 3.4:
 				continue
 			var sp_i := (gi + ti) % 3
-			var sc := 1.45 + _hash01((gi * 7 + ti) * 13 + 37) * 0.95
+			var sc := 1.05 + _hash01((gi * 7 + ti) * 13 + 37) * 0.65
 			var b := Basis(Vector3.UP, _hash01((gi + ti) * 5 + 3) * TAU)
 			b = b.rotated(Vector3.RIGHT, (_hash01(gi * 29 + ti) - 0.5) * 0.12)
 			b = b.scaled(Vector3.ONE * sc)
@@ -676,7 +713,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 	for cp in [[-22.0, -17.0], [-25.0, 12.0], [-14.0, 24.0], [2.0, -25.0], [25.0, -24.0], [28.0, 22.0]]:
 		var wx: float = plaza_xz.x + float(cp[0])
 		var wz: float = plaza_xz.y + float(cp[1])
-		var b := Basis(Vector3.UP, _hash01(int(wx + wz)) * TAU).scaled(Vector3.ONE * 1.75)
+		var b := Basis(Vector3.UP, _hash01(int(wx + wz)) * TAU).scaled(Vector3.ONE * 1.28)
 		(sp_xforms[2] as Array).append(Transform3D(b, Vector3(wx, sim.sample_height(wx, wz) - 0.12, wz)))
 
 	# Instantiate all 3 real tree species via MultiMesh (6 total draw calls for 140+ real trees!)
@@ -699,31 +736,23 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			nat_root.add_child(mmi)
 
-	# Textured golden wheat-row farm plot right next to Rome village!
-	var wheat_mat := StandardMaterial3D.new()
-	wheat_mat.albedo_color = Color(0.76, 0.58, 0.20)
-	wheat_mat.normal_enabled = true
-	wheat_mat.normal_texture = load("res://assets/pbr/dirt_normal.jpg")
-	wheat_mat.roughness = 0.90
-	var field_base := MeshInstance3D.new()
-	var fb_m := BoxMesh.new(); fb_m.size = Vector3(14.0, 0.18, 10.0)
-	field_base.mesh = fb_m
-	var soil_m := StandardMaterial3D.new()
-	soil_m.albedo_texture = load("res://assets/pbr/dirt_albedo.jpg")
-	soil_m.normal_enabled = true
-	soil_m.normal_texture = load("res://assets/pbr/dirt_normal.jpg")
-	soil_m.uv1_scale = Vector3(2.0, 2.0, 2.0)
-	field_base.material_override = soil_m
-	var fwx := plaza_xz.x - 30.0; var fwz := plaza_xz.y - 6.0
-	field_base.position = Vector3(fwx, sim.sample_height(fwx, fwz) + 0.02, fwz)
-	nat_root.add_child(field_base)
-	for ri in range(6):
-		var row_m := MeshInstance3D.new()
-		var rm_b := BoxMesh.new(); rm_b.size = Vector3(12.2, 0.65, 0.85)
-		row_m.mesh = rm_b
-		row_m.material_override = wheat_mat
-		row_m.position = Vector3(0.0, 0.36, -3.7 + float(ri) * 1.48)
-		field_base.add_child(row_m)
+	# Real sculpted golden wheat farm plot (Quaternius farm_s2.glb + plowed soil bed!)
+	var farm_soil := _make_triplanar_pbr("dirt", Color(0.92, 0.78, 0.58), 0.38, 0.95, 0.0, 1.10)
+	for fp in [[-28.0, -6.0], [-28.0, 8.0]]:
+		var fwx: float = plaza_xz.x + float(fp[0])
+		var fwz: float = plaza_xz.y + float(fp[1])
+		var fhy := sim.sample_height(fwx, fwz)
+		var bed := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(16.2, 0.28, 11.8)
+		bed.mesh = bm; bed.material_override = farm_soil
+		bed.position = Vector3(fwx, fhy + 0.02, fwz)
+		bed.rotation.y = 0.12
+		bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		nat_root.add_child(bed)
+		var fn := _spawn_gltf(nat_root, "res://assets/real_models/farm_s2.glb", Vector3(fwx, fhy + 0.18, fwz), 0.12, 10.5, false)
+		if fn != null:
+			fn.scale = Vector3(10.5, 24.0, 10.5)
+			apply_real_pbr_materials(fn, 0)
 
 	# Sculpted coastal boulder outcrops with real PBR rock material!
 	var apply_rock_mat := func(node: Node3D):
@@ -765,33 +794,22 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var sc := (7.0 + _hash01(i * 31) * 5.8) if hy < 5.5 else (4.2 + _hash01(i * 31 + 433) * 3.6)
 		apply_rock_mat.call(_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.14, rz), _hash01(i * 3 + 449) * TAU, sc, false))
 
-	# Rome village courtyard dressing (houses, well, market, tower, props, banners)
+	# Rome village courtyard dressing — ALL non-chibi Quaternius GLBs + World-Triplanar PBR!
 	var village_items := [
-		["res://assets/kaykit/buildings/red/building_home_A_red.gltf", -17.0, -13.0, 0.42, 6.4, 1.0],
-		["res://assets/kaykit/buildings/red/building_home_B_red.gltf", -19.5, 5.5, 1.35, 6.2, 1.0],
-		["res://assets/kaykit/buildings/red/building_home_A_red.gltf", -6.0, 18.0, 2.85, 6.0, 0.9],
-		["res://assets/kaykit/buildings/red/building_market_red.gltf", 12.5, -16.5, -0.35, 5.8, 1.2],
-		["res://assets/kaykit/buildings/red/building_well_red.gltf", 11.5, 10.5, 0.25, 5.6, 0.55],
-		["res://assets/kaykit/buildings/red/building_tower_A_red.gltf", -13.0, -24.5, 0.15, 5.8, 0.7],
-		["res://assets/kaykit/buildings/red/building_blacksmith_red.gltf", 14.5, 22.0, 2.15, 5.8, 1.0],
-		["res://assets/kaykit/buildings/red/building_archeryrange_red.gltf", 32.0, -17.0, -0.25, 5.6, 1.15],
+		["res://assets/real_models/house_s2.glb", -17.5, -13.5, 0.42, 7.8, 1.0],
+		["res://assets/real_models/house_s2.glb", -19.5, 6.0, 1.35, 7.4, 1.0],
+		["res://assets/real_models/house_s2.glb", -6.0, 18.5, 2.85, 7.2, 0.9],
+		["res://assets/real_models/market_s2.glb", 13.0, -17.0, -0.35, 6.8, 1.2],
+		["res://assets/real_models/tower_bell.glb", -13.5, -24.5, 0.15, 3.3, 0.7],
+		["res://assets/real_models/blacksmith.glb", 15.0, 22.0, 2.15, 3.1, 1.0],
+		["res://assets/real_models/library_s2.glb", 32.5, -17.5, -0.25, 4.2, 1.15],
 		["res://assets/kaykit/props/tent.gltf", 39.0, 11.5, -0.9, 6.2, 0.45],
-		["res://assets/kaykit/props/target.gltf", 41.0, -12.5, 1.4, 5.5, 0.25],
-		["res://assets/kaykit/props/weaponrack.gltf", 22.0, -6.5, 0.4, 5.8, 0.25],
 		["res://assets/kaykit/props/barrel.gltf", 8.5, -8.5, 0.2, 5.0, 0.18],
-		["res://assets/kaykit/props/barrel.gltf", 9.6, -7.8, 1.1, 4.6, 0.16],
 		["res://assets/kaykit/props/crate_A_big.gltf", 9.2, -10.0, 0.6, 5.0, 0.22],
-		["res://assets/kaykit/props/crate_A_small.gltf", 10.6, -9.2, -0.3, 5.0, 0.18],
 		["res://assets/kaykit/props/resource_lumber.gltf", -11.5, 12.0, 0.75, 5.6, 0.42],
 		["res://assets/kaykit/props/resource_stone.gltf", -12.5, -6.0, 1.5, 5.8, 0.36],
 		["res://assets/kaykit/props/sack.gltf", 15.0, -12.5, 0.5, 5.2, 0.22],
 		["res://assets/kaykit/props/wheelbarrow.gltf", 6.2, 13.5, 1.9, 5.4, 0.28],
-		["res://assets/kaykit/buildings/fence_stone_straight.gltf", -14.0, -2.0, 1.55, 5.2, 0.0],
-		["res://assets/kaykit/buildings/fence_stone_straight.gltf", -14.0, 4.5, 1.55, 5.2, 0.0],
-		["res://assets/kaykit/buildings/fence_wood_straight.gltf", 22.0, 18.0, 0.45, 5.2, 0.0],
-		["res://assets/kaykit/buildings/fence_wood_straight.gltf", 26.5, 16.0, 0.45, 5.2, 0.0],
-		["res://assets/kaykit/props/bucket_arrows.gltf", 36.0, -13.0, 0.2, 5.4, 0.16],
-		["res://assets/kaykit/props/bucket_water.gltf", 13.0, 11.2, 0.6, 5.2, 0.16],
 		["res://assets/kaykit/props/flag_red.gltf", 8.0, 4.5, 0.25, 10.5, 0.18],
 		["res://assets/kaykit/props/flag_red.gltf", -8.0, 4.5, -0.25, 10.5, 0.18],
 		["res://assets/kaykit/props/flag_red.gltf", 24.0, 7.2, 0.0, 10.0, 0.18],
@@ -803,8 +821,11 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var hy := sim.sample_height(wx, wz)
 		var sc: float = float(item[4])
 		var bpath := String(item[0])
-		var is_bldg := bpath.contains("/buildings/")
+		var is_real := bpath.contains("/real_models/")
+		var is_bldg := is_real or bpath.contains("/buildings/")
 		var n := _spawn_gltf(nat_root, bpath, Vector3(wx, hy - 0.04, wz), float(item[3]), sc, is_bldg)
+		if n != null and is_real:
+			apply_real_pbr_materials(n, 0)
 		if n != null and float(item[5]) > 0.0 and is_bldg:
 			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
 
@@ -818,38 +839,40 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 
 	# Town courtyard trees already added as real branching Italian Cypresses above!
 
-func get_building_scene_path(type_id: int, owner_id: int) -> String:
-	var tcol: String = TEAM_DIRS[clampi(owner_id, 0, 3)]
-	var bname := "building_home_B"
+func get_building_scene_path(type_id: int, _owner_id: int) -> String:
+	var bname := "house_s2"
 	match type_id:
-		0: bname = "building_castle"
-		1: bname = "building_windmill"
-		2, 16: bname = "building_lumbermill"
-		3, 17: bname = "building_mine"
-		5: bname = "building_market"
-		6, 18: bname = "building_church"
-		7: bname = "building_barracks"
-		8: bname = "building_blacksmith"
-		10: bname = "building_tower_A"
-		12, 13: bname = "building_castle"
-		14: bname = "building_market"
-		15: bname = "building_windmill"
-	return "res://assets/kaykit/buildings/%s/%s_%s.gltf" % [tcol, bname, tcol]
+		0: bname = "town_center_s3"
+		1: bname = "windmill"
+		2, 16: bname = "lumber_sawmill"
+		3, 17: bname = "mine_f2"
+		5: bname = "market_s2"
+		6, 18: bname = "library_s2"
+		7: bname = "barracks_s2"
+		8: bname = "blacksmith"
+		10: bname = "tower_s2"
+		12, 13: bname = "senate_w1"
+		14: bname = "dock_f1"
+		15: bname = "farm_s2"
+	return "res://assets/real_models/%s.glb" % bname
 
 func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector3) -> Dictionary:
-	var sc := 6.0
+	var sc := 7.8
 	var ao_r := 0.95
-	var hp_y := 10.5
+	var hp_y := 11.5
 	match type_id:
-		0: sc = 7.2; ao_r = 1.45; hp_y = 26.0
-		1: sc = 6.2; ao_r = 0.95; hp_y = 10.0
-		2, 16: sc = 6.0; ao_r = 1.0; hp_y = 9.0
-		3, 17: sc = 5.8; ao_r = 1.15; hp_y = 9.0
-		5: sc = 6.0; ao_r = 1.1; hp_y = 8.5
-		6, 18: sc = 6.2; ao_r = 1.1; hp_y = 12.0
-		7: sc = 6.6; ao_r = 1.15; hp_y = 12.5
-		8: sc = 6.2; ao_r = 1.0; hp_y = 8.5
-		10: sc = 6.4; ao_r = 0.85; hp_y = 14.0
+		0: sc = 10.6; ao_r = 1.65; hp_y = 17.5
+		1: sc = 2.9; ao_r = 1.25; hp_y = 15.5
+		2, 16: sc = 3.0; ao_r = 1.25; hp_y = 10.5
+		3, 17: sc = 7.8; ao_r = 1.25; hp_y = 8.5
+		5: sc = 7.6; ao_r = 1.30; hp_y = 8.0
+		6, 18: sc = 4.5; ao_r = 1.25; hp_y = 19.5
+		7: sc = 9.2; ao_r = 1.45; hp_y = 14.5
+		8: sc = 3.2; ao_r = 1.25; hp_y = 11.5
+		10: sc = 9.6; ao_r = 0.95; hp_y = 15.0
+		12, 13: sc = 9.0; ao_r = 1.60; hp_y = 15.0
+		14: sc = 9.0; ao_r = 1.25; hp_y = 8.0
+		15: sc = 10.8; ao_r = 1.20; hp_y = 5.0
 
 	var root := Node3D.new()
 	root.position = Vector3(pos.x, pos.y - 0.05, pos.z)
@@ -858,6 +881,7 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	var path := get_building_scene_path(type_id, owner_id)
 	var mesh_node := _spawn_gltf(root, path, Vector3.ZERO, 0.25 if type_id == 0 else 0.0, sc, true)
 	if mesh_node != null:
+		apply_real_pbr_materials(mesh_node, owner_id)
 		mesh_node.add_child(make_ao_disc(ao_r, 0.02, 0.48))
 
 	var hp_mat := ShaderMaterial.new()

@@ -28,10 +28,10 @@ void fragment() {
 	vec2 uv2 = (rot * p) * 0.012 + vec2(-TIME * 0.008, TIME * 0.013);
 	vec3 wave_n = mix(texture(u_water_nrm, uv1).rgb, texture(u_water_nrm, uv2).rgb, 0.50);
 
-	float shallow_t = exp(-water_depth * 0.16);
-	float mid_t = exp(-water_depth * 0.042);
-	vec3 col = mix(u_deep_col, u_mid_col, mid_t);
-	col = mix(col, u_shallow_col, shallow_t * 0.88);
+	float depth_f = 1.0 - exp(-water_depth * 0.22);
+	float deep_f  = 1.0 - exp(-water_depth * 0.055);
+	vec3 col = mix(u_shallow_col, u_mid_col, depth_f);
+	col = mix(col, u_deep_col, deep_f);
 
 	// Crisp animated shoreline surf foam strictly along depth < 1.1m
 	float foam_wave = sin(water_depth * 7.5 - TIME * 2.8 + wave_n.r * 5.0) * 0.5 + 0.5;
@@ -40,8 +40,8 @@ void fragment() {
 
 	ALBEDO = col;
 	NORMAL_MAP = wave_n;
-	NORMAL_MAP_DEPTH = 0.58;
+	NORMAL_MAP_DEPTH = 0.56;
 	ROUGHNESS = 0.08;
 	SPECULAR = 0.88;
-	ALPHA = clamp(mix(0.42, 0.97, 1.0 - exp(-water_depth * 0.22)) + shore_foam * 0.45, 0.38, 0.97);
+	ALPHA = clamp(mix(0.42, 0.96, depth_f) + shore_foam * 0.45, 0.38, 0.97);
 }

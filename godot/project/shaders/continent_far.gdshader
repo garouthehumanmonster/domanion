@@ -31,15 +31,15 @@ void vertex() {
 
 void fragment() {
 	vec2 xz = v_world_pos.xz;
-	float n = vnoise(xz * 0.018);
-	vec3 meadow = mix(vec3(0.12, 0.25, 0.07), vec3(0.24, 0.39, 0.11), n);
+	float n = vnoise(xz * 0.016);
+	vec3 meadow = mix(vec3(0.065, 0.145, 0.048), vec3(0.195, 0.240, 0.078), n);
 	float slope_rock = 1.0 - smoothstep(0.56, 0.78, clamp(v_world_normal.y, 0.0, 1.0));
-	vec3 rock_col = mix(vec3(0.30, 0.28, 0.25), vec3(0.49, 0.45, 0.38), n);
+	vec3 rock_col = mix(vec3(0.19, 0.17, 0.15), vec3(0.38, 0.33, 0.27), n);
 	vec3 col = mix(meadow, rock_col, slope_rock);
-	float beach = 1.0 - smoothstep(0.0, 5.0, v_world_pos.y);
-	col = mix(col, vec3(0.68, 0.59, 0.40), beach * 0.90);
-	float seabed = 1.0 - smoothstep(-6.0, -0.2, v_world_pos.y);
-	col = mix(col, vec3(0.18, 0.28, 0.26), seabed * 0.75);
+	float beach = 1.0 - smoothstep(0.0, 5.2, v_world_pos.y);
+	col = mix(col, vec3(0.48, 0.40, 0.25), beach * 0.92);
+	float seabed = 1.0 - smoothstep(-6.5, -0.2, v_world_pos.y);
+	col = mix(col, vec3(0.06, 0.19, 0.22), seabed * 0.82);
 
 	if (u_has_territory > 0.5) {
 		vec4 border = texture(u_territory_border_tex, clamp(xz / u_world_size, vec2(0.0), vec2(1.0)));

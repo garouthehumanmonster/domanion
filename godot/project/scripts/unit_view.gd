@@ -18,10 +18,11 @@ const CHAR_PATHS := {
 
 var _scenes: Dictionary = {}
 var _team_mats: Array[StandardMaterial3D] = []
-var _ring_mats: Array[StandardMaterial3D] = []
-var _sel_ring_mat: StandardMaterial3D
-var _ring_mesh: TorusMesh
-var _sel_ring_mesh: TorusMesh
+var _ring_mats: Array[ShaderMaterial] = []
+var _sel_ring_mat: ShaderMaterial
+var _ring_mesh: PlaneMesh
+var _sel_ring_mesh: PlaneMesh
+var _steel_mat: StandardMaterial3D
 var _ao_mat: ShaderMaterial
 var _ao_mesh: PlaneMesh
 var _hp_shader: Shader
@@ -33,8 +34,10 @@ var _horse_coat_mat: StandardMaterial3D
 var _horse_mane_mat: StandardMaterial3D
 var _rogue_leather_mat: StandardMaterial3D
 var _flash_mat: StandardMaterial3D
-var _arrow_mesh: BoxMesh
+var _arrow_mesh: CylinderMesh
 var _arrow_mat: StandardMaterial3D
+var _arrow_trail_mesh: CylinderMesh
+var _arrow_trail_mat: StandardMaterial3D
 var _boulder_scene: PackedScene
 
 var _units: Dictionary = {} # handle -> Dict
@@ -59,21 +62,25 @@ func _init() -> void:
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
+	var ring_shader := load("res://shaders/unit_ring.gdshader") as Shader
 	for c in TEAM_COLORS:
 		var tm := StandardMaterial3D.new()
 		tm.albedo_color = c
-		tm.roughness = 0.62
-		tm.metallic = 0.08
+		tm.roughness = 0.86
+		tm.metallic = 0.04
 		_team_mats.append(tm)
 
-		var rm := StandardMaterial3D.new()
-		rm.albedo_color = Color(c.r, c.g, c.b, 0.78)
-		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rm.emission_enabled = true
-		rm.emission = c
-		rm.emission_energy_multiplier = 0.32
+		var rm := ShaderMaterial.new()
+		rm.shader = ring_shader
+		rm.set_shader_parameter("u_color", Color(c.r * 0.92, c.g * 0.92, c.b * 0.92, 0.68))
+		rm.set_shader_parameter("u_inner", 0.72)
+		rm.set_shader_parameter("u_outer", 0.88)
 		_ring_mats.append(rm)
+
+	_steel_mat = StandardMaterial3D.new()
+	_steel_mat.albedo_color = Color(0.76, 0.78, 0.82)
+	_steel_mat.metallic = 0.65
+	_steel_mat.roughness = 0.30
 
 	_hp_shader = load("res://shaders/hp_bar.gdshader") as Shader
 	_wheel_mesh = CylinderMesh.new()
@@ -95,22 +102,17 @@ func _init() -> void:
 	_horse_mane_mat.albedo_color = Color(0.14, 0.09, 0.06)
 	_horse_mane_mat.roughness = 0.90
 
-	_sel_ring_mat = StandardMaterial3D.new()
-	_sel_ring_mat.albedo_color = Color(0.98, 0.85, 0.32, 0.92)
-	_sel_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_sel_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sel_ring_mat = ShaderMaterial.new()
+	_sel_ring_mat.shader = ring_shader
+	_sel_ring_mat.set_shader_parameter("u_color", Color(0.98, 0.84, 0.36, 0.88))
+	_sel_ring_mat.set_shader_parameter("u_inner", 0.74)
+	_sel_ring_mat.set_shader_parameter("u_outer", 0.90)
 
-	_ring_mesh = TorusMesh.new()
-	_ring_mesh.inner_radius = 0.92
-	_ring_mesh.outer_radius = 1.12
-	_ring_mesh.rings = 24
-	_ring_mesh.ring_segments = 6
+	_ring_mesh = PlaneMesh.new()
+	_ring_mesh.size = Vector2(2.35, 2.35)
 
-	_sel_ring_mesh = TorusMesh.new()
-	_sel_ring_mesh.inner_radius = 1.24
-	_sel_ring_mesh.outer_radius = 1.44
-	_sel_ring_mesh.rings = 24
-	_sel_ring_mesh.ring_segments = 6
+	_sel_ring_mesh = PlaneMesh.new()
+	_sel_ring_mesh.size = Vector2(2.95, 2.95)
 
 	_ao_mat = ShaderMaterial.new()
 	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
@@ -122,14 +124,26 @@ func _init() -> void:
 	_hp_quad = QuadMesh.new()
 	_hp_quad.size = Vector2(2.15, 0.28)
 
-	_arrow_mesh = BoxMesh.new()
-	_arrow_mesh.size = Vector3(0.22, 0.22, 4.6)
+	# Sleek tapered dark-wood arrow + subtle alpha-faded air streak (no neon laser plank!)
+	_arrow_mesh = CylinderMesh.new()
+	_arrow_mesh.top_radius = 0.015
+	_arrow_mesh.bottom_radius = 0.055
+	_arrow_mesh.height = 1.65
+	_arrow_mesh.radial_segments = 6
 	_arrow_mat = StandardMaterial3D.new()
-	_arrow_mat.albedo_color = Color(1.0, 0.95, 0.70)
-	_arrow_mat.emission_enabled = true
-	_arrow_mat.emission = Color(1.0, 0.80, 0.32)
-	_arrow_mat.emission_energy_multiplier = 4.2
-	_arrow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_arrow_mat.albedo_color = Color(0.28, 0.19, 0.11)
+	_arrow_mat.roughness = 0.72
+	_arrow_mat.metallic = 0.25
+
+	_arrow_trail_mesh = CylinderMesh.new()
+	_arrow_trail_mesh.top_radius = 0.032
+	_arrow_trail_mesh.bottom_radius = 0.008
+	_arrow_trail_mesh.height = 2.4
+	_arrow_trail_mesh.radial_segments = 5
+	_arrow_trail_mat = StandardMaterial3D.new()
+	_arrow_trail_mat.albedo_color = Color(1.0, 0.96, 0.86, 0.44)
+	_arrow_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_arrow_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material, alt_hood_mat: Material = null) -> Array[MeshInstance3D]:
 	var body_meshes: Array[MeshInstance3D] = []
@@ -145,6 +159,8 @@ func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_
 			mi.material_override = team_mat
 		elif alt_hood_mat != null and nm == "Rogue_Head_Hooded":
 			mi.material_override = alt_hood_mat
+		elif nm.contains("Helmet") or nm.contains("Sword") or nm.contains("Armor") or nm.contains("Shield"):
+			mi.material_override = _steel_mat
 		if mi.visible:
 			body_meshes.append(mi)
 	return body_meshes
@@ -609,6 +625,20 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 				mi.mesh = _arrow_mesh
 				mi.material_override = _arrow_mat
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var tr := MeshInstance3D.new()
+				tr.mesh = _arrow_trail_mesh
+				tr.material_override = _arrow_trail_mat
+				tr.position = Vector3(0.0, 0.0, 1.45)
+				tr.rotation.x = PI * 0.5
+				tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.add_child(tr)
+				var shaft := MeshInstance3D.new()
+				shaft.mesh = _arrow_mesh
+				shaft.material_override = _arrow_mat
+				shaft.rotation.x = -PI * 0.5
+				shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.mesh = null
+				mi.add_child(shaft)
 				parent.add_child(mi)
 				_proj_arrows.append(mi)
 			var a := _proj_arrows[arrow_idx]

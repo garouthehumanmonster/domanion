@@ -99,11 +99,14 @@ func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float,
 	var normals := PackedVector3Array(); normals.resize(dim * dim)
 	for gz in range(dim):
 		for gx in range(dim):
-			var xl: int = maxi(gx - 1, 0)
-			var xr: int = mini(gx + 1, dim - 1)
-			var zd: int = maxi(gz - 1, 0)
-			var zu: int = mini(gz + 1, dim - 1)
-			normals[gz * dim + gx] = Vector3(heights[gz * dim + xl] - heights[gz * dim + xr], 2.0 * step, heights[zd * dim + gx] - heights[zu * dim + gx]).normalized()
+			# Wider ±2 normal filter smooths out low-res terrain ridges cleanly with zero GPU cost!
+			var xl: int = maxi(gx - 2, 0)
+			var xr: int = mini(gx + 2, dim - 1)
+			var zd: int = maxi(gz - 2, 0)
+			var zu: int = mini(gz + 2, dim - 1)
+			var dx := float(xr - xl) * step
+			var dz := float(zu - zd) * step
+			normals[gz * dim + gx] = Vector3(heights[gz * dim + xl] - heights[gz * dim + xr], dx, heights[zd * dim + gx] - heights[zu * dim + gx]).normalized()
 	var arrays := []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
@@ -129,7 +132,7 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	mi.name = "Terrain"
 	mi.mesh = mesh
 	mi.material_override = _terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
 	# Full 4096x4096m continent overview mesh with carved detail-patch hole (zero poke-through & zero overdraw!)
@@ -347,19 +350,22 @@ func build_smooth_border_texture(terr: PackedByteArray, dim: int = 512) -> Image
 	return ImageTexture.create_from_image(img)
 
 func _make_grass_tuft_mesh() -> ArrayMesh:
+	# Lush 5-blade broad meadow clump (replaces tiny confetti blades!)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var blade_count := 3
 	for bi in range(blade_count):
-		var ang := float(bi) * (PI / float(blade_count)) + 0.25
-		var dx := cos(ang)
-		var dz := sin(ang)
-		var lean_x := -dz * 0.14
-		var lean_z := dx * 0.14
-		var bw := 0.17
-		var bh := 0.54 + float(bi % 2) * 0.18
-		var v0 := Vector3(-dx * bw, 0.0, -dz * bw)
-		var v1 := Vector3(dx * bw, 0.0, dz * bw)
+		var ang := float(bi) * (TAU / float(blade_count)) + 0.18
+		var off_x := cos(ang) * 0.22
+		var off_z := sin(ang) * 0.22
+		var dx := -sin(ang)
+		var dz := cos(ang)
+		var lean_x := cos(ang) * 0.36
+		var lean_z := sin(ang) * 0.36
+		var bw := 0.25
+		var bh := 0.68 + float(bi % 3) * 0.14
+		var v0 := Vector3(off_x - dx * bw, 0.0, off_z - dz * bw)
+		var v1 := Vector3(off_x + dx * bw, 0.0, off_z + dz * bw)
 		var v2 := Vector3(lean_x, bh, lean_z)
 		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v0)
 		st.set_normal(Vector3(0.0, 1.0, 0.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v1)
@@ -398,15 +404,19 @@ func _approx_slope_y(sim: DominionSimBridge, x: float, z: float) -> float:
 
 func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
 	var center := (plaza_xz + clash_xz) * 0.5
-	var target_grass := 20000
+	var target_grass := 8800
 	var grass_xforms: Array[Transform3D] = []
 	var idx := 0
-	var span := 280.0
-	while grass_xforms.size() < target_grass and idx < 85000:
+	var span := 260.0
+	while grass_xforms.size() < target_grass and idx < 65000:
 		var rx := center.x + (_hash01(idx * 3 + 1) - 0.5) * span
 		var rz := center.y + (_hash01(idx * 3 + 2) - 0.5) * span
 		var p2 := Vector2(rx, rz)
 		idx += 1
+		# Organic meadow patch clustering (soft open glades + dense lush grass banks)
+		var patch_wave := sin(rx * 0.065) * cos(rz * 0.055) + sin((rx + rz) * 0.032) * 0.65
+		if patch_wave < -0.18:
+			continue
 		if p2.distance_to(plaza_xz) < 16.5:
 			continue
 		if p2.distance_to(barracks_xz) < 10.5:
@@ -515,52 +525,78 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		"res://assets/kaykit/nature/rock_single_D.gltf",
 	]
 
-	# Frame the diorama with scenic tree groves outside city plaza & clash center
+	# Clustered Mediterranean forest groves (3-6 overlapping trees, ±5 deg lean, 3 canopy hue tints + root boulders!)
+	var canopy_tints := [
+		Color(0.24, 0.44, 0.24), # deep cypress pine
+		Color(0.38, 0.50, 0.22), # sunlit Mediterranean olive
+		Color(0.50, 0.48, 0.20), # warm golden-sage oak
+	]
 	var center := (plaza_xz + clash_xz) * 0.5
 	var placed := 0
-	for i in range(280):
-		var ang := _hash01(i * 7 + 19) * TAU
-		var rad := 44.0 + _hash01(i * 11 + 29) * 86.0
-		var rx := center.x + cos(ang) * rad
-		var rz := center.y + sin(ang) * rad
-		var p2 := Vector2(rx, rz)
-		if p2.distance_to(plaza_xz) < 30.0:
+	for gi in range(38):
+		var g_ang := _hash01(gi * 19 + 11) * TAU
+		var g_rad := 44.0 + _hash01(gi * 23 + 17) * 92.0
+		var gx := center.x + cos(g_ang) * g_rad
+		var gz := center.y + sin(g_ang) * g_rad
+		var gp := Vector2(gx, gz)
+		if gp.distance_to(plaza_xz) < 34.0 or gp.distance_to(barracks_xz) < 24.0 or gp.distance_to(clash_xz) < 42.0:
 			continue
-		if p2.distance_to(barracks_xz) < 20.0:
+		if _is_on_segment(gp, plaza_xz, clash_xz, 13.0):
 			continue
-		if p2.distance_to(clash_xz) < 42.0:
+		var gh := sim.sample_height(gx, gz)
+		if gh < 4.0 or _approx_slope_y(sim, gx, gz) < 0.68:
 			continue
-		if _is_on_segment(p2, plaza_xz, clash_xz, 11.0):
-			continue
-		var hy := sim.sample_height(rx, rz)
-		if hy < 3.5 or _approx_slope_y(sim, rx, rz) < 0.68:
-			continue
-		var tp: String = tree_paths[i % tree_paths.size()]
-		var sc := 7.0 + _hash01(i * 13 + 37) * 4.2
-		if tp.contains("trees_"):
-			sc *= 0.88
-		var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.15, rz), _hash01(i * 5 + 3) * TAU, sc, (placed % 2) == 0)
-		if tnode != null:
-			tnode.add_child(make_ao_disc(0.66, 0.06, 0.42))
-		placed += 1
-		if placed >= 95:
+		var group_n := 3 + int(_hash01(gi * 31 + 3) * 4.0)
+		var g_tint: Color = canopy_tints[gi % canopy_tints.size()]
+		for ti in range(group_n):
+			var ta := _hash01((gi * 17 + ti) * 7 + 5) * TAU
+			var tr := _hash01((gi * 13 + ti) * 11 + 9) * 8.5
+			var rx := gx + cos(ta) * tr
+			var rz := gz + sin(ta) * tr
+			var hy := sim.sample_height(rx, rz)
+			if hy < 3.4:
+				continue
+			var tp: String = tree_paths[(gi + ti) % tree_paths.size()]
+			var sc := 6.6 + _hash01((gi * 7 + ti) * 13 + 37) * 5.8
+			if tp.contains("trees_"):
+				sc *= 0.88
+			var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.18, rz), _hash01((gi + ti) * 5 + 3) * TAU, sc, (placed % 2) == 0)
+			if tnode != null:
+				tnode.rotation.x = (_hash01(gi * 29 + ti) - 0.5) * 0.16
+				tnode.rotation.z = (_hash01(gi * 37 + ti) - 0.5) * 0.16
+				# Tint foliage subtly per grove for rich painterly depth instead of identical teal cones!
+				for c in tnode.find_children("*", "MeshInstance3D", true, false):
+					var mi := c as MeshInstance3D
+					if mi.material_override == null and mi.mesh != null:
+						var sm := mi.get_active_material(0)
+						if sm is StandardMaterial3D:
+							var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+							dup.albedo_color = dup.albedo_color.lerp(g_tint, 0.42)
+							dup.roughness = 0.88
+							mi.material_override = dup
+				tnode.add_child(make_ao_disc(0.72, 0.05, 0.46))
+			placed += 1
+		# Drop 1-2 KayKit boulders tucked around each grove root
+		var rp_g: String = rock_paths[gi % rock_paths.size()]
+		_spawn_gltf(nat_root, rp_g, Vector3(gx + 3.2, gh - 0.12, gz - 2.4), float(gi) * 1.1, 5.2 + _hash01(gi * 41) * 3.4, false)
+		if placed >= 115:
 			break
 
-	# Accent rocks around outer slopes and clash flanks (shadow off for crisp city FPS)
-	for i in range(42):
+	# Coastal boulders scattered along golden beach waterline (y = 0.1..5.6m)
+	for i in range(60):
 		var ang := _hash01(i * 23 + 401) * TAU
-		var rad := 26.0 + _hash01(i * 17 + 419) * 78.0
+		var rad := 26.0 + _hash01(i * 17 + 419) * 150.0
 		var rx := center.x + cos(ang) * rad
 		var rz := center.y + sin(ang) * rad
 		var p2 := Vector2(rx, rz)
 		if p2.distance_to(plaza_xz) < 24.0 or p2.distance_to(clash_xz) < 28.0:
 			continue
 		var hy := sim.sample_height(rx, rz)
-		if hy < -0.5:
+		if hy < -0.2:
 			continue
 		var rp: String = rock_paths[i % rock_paths.size()]
-		var sc := 4.5 + _hash01(i * 31 + 433) * 4.2
-		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.08, rz), _hash01(i * 3 + 449) * TAU, sc, false)
+		var sc := (7.0 + _hash01(i * 31) * 5.8) if hy < 5.5 else (4.2 + _hash01(i * 31 + 433) * 3.6)
+		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.14, rz), _hash01(i * 3 + 449) * TAU, sc, false)
 
 	# Rome village courtyard dressing (houses, well, market, tower, props, banners)
 	var village_items := [
@@ -583,6 +619,12 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		["res://assets/kaykit/props/resource_stone.gltf", -12.5, -6.0, 1.5, 5.8, 0.36],
 		["res://assets/kaykit/props/sack.gltf", 15.0, -12.5, 0.5, 5.2, 0.22],
 		["res://assets/kaykit/props/wheelbarrow.gltf", 6.2, 13.5, 1.9, 5.4, 0.28],
+		["res://assets/kaykit/buildings/fence_stone_straight.gltf", -14.0, -2.0, 1.55, 5.2, 0.0],
+		["res://assets/kaykit/buildings/fence_stone_straight.gltf", -14.0, 4.5, 1.55, 5.2, 0.0],
+		["res://assets/kaykit/buildings/fence_wood_straight.gltf", 22.0, 18.0, 0.45, 5.2, 0.0],
+		["res://assets/kaykit/buildings/fence_wood_straight.gltf", 26.5, 16.0, 0.45, 5.2, 0.0],
+		["res://assets/kaykit/props/bucket_arrows.gltf", 36.0, -13.0, 0.2, 5.4, 0.16],
+		["res://assets/kaykit/props/bucket_water.gltf", 13.0, 11.2, 0.6, 5.2, 0.16],
 		["res://assets/kaykit/props/flag_red.gltf", 8.0, 4.5, 0.25, 10.5, 0.18],
 		["res://assets/kaykit/props/flag_red.gltf", -8.0, 4.5, -0.25, 10.5, 0.18],
 		["res://assets/kaykit/props/flag_red.gltf", 24.0, 7.2, 0.0, 10.0, 0.18],

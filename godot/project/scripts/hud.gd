@@ -114,22 +114,38 @@ var _cam_rect_world := Rect2(1900, 1900, 160, 160)
 var _slate_style: StyleBoxFlat
 var _btn_style: StyleBoxFlat
 var _btn_hover: StyleBoxFlat
+var _btn_pressed: StyleBoxFlat
+var _serif_font: SystemFont
 
 func _ready() -> void:
+	_serif_font = SystemFont.new()
+	_serif_font.font_names = PackedStringArray(["Georgia", "Palatino Linotype", "Book Antiqua", "Times New Roman"])
+	_serif_font.font_weight = 700
+
+	# Obsidian-bronze 2-tone elevated panel w/ warm antique-gold top bevel & soft drop shadow
 	_slate_style = StyleBoxFlat.new()
-	_slate_style.bg_color = Color(0.075, 0.088, 0.112, 0.90)
-	_slate_style.border_color = Color(0.68, 0.54, 0.28, 0.90)
-	_slate_style.set_border_width_all(2)
+	_slate_style.bg_color = Color(0.068, 0.075, 0.098, 0.90)
+	_slate_style.border_color = Color(0.76, 0.60, 0.30, 0.92)
+	_slate_style.border_width_left = 1
+	_slate_style.border_width_right = 1
+	_slate_style.border_width_top = 2
+	_slate_style.border_width_bottom = 1
 	_slate_style.set_corner_radius_all(6)
-	_slate_style.content_margin_left = 10
-	_slate_style.content_margin_right = 10
-	_slate_style.content_margin_top = 6
-	_slate_style.content_margin_bottom = 6
+	_slate_style.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+	_slate_style.shadow_size = 10
+	_slate_style.shadow_offset = Vector2(0, 3)
+	_slate_style.content_margin_left = 11
+	_slate_style.content_margin_right = 11
+	_slate_style.content_margin_top = 7
+	_slate_style.content_margin_bottom = 7
 
 	_btn_style = StyleBoxFlat.new()
-	_btn_style.bg_color = Color(0.12, 0.14, 0.18, 0.92)
-	_btn_style.border_color = Color(0.56, 0.45, 0.25, 0.78)
-	_btn_style.set_border_width_all(1)
+	_btn_style.bg_color = Color(0.115, 0.125, 0.155, 0.94)
+	_btn_style.border_color = Color(0.56, 0.44, 0.24, 0.80)
+	_btn_style.border_width_left = 1
+	_btn_style.border_width_right = 1
+	_btn_style.border_width_top = 1
+	_btn_style.border_width_bottom = 2
 	_btn_style.set_corner_radius_all(4)
 	_btn_style.content_margin_left = 8
 	_btn_style.content_margin_right = 8
@@ -137,8 +153,12 @@ func _ready() -> void:
 	_btn_style.content_margin_bottom = 5
 
 	_btn_hover = _btn_style.duplicate() as StyleBoxFlat
-	_btn_hover.bg_color = Color(0.22, 0.20, 0.14, 0.96)
-	_btn_hover.border_color = Color(0.92, 0.76, 0.38, 1.0)
+	_btn_hover.bg_color = Color(0.24, 0.20, 0.12, 0.98)
+	_btn_hover.border_color = Color(0.96, 0.79, 0.40, 1.0)
+
+	_btn_pressed = _btn_style.duplicate() as StyleBoxFlat
+	_btn_pressed.bg_color = Color(0.075, 0.080, 0.100, 0.98)
+	_btn_pressed.border_color = Color(0.86, 0.68, 0.32, 0.95)
 
 	# Fullscreen marquee overlay
 	_marquee_ctrl = _MarqueeDrawer.new(self)
@@ -277,10 +297,12 @@ func _ready() -> void:
 	var mm_hdr := HBoxContainer.new()
 	mm_vbox.add_child(mm_hdr)
 	var mm_title := Label.new()
-	mm_title.text = "TACTICAL MAP"
+	mm_title.text = "ATLAS MAP"
 	mm_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mm_title.add_theme_font_override("font", _serif_font)
 	mm_title.add_theme_font_size_override("font_size", 11)
-	mm_title.add_theme_color_override("font_color", Color(0.90, 0.80, 0.56))
+	mm_title.add_theme_color_override("font_color", Color(0.95, 0.84, 0.56))
+	mm_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 	mm_hdr.add_child(mm_title)
 	_zoom_btn = _make_btn("Full")
 	_zoom_btn.custom_minimum_size = Vector2(44, 18)
@@ -392,12 +414,12 @@ func _ready() -> void:
 	train_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(train_row)
 	for entry in [["[Q] Cit", 8], ["[W] Inf", 0], ["[E] Cav", 1], ["[R] Bow", 3], ["[T] Cat", 2]]:
-		var b := _make_btn(String(entry[0]))
+		var b := _make_btn(String(entry[0]), Color(0.84, 0.28, 0.24))
 		var arch_id: int = int(entry[1])
 		b.pressed.connect(func(): train_requested.emit(arch_id))
 		train_row.add_child(b)
 		_train_btns[arch_id] = b
-	_alarm_btn = _make_btn("[L] Alarm")
+	_alarm_btn = _make_btn("[L] Alarm", Color(0.90, 0.56, 0.20))
 	_alarm_btn.pressed.connect(func(): town_alarm_requested.emit())
 	train_row.add_child(_alarm_btn)
 
@@ -405,7 +427,7 @@ func _ready() -> void:
 	build_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(build_row)
 	for entry in [["[Z] Farm", 1], ["[X] Lumbr", 2], ["[C] Mine", 3], ["[V] Barr", 7], ["[B] Mkt", 5], ["[N] Towr", 10]]:
-		var b := _make_btn(String(entry[0]))
+		var b := _make_btn(String(entry[0]), Color(0.86, 0.68, 0.28))
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
 		build_row.add_child(b)
@@ -415,7 +437,7 @@ func _ready() -> void:
 	empire_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(empire_row)
 	for entry in [["[M] City", 0], ["[U] Univ", 6], ["[J] Tmpl", 18], ["[K] Smth", 8], ["[O] Dock", 14], ["[P] Sen", 12]]:
-		var b := _make_btn(String(entry[0]))
+		var b := _make_btn(String(entry[0]), Color(0.32, 0.72, 0.86))
 		b.custom_minimum_size = Vector2(0, 22)
 		b.add_theme_font_size_override("font_size", 11)
 		var tid: int = int(entry[1])
@@ -454,8 +476,10 @@ func _build_diplo_panel() -> void:
 	_diplo_panel.add_child(vb)
 	var hdr := Label.new()
 	hdr.text = "SCOREBOARD & DIPLOMACY"
+	hdr.add_theme_font_override("font", _serif_font)
 	hdr.add_theme_font_size_override("font_size", 12)
-	hdr.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	hdr.add_theme_color_override("font_color", Color(0.98, 0.84, 0.44))
+	hdr.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 	vb.add_child(hdr)
 	_diplo_box = VBoxContainer.new()
 	_diplo_box.add_theme_constant_override("separation", 4)
@@ -663,8 +687,10 @@ func _make_modal_panel(title_text: String, title_col: Color) -> Array:
 	var tl := Label.new()
 	tl.text = title_text
 	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tl.add_theme_font_size_override("font_size", 24)
+	tl.add_theme_font_override("font", _serif_font)
+	tl.add_theme_font_size_override("font_size", 26)
 	tl.add_theme_color_override("font_color", title_col)
+	tl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.88))
 	vb.add_child(tl)
 	return [bg, vb, tl]
 
@@ -799,15 +825,21 @@ func show_end_screen(victory: bool, summary_text: String = "") -> void:
 func hide_end_screen() -> void:
 	_end_overlay.visible = false
 
-func _make_btn(txt: String) -> Button:
+func _make_btn(txt: String, accent_col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> Button:
 	var b := Button.new()
 	b.text = txt
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 12)
-	b.add_theme_stylebox_override("normal", _btn_style)
+	var ns := _btn_style
+	if accent_col.a > 0.01:
+		ns = _btn_style.duplicate() as StyleBoxFlat
+		ns.border_width_left = 3
+		ns.border_color = accent_col
+	b.add_theme_stylebox_override("normal", ns)
 	b.add_theme_stylebox_override("hover", _btn_hover)
-	b.add_theme_stylebox_override("pressed", _btn_hover)
-	b.add_theme_color_override("font_color", Color(0.95, 0.89, 0.72))
+	b.add_theme_stylebox_override("pressed", _btn_pressed)
+	b.add_theme_color_override("font_color", Color(0.96, 0.90, 0.74))
+	b.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.78))
 	b.focus_mode = Control.FOCUS_NONE
 	return b
 
@@ -846,20 +878,23 @@ func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_cente
 	_minimap_ctrl.queue_redraw()
 
 func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: float, gx: int, gz: int) -> Color:
+	# Hand-drawn Mediterranean Parchment Atlas palette + crisp sepia shoreline contour!
 	var c: Color
-	if h < -4.0:
-		c = Color(0.08, 0.27, 0.50)
+	if h < -5.0:
+		c = Color(0.08, 0.24, 0.39)
 	elif h < -0.1:
-		var t_sea := clampf((h + 4.0) / 3.9, 0.0, 1.0)
-		c = Color(0.09, 0.30, 0.54).lerp(Color(0.16, 0.48, 0.62), t_sea)
-	elif h < 4.5:
-		c = Color(0.68, 0.61, 0.41)
+		var t_sea := clampf((h + 5.0) / 4.9, 0.0, 1.0)
+		c = Color(0.11, 0.31, 0.46).lerp(Color(0.24, 0.56, 0.62), t_sea)
+	elif h < 0.8:
+		c = Color(0.22, 0.16, 0.10) # crisp 1px dark-sepia ink coastline contour!
+	elif h < 5.5:
+		c = Color(0.84, 0.73, 0.50) # sunlit sandy coast
 	elif h < 20.0:
-		var t := clampf((h - 4.5) / 15.5, 0.0, 1.0)
-		c = Color(0.24, 0.44, 0.17).lerp(Color(0.36, 0.50, 0.21), t)
+		var t := clampf((h - 5.5) / 14.5, 0.0, 1.0)
+		c = Color(0.46, 0.52, 0.26).lerp(Color(0.68, 0.64, 0.42), t)
 	else:
 		var t := clampf((h - 20.0) / 55.0, 0.0, 1.0)
-		c = Color(0.36, 0.50, 0.21).lerp(Color(0.60, 0.56, 0.48), t)
+		c = Color(0.68, 0.64, 0.42).lerp(Color(0.86, 0.79, 0.64), t)
 	if td > 4:
 		var tx := clampi(int(wx * float(td) / WORLD_SIZE), 0, td - 1)
 		var tz := clampi(int(wz * float(td) / WORLD_SIZE), 0, td - 1)
@@ -873,19 +908,19 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 				if terr[nz * td + nx] != own:
 					edge = true
 					break
-			c = c.lerp(tcol, 0.90 if edge else 0.30)
-	# Subtle tactical grid lines
+			c = c.lerp(tcol, 0.92 if edge else 0.34)
+	# Subtle cartographic rhumb grid lines
 	if (gx % 32) == 0 or (gz % 32) == 0:
-		c = c.lightened(0.06)
-	# Cartographic Fog of War shading (continent geography stays readable while enemy units stay hidden!)
+		c = c.lerp(Color(0.28, 0.22, 0.14), 0.16)
+	# Soft antique-parchment FoW shroud (keeps gorgeous island atlas legible!)
 	if _fow_dim > 4 and _fow_bytes.size() == _fow_dim * _fow_dim:
 		var fx := clampi(int(wx * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
 		var fz := clampi(int(wz * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
 		var fv := _fow_bytes[fz * _fow_dim + fx]
 		if fv == 0:
-			c = c.lerp(Color(0.08, 0.13, 0.19), 0.52)
+			c = c.lerp(Color(0.18, 0.17, 0.14), 0.38)
 		elif fv == 1:
-			c = c.lerp(Color(0.07, 0.10, 0.14), 0.24)
+			c = c.lerp(Color(0.14, 0.13, 0.11), 0.16)
 	return c
 
 func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array(), tick: int = 0) -> void:

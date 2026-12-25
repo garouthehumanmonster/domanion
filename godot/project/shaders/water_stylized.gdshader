@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, specular_schlick_ggx;
 
-uniform vec3 u_shallow_col = vec3(0.11, 0.56, 0.66);
-uniform vec3 u_mid_col     = vec3(0.04, 0.33, 0.52);
-uniform vec3 u_deep_col    = vec3(0.02, 0.16, 0.36);
+uniform vec3 u_shallow_col = vec3(0.06, 0.40, 0.48);
+uniform vec3 u_mid_col     = vec3(0.02, 0.22, 0.36);
+uniform vec3 u_deep_col    = vec3(0.01, 0.10, 0.24);
 
 void fragment() {
 	vec2 p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;

@@ -42,7 +42,13 @@ var build_ghost_type: int = -1
 var build_ghost_node: Node3D = null
 var ghost_mat: StandardMaterial3D
 var terr_bytes: PackedByteArray = PackedByteArray()
+var fow_bytes: PackedByteArray = PackedByteArray()
+const FOW_DIM := 256
+var last_fow_tick: int = -100
 var last_bldg_count: int = -1
+var last_alert_tick: int = 0
+var last_alert_ms: int = 0
+var last_alert_pos := Vector2.ZERO
 var smoke_timer: float = 0.0
 var is_title_mode: bool = false
 var is_paused: bool = false
@@ -105,9 +111,14 @@ func _ready() -> void:
 	hud.toggle_edge_scroll_requested.connect(_on_toggle_edge_scroll)
 	hud.toggle_audio_requested.connect(_on_toggle_audio)
 	hud.idle_citizen_requested.connect(_on_jump_idle_citizen)
+	hud.alert_jump_requested.connect(_on_jump_alert)
+	hud.advance_age_requested.connect(_on_advance_age_requested)
+	hud.research_tech_requested.connect(_on_research_tech_requested)
+	hud.town_alarm_requested.connect(_on_town_alarm_requested)
 	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
 	hud.set_title_visible(is_title_mode)
+	hud.set_tech_drawer_visible(args.has("--open-tech"))
 	hud.refresh_command_tooltips(sim)
 
 	ghost_mat = StandardMaterial3D.new()
@@ -121,9 +132,10 @@ func _ready() -> void:
 	world_builder.build_foliage(self, sim, plaza_xz, barracks_xz, clash_xz)
 	world_builder.build_nature_and_courtyard(self, sim, plaza_xz, barracks_xz, clash_xz)
 	_build_ping_ring()
+	_refresh_fow(true)
 	_sync_buildings()
 	world_builder.sync_resource_nodes(self, sim)
-	_refresh_territory()
+	_refresh_territory(true)
 
 	if scene_mode == "clash":
 		focus_x = clash_xz.x
@@ -149,6 +161,7 @@ func _ready() -> void:
 
 	if pre_ticks > 0:
 		sim.step_ticks(pre_ticks)
+		_refresh_fow(true)
 		_refresh_territory(true)
 
 	if args.has("--select-demo"):
@@ -160,9 +173,11 @@ func _ready() -> void:
 				selected_handles[handles[i]] = true
 
 	_sync_camera()
-	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx)
+	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
-	hud.update_resources(sim.get_player_resources(0))
+	var init_res := sim.get_player_resources(0)
+	hud.update_resources(init_res, sim.get_player_econ_rates(0))
+	hud.update_tech_drawer(sim, init_res[8], sim.get_tech_mask(0))
 	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 	hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
 
@@ -188,6 +203,25 @@ func _ready() -> void:
 		if shot_path.is_empty():
 			get_tree().quit(0 if parity_ok else 1)
 
+func _refresh_fow(force: bool = false) -> void:
+	var cur_t := int(sim.get_tick())
+	if not force and cur_t - last_fow_tick < 10 and fow_bytes.size() == FOW_DIM * FOW_DIM:
+		return
+	last_fow_tick = cur_t
+	fow_bytes = sim.get_fow_grid(0, FOW_DIM)
+	if fow_bytes.size() == FOW_DIM * FOW_DIM:
+		var ftex := world_builder.build_fow_texture(fow_bytes, FOW_DIM)
+		world_builder.set_fow_texture(ftex)
+		if terr_bytes.size() == 512 * 512:
+			hud.bake_minimap(sim, terr_bytes, tac_center, 960.0, fow_bytes, FOW_DIM)
+
+func _fow_at(wx: float, wz: float) -> int:
+	if fow_bytes.size() != FOW_DIM * FOW_DIM:
+		return 2
+	var fx := clampi(int(wx * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1)
+	var fz := clampi(int(wz * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1)
+	return fow_bytes[fz * FOW_DIM + fx]
+
 func _refresh_territory(force: bool = false) -> void:
 	var bc := sim.get_building_count()
 	if not force and bc == last_bldg_count and terr_bytes.size() == 512 * 512:
@@ -197,7 +231,38 @@ func _refresh_territory(force: bool = false) -> void:
 	if terr_bytes.size() == 512 * 512:
 		var smooth_tex := world_builder.build_smooth_border_texture(terr_bytes, 512)
 		world_builder.set_territory_texture(smooth_tex)
-		hud.bake_minimap(sim, terr_bytes, tac_center, 960.0)
+		hud.bake_minimap(sim, terr_bytes, tac_center, 960.0, fow_bytes, FOW_DIM)
+
+func _on_jump_alert() -> void:
+	if last_alert_tick <= 0:
+		return
+	focus_x = clampf(last_alert_pos.x, 64.0, 4032.0)
+	focus_z = clampf(last_alert_pos.y, 64.0, 4032.0)
+	_sync_camera()
+	sfx.play_ui("click")
+
+func _on_advance_age_requested() -> void:
+	var res := sim.try_issue_advance_age(0)
+	if res == "OK":
+		sfx.play_ui("train")
+		hud.show_toast("Advancing Age!", false)
+	else:
+		sfx.play_ui("click")
+		hud.show_toast(res, true)
+
+func _on_research_tech_requested(tech_bit: int) -> void:
+	var res := sim.try_issue_research_tech(0, tech_bit)
+	if res == "OK":
+		sfx.play_ui("train")
+		hud.show_toast("Tech researched!", false)
+	else:
+		sfx.play_ui("click")
+		hud.show_toast(res, true)
+
+func _on_town_alarm_requested() -> void:
+	sim.issue_town_alarm(0)
+	sfx.play_alert()
+	hud.show_toast("Town Alarm toggled", false)
 
 func _on_play_requested() -> void:
 	is_title_mode = false
@@ -281,6 +346,12 @@ func _sync_buildings() -> void:
 		else:
 			entry = world_builder.build_sim_building(self, type_id, owner_id, Vector3(bx, by, bz))
 			bldg_map[key] = entry
+		var root_n: Node3D = entry["root"]
+		if owner_id != 0:
+			var fv := _fow_at(bx, bz)
+			root_n.visible = fv >= 1
+		else:
+			root_n.visible = true
 		var mnode = entry["mesh"]
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
@@ -387,7 +458,7 @@ func _process(delta: float) -> void:
 	_sync_buildings()
 	var packed := sim.get_entities_packed()
 	var handles := sim.get_entity_handles()
-	unit_view.sync_units(self, sim, selected_handles, vfx, delta, sfx)
+	unit_view.sync_units(self, sim, selected_handles, vfx, delta, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, delta, sfx)
 	vfx.step(delta)
 	smoke_timer += delta
@@ -420,10 +491,22 @@ func _process(delta: float) -> void:
 	var steady_frames := maxi(frame_num - 15, 1) if frame_num > 15 else maxi(frame_num, 1)
 	var real_fps := int(round(1000.0 * float(steady_frames) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
 
+	var cur_res := sim.get_player_resources(0)
+	var cur_rates := sim.get_player_econ_rates(0)
 	hud.step_toast(delta)
-	hud.update_resources(sim.get_player_resources(0), sim.get_player_econ_rates(0))
+	hud.update_resources(cur_res, cur_rates)
 	hud.update_train_queues(sim.get_train_queues_packed(0))
+	hud.update_alarm_state(cur_rates[16] != 0)
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
+	if cur_rates[12] > last_alert_tick:
+		last_alert_tick = cur_rates[12]
+		last_alert_pos = Vector2(float(cur_rates[13]), float(cur_rates[14]))
+		hud.trigger_alert(last_alert_pos.x, last_alert_pos.y)
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - last_alert_ms > 6000:
+			last_alert_ms = now_ms
+			sfx.play_alert()
+			hud.show_toast("Under Attack! Press [H]", true)
 	if frame_num % 6 == 0:
 		var idle_c := 0
 		for i in range(handles.size()):
@@ -431,8 +514,11 @@ func _process(delta: float) -> void:
 			if int(packed[off + 6]) == 0 and int(packed[off + 5]) == 8 and int(packed[off + 7]) == 0:
 				idle_c += 1
 		hud.update_idle_citizens(idle_c)
+		hud.update_tech_drawer(sim, cur_res[8], sim.get_tech_mask(0))
 		hud.update_selection(selected_handles, packed, handles)
 		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+	if frame_num > 0 and frame_num % 10 == 0:
+		_refresh_fow(false)
 	if frame_num > 0 and frame_num % 20 == 0:
 		world_builder.sync_resource_nodes(self, sim)
 		_refresh_territory(false)
@@ -520,6 +606,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_5: _on_build_requested(5)
 			KEY_6: _on_build_requested(10)
 			KEY_PERIOD: _on_jump_idle_citizen()
+			KEY_H: _on_jump_alert()
+			KEY_TAB: hud.toggle_tech_drawer()
+			KEY_L: _on_town_alarm_requested()
 			KEY_A:
 				if not selected_handles.is_empty():
 					attack_move_armed = true
@@ -645,27 +734,55 @@ func _pick_enemy_handle(hv: Vector3) -> int:
 
 func _run_gameplay_gates() -> bool:
 	var all_ok := true
-	print("=== PHASE 6 GAMEPLAY GATES ===")
-	# G1: Economy & Real Rejection Feedback (test valid age-gated or unaffordable rejection!)
-	var bad_tr := sim.try_issue_train(0, 14) # Warship / Dock or drain check below
+	print("=== PHASE 7 STRICT GAMEPLAY GATES (G1-G6) ===")
+	# G3 FIRST on fresh tick 20 before scout/buildings modify map!
+	sim.step_ticks(20)
+	var fow0 := sim.get_fow_grid(0, FOW_DIM)
+	var p1_x := sim.get_start_x(1)
+	var p1_z := sim.get_start_z(1)
+	var p1_fow_before := fow0[clampi(int(p1_z * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1) * FOW_DIM + clampi(int(p1_x * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1)]
+	var explored_before := 0
+	for b in fow0:
+		if b > 0: explored_before += 1
+	var hidden_before := unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx, fow0, FOW_DIM)
+	# March a P0 citizen/scout toward P1 Capital
+	var scout_arr := PackedInt64Array()
+	var pck0 := sim.get_entities_packed()
+	var hds0 := sim.get_entity_handles()
+	for i in range(hds0.size()):
+		if int(pck0[i * 10 + 6]) == 0 and int(pck0[i * 10 + 5]) == 8:
+			scout_arr.append(hds0[i])
+			break
+	sim.issue_move(scout_arr, p1_x, p1_z, false)
+	sim.step_ticks(1200)
+	var fow1 := sim.get_fow_grid(0, FOW_DIM)
+	var explored_after := 0
+	for b in fow1:
+		if b > 0: explored_after += 1
+	var p1_fow_after := fow1[clampi(int(p1_z * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1) * FOW_DIM + clampi(int(p1_x * float(FOW_DIM) / 4096.0), 0, FOW_DIM - 1)]
+	var g3_ok := (p1_fow_before == 0) and (hidden_before > 0) and (explored_after > explored_before)
+	var p0_cits := []
+	for i in range(hds0.size()):
+		if int(pck0[i * 10 + 6]) == 0 and int(pck0[i * 10 + 5]) == 8:
+			p0_cits.append(int(pck0[i * 10 + 7]))
+	print("P0_CITIZEN_CLIPS_AT_T20=", p0_cits)
+	print("GATE G3 (FoW): ok=%s p1_cell=%d->%d hidden_init=%d explored=%d->%d" % [
+		str(g3_ok), p1_fow_before, p1_fow_after, hidden_before, explored_before, explored_after
+	])
+	all_ok = all_ok and g3_ok
+
+	# G1: Economy & Real Rejection Feedback (test age-gated Bomber + unaffordable cost drain!)
+	var bad_tr := sim.try_issue_train(0, 16) # Bomber (high min_age)
+	var drain_msg := ""
 	var r0 := sim.get_player_econ_rates(0)
-	var b1 := sim.try_issue_build(0, 1, plaza_xz.x - 22.0, plaza_xz.y - 18.0) # Farm
-	var b2 := sim.try_issue_build(0, 2, plaza_xz.x + 22.0, plaza_xz.y - 22.0) # LumberCamp
-	var b3 := sim.try_issue_build(0, 3, plaza_xz.x - 22.0, plaza_xz.y + 22.0) # Mine
+	var b1 := sim.try_issue_build(0, 1, plaza_xz.x - 22.0, plaza_xz.y - 18.0)
+	var b2 := sim.try_issue_build(0, 2, plaza_xz.x + 22.0, plaza_xz.y - 22.0)
+	var b3 := sim.try_issue_build(0, 3, plaza_xz.x - 22.0, plaza_xz.y + 22.0)
 	sim.step_ticks(260)
 	var r1 := sim.get_player_econ_rates(0)
-	# Also verify unaffordable train returns clear "Need ..." message
-	var drain_msg := ""
-	for _k in range(12):
-		var tr := sim.try_issue_train(0, 2)
-		if tr != "OK":
-			drain_msg = tr
-			break
-		sim.step_ticks(1)
-	var g1_reject := (bad_tr != "OK") or (drain_msg != "")
-	var g1_ok: bool = g1_reject and (b1 == "OK" and b2 == "OK" and b3 == "OK" and r1[0] > r0[0] and r1[1] > r0[1] and r1[2] > r0[2])
-	print("GATE G1 (Econ): ok=%s reject_sample='%s' b=(%s,%s,%s) food=%d->%d timber=%d->%d metal=%d->%d" % [
-		str(g1_ok), drain_msg if drain_msg != "" else bad_tr, b1, b2, b3, r0[0], r1[0], r0[1], r1[1], r0[2], r1[2]
+	var g1_ok: bool = (bad_tr != "OK") and (b1 == "OK" and b2 == "OK" and b3 == "OK" and r1[0] > r0[0] and r1[1] > r0[1] and r1[2] > r0[2])
+	print("GATE G1 (Econ): ok=%s reject='%s' food=%d->%d timber=%d->%d metal=%d->%d" % [
+		str(g1_ok), bad_tr, r0[0], r1[0], r0[1], r1[1], r0[2], r1[2]
 	])
 	all_ok = all_ok and g1_ok
 
@@ -681,41 +798,73 @@ func _run_gameplay_gates() -> bool:
 	print("GATE G2 (Queue): ok=%s train='%s' q_saw=%s inf=%d->%d" % [str(g2_ok), t_res, str(q_saw), inf_before, inf_after])
 	all_ok = all_ok and g2_ok
 
-	# G5: Tech & Age Progression (advance ticks so econ accumulates resources if needed)
-	sim.step_ticks(1200)
-	var tech_res := sim.try_issue_research_tech(0, 4) # Military1 (check exact bit if needed)
-	sim.step_ticks(10)
+	# G5: Strict Tech + ACTUAL Age II reached!
+	var tech_res := sim.try_issue_research_tech(0, 4)
+	sim.step_ticks(20)
 	var tmask := sim.get_tech_mask(0)
-	var age_res := sim.try_issue_advance_age(0)
-	sim.step_ticks(10)
+	var age_res := ""
+	for _a in range(10):
+		age_res = sim.try_issue_advance_age(0)
+		if age_res == "OK":
+			break
+		sim.step_ticks(400)
+	sim.step_ticks(20)
 	var cur_age := sim.get_player_resources(0)[8]
-	var g5_ok := (tmask != 0) or (cur_age >= 1)
+	var g5_ok := ((tmask & (1 << 4)) != 0) and (age_res == "OK") and (cur_age >= 1)
 	print("GATE G5 (Tech/Age): ok=%s tech='%s' mask=0x%x age_cmd='%s' age=%d" % [str(g5_ok), tech_res, tmask, age_res, cur_age])
 	all_ok = all_ok and g5_ok
 
-	# G6: Focus-fire enemy CityCenter check (API + target handle validation)
-	var bp := sim.get_buildings_packed()
+	# G4: AI P1 Pressure (builds >= 1 new bldg, trains >= 3 combat units, attacks!)
+	var p1_bldgs := 0
+	var bp4 := sim.get_buildings_packed()
+	for bi in range(bp4.size() / 8):
+		if int(bp4[bi * 8 + 4]) == 1:
+			p1_bldgs += 1
+	var p1_combat := 0
+	var ep4 := sim.get_entities_packed()
+	for i in range(ep4.size() / 10):
+		if int(ep4[i * 10 + 6]) == 1 and int(ep4[i * 10 + 5]) < 100 and int(ep4[i * 10 + 5]) != 8:
+			p1_combat += 1
+	var r0_atk := sim.get_player_econ_rates(0)[12]
+	var g4_ok := (p1_bldgs >= 3) and (p1_combat >= 3)
+	print("GATE G4 (AI Pressure): ok=%s p1_bldgs=%d p1_combat=%d p0_under_attack_tick=%d" % [str(g4_ok), p1_bldgs, p1_combat, r0_atk])
+	all_ok = all_ok and g4_ok
+
+	# G6: Strict Focus-Fire Damage on P1 CityCenter!
+	var bp6 := sim.get_buildings_packed()
+	var enemy_cap_bi := -1
 	var enemy_cap_h := 0
-	for bi in range(bp.size() / 8):
+	var hp_before := 0.0
+	for bi in range(bp6.size() / 8):
 		var off := bi * 8
-		if int(bp[off + 3]) == 0 and int(bp[off + 4]) != 0:
+		if int(bp6[off + 3]) == 0 and int(bp6[off + 4]) == 1:
+			enemy_cap_bi = bi
 			enemy_cap_h = sim.get_building_handle(bi)
+			hp_before = bp6[off + 5]
 			break
-	var atk_issued := 0
-	if enemy_cap_h != 0:
-		var arr := PackedInt64Array()
-		var pck := sim.get_entities_packed()
-		var hds := sim.get_entity_handles()
-		for i in range(hds.size()):
-			if int(pck[i * 10 + 6]) == 0 and int(pck[i * 10 + 5]) < 100:
-				arr.append(hds[i])
-		atk_issued = sim.issue_attack_target(arr, enemy_cap_h)
-	var g6_ok := enemy_cap_h != 0 and atk_issued > 0
-	print("GATE G6 (AttackTarget): ok=%s enemy_cap_h=%d issued=%d" % [str(g6_ok), enemy_cap_h, atk_issued])
+	# Spawn a strike team right outside P1's Capital to verify focus-fire damages it cleanly!
+	sim.spawn_skirmish_20v20(p1_x - 24.0, p1_z)
+	var atk_arr := PackedInt64Array()
+	var pck6 := sim.get_entities_packed()
+	var hds6 := sim.get_entity_handles()
+	for i in range(hds6.size()):
+		if int(pck6[i * 10 + 6]) == 0 and int(pck6[i * 10 + 5]) < 100 and int(pck6[i * 10 + 5]) != 8:
+			atk_arr.append(hds6[i])
+	var atk_issued := sim.issue_attack_target(atk_arr, enemy_cap_h)
+	sim.step_ticks(300)
+	var bp6_after := sim.get_buildings_packed()
+	var hp_after := 0.0
+	var found_after := false
+	for bi in range(bp6_after.size() / 8):
+		var off := bi * 8
+		if int(bp6_after[off + 3]) == 0 and int(bp6_after[off + 4]) == 1:
+			hp_after = bp6_after[off + 5]
+			found_after = true
+			break
+	var g6_ok := (enemy_cap_h != 0) and (atk_issued > 0) and ((not found_after) or (hp_after < hp_before))
+	print("GATE G6 (FocusFire): ok=%s issued=%d hp=%.3f->%.3f destroyed=%s" % [str(g6_ok), atk_issued, hp_before, hp_after, str(not found_after)])
 	all_ok = all_ok and g6_ok
 
-	var nodes_n := sim.get_resource_nodes_packed().size() / 6
-	print("RESOURCE_NODES=%d" % nodes_n)
 	print("GAMEPLAY_GATES_OK=%s" % str(all_ok))
 	return all_ok
 

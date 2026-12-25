@@ -11,6 +11,10 @@ signal toggle_edge_scroll_requested()
 signal toggle_audio_requested()
 signal quit_requested()
 signal idle_citizen_requested()
+signal alert_jump_requested()
+signal advance_age_requested()
+signal research_tech_requested(tech_bit: int)
+signal town_alarm_requested()
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -24,8 +28,19 @@ const TEAM_COLORS := [
 var _res_values: Array[Label] = []
 var _age_label: Label
 var _idle_btn: Button
+var _alert_btn: Button
+var _alert_timer: float = 0.0
+var _alert_world_pos := Vector2.ZERO
+var _alarm_btn: Button
 var _debug_pill: PanelContainer
 var _debug_label: Label
+
+var _tech_panel: PanelContainer
+var _age_next_label: Label
+var _age_btn: Button
+var _tech_btns: Dictionary = {} # tech_bit -> Button
+var _fow_bytes: PackedByteArray = PackedByteArray()
+var _fow_dim: int = 0
 
 var _toast_panel: PanelContainer
 var _toast_label: Label
@@ -140,12 +155,33 @@ func _ready() -> void:
 	_age_label.text = "AGE I"
 	age_bg.add_child(_age_label)
 
+	var tech_tab_btn := _make_btn("[Tab] Tech")
+	tech_tab_btn.custom_minimum_size = Vector2(82, 22)
+	tech_tab_btn.add_theme_font_size_override("font_size", 11)
+	tech_tab_btn.pressed.connect(toggle_tech_drawer)
+	res_row.add_child(tech_tab_btn)
+
+	# Dedicated Idle Citizen Pill (below top bar — never clipped by resource row width!)
 	_idle_btn = _make_btn("Idle: 0 [.]")
-	_idle_btn.custom_minimum_size = Vector2(92, 22)
-	_idle_btn.add_theme_font_size_override("font_size", 11)
+	_idle_btn.position = Vector2(14, 52)
+	_idle_btn.custom_minimum_size = Vector2(104, 26)
+	_idle_btn.add_theme_font_size_override("font_size", 12)
 	_idle_btn.visible = false
 	_idle_btn.pressed.connect(func(): idle_citizen_requested.emit())
-	res_row.add_child(_idle_btn)
+	add_child(_idle_btn)
+
+	# Under-Attack Alert Pill (crimson-gold clickable jump)
+	var alert_style := _btn_style.duplicate() as StyleBoxFlat
+	alert_style.bg_color = Color(0.42, 0.08, 0.08, 0.94)
+	alert_style.border_color = Color(0.98, 0.72, 0.28, 0.98)
+	_alert_btn = _make_btn("UNDER ATTACK! [H]")
+	_alert_btn.add_theme_stylebox_override("normal", alert_style)
+	_alert_btn.position = Vector2(128, 52)
+	_alert_btn.custom_minimum_size = Vector2(158, 26)
+	_alert_btn.add_theme_font_size_override("font_size", 12)
+	_alert_btn.visible = false
+	_alert_btn.pressed.connect(func(): alert_jump_requested.emit())
+	add_child(_alert_btn)
 
 	# Floating feedback / rejection toast (top center below resource bar)
 	var t_style := _slate_style.duplicate() as StyleBoxFlat
@@ -296,6 +332,9 @@ func _ready() -> void:
 		b.pressed.connect(func(): train_requested.emit(arch_id))
 		train_row.add_child(b)
 		_train_btns[arch_id] = b
+	_alarm_btn = _make_btn("[L] Alarm")
+	_alarm_btn.pressed.connect(func(): town_alarm_requested.emit())
+	train_row.add_child(_alarm_btn)
 
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 5)
@@ -307,7 +346,101 @@ func _ready() -> void:
 		build_row.add_child(b)
 		_build_btns[tid] = b
 
+	_build_tech_drawer()
 	_build_overlays()
+
+func _build_tech_drawer() -> void:
+	_tech_panel = PanelContainer.new()
+	_tech_panel.add_theme_stylebox_override("panel", _slate_style)
+	_tech_panel.position = Vector2(14, 86)
+	_tech_panel.custom_minimum_size = Vector2(440, 224)
+	_tech_panel.visible = false
+	add_child(_tech_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	_tech_panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
+	vb.add_child(hdr)
+	_age_next_label = Label.new()
+	_age_next_label.text = "AGE II — CLASSICAL"
+	_age_next_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_age_next_label.add_theme_font_size_override("font_size", 13)
+	_age_next_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.36))
+	hdr.add_child(_age_next_label)
+	_age_btn = _make_btn("Advance Age")
+	_age_btn.pressed.connect(func(): advance_age_requested.emit())
+	hdr.add_child(_age_btn)
+
+	var tracks := [
+		["CIVIC", [["Civic I", 0], ["Civic II", 1]]],
+		["MILITARY", [["Military I", 4], ["Military II", 5]]],
+		["COMMERCE", [["Commerce I", 8], ["Commerce II", 9]]],
+		["SCIENCE", [["Science I", 12], ["Science II", 13]]],
+	]
+	for tr in tracks:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		vb.add_child(row)
+		var lbl := Label.new()
+		lbl.text = String(tr[0])
+		lbl.custom_minimum_size = Vector2(84, 0)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.84, 0.78, 0.62))
+		row.add_child(lbl)
+		for td in tr[1]:
+			var b := _make_btn(String(td[0]))
+			var tbit: int = int(td[1])
+			b.pressed.connect(func(): research_tech_requested.emit(tbit))
+			row.add_child(b)
+			_tech_btns[tbit] = b
+
+func toggle_tech_drawer() -> void:
+	_tech_panel.visible = not _tech_panel.visible
+
+func set_tech_drawer_visible(vis: bool) -> void:
+	_tech_panel.visible = vis
+
+func update_tech_drawer(sim: DominionSimBridge, cur_age: int, tech_mask: int) -> void:
+	var age_names := ["Ancient", "Classical", "Medieval", "Gunpowder", "Enlightenment", "Industrial", "Modern", "Information"]
+	if cur_age >= 7:
+		_age_next_label.text = "MAX AGE REACHED"
+		_age_btn.disabled = true
+		_age_btn.tooltip_text = ""
+	else:
+		var next_name: String = age_names[cur_age + 1]
+		var cost_s := _format_cost_str(sim.get_age_cost(cur_age + 1))
+		_age_next_label.text = "Next: Age %d — %s" % [cur_age + 2, next_name]
+		_age_btn.disabled = false
+		_age_btn.text = "Advance (%s)" % cost_s
+		_age_btn.tooltip_text = "Advance to %s\nCost: %s" % [next_name, cost_s]
+	for tbit in _tech_btns.keys():
+		var b: Button = _tech_btns[tbit]
+		var done := (tech_mask & (1 << int(tbit))) != 0
+		if done:
+			b.modulate = Color(0.55, 0.98, 0.62)
+			b.text = b.text.replace(" [DONE]", "") + " [DONE]"
+			b.disabled = true
+		else:
+			b.modulate = Color(1.0, 1.0, 1.0)
+			b.disabled = false
+
+func trigger_alert(wx: float, wz: float) -> void:
+	_alert_world_pos = Vector2(wx, wz)
+	_alert_timer = 5.0
+	_alert_btn.visible = true
+
+func update_alarm_state(active: bool) -> void:
+	if _alarm_btn == null:
+		return
+	if active:
+		_alarm_btn.modulate = Color(1.0, 0.45, 0.42)
+		_alarm_btn.text = "[L] ALARM!"
+	else:
+		_alarm_btn.modulate = Color(1.0, 1.0, 1.0)
+		_alarm_btn.text = "[L] Alarm"
 
 func _make_modal_panel(title_text: String, title_col: Color) -> Array:
 	var bg := ColorRect.new()
@@ -426,7 +559,9 @@ func _toggle_map_zoom() -> void:
 	_zoom_btn.text = "Tac" if _tac_mode else "Full"
 	_minimap_ctrl.queue_redraw()
 
-func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_center: Vector2, tac_span: float = 960.0) -> void:
+func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_center: Vector2, tac_span: float = 960.0, fow_bytes: PackedByteArray = PackedByteArray(), fow_dim: int = 0) -> void:
+	_fow_bytes = fow_bytes
+	_fow_dim = fow_dim
 	_tac_span = tac_span
 	_tac_origin = Vector2(
 		clampf(tac_center.x - tac_span * 0.5, 0.0, WORLD_SIZE - tac_span),
@@ -480,6 +615,15 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 	# Subtle tactical grid lines
 	if (gx % 32) == 0 or (gz % 32) == 0:
 		c = c.lightened(0.08)
+	# Fog of War shading overlay
+	if _fow_dim > 4 and _fow_bytes.size() == _fow_dim * _fow_dim:
+		var fx := clampi(int(wx * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
+		var fz := clampi(int(wz * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
+		var fv := _fow_bytes[fz * _fow_dim + fx]
+		if fv == 0:
+			c = c.lerp(Color(0.04, 0.05, 0.07), 0.84)
+		elif fv == 1:
+			c = c.lerp(Color(0.05, 0.06, 0.08), 0.45)
 	return c
 
 func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array()) -> void:
@@ -517,6 +661,10 @@ func step_toast(delta: float) -> void:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 		if _toast_timer <= 0.0:
 			_toast_panel.visible = false
+	if _alert_timer > 0.0:
+		_alert_timer = maxf(0.0, _alert_timer - delta)
+		if _alert_timer <= 0.0:
+			_alert_btn.visible = false
 
 func _format_cost_str(cost: PackedInt32Array) -> String:
 	var rnames := ["Food", "Timber", "Metal", "Oil", "Wealth", "Know"]
@@ -655,19 +803,39 @@ class _MinimapDrawer extends Control:
 		var bp := hud._bldg_dots
 		for i in range(bp.size() / 8):
 			var off := i * 8
-			var p := Vector2((bp[off] - orig.x) * sx, (bp[off + 2] - orig.y) * sz)
+			var wx: float = bp[off]
+			var wz: float = bp[off + 2]
+			var own := clampi(int(bp[off + 4]), 0, 3)
+			if own != 0 and hud._fow_dim > 4 and hud._fow_bytes.size() == hud._fow_dim * hud._fow_dim:
+				var fx := clampi(int(wx * float(hud._fow_dim) / WORLD_SIZE), 0, hud._fow_dim - 1)
+				var fz := clampi(int(wz * float(hud._fow_dim) / WORLD_SIZE), 0, hud._fow_dim - 1)
+				if hud._fow_bytes[fz * hud._fow_dim + fx] == 0:
+					continue
+			var p := Vector2((wx - orig.x) * sx, (wz - orig.y) * sz)
 			if p.x < -4 or p.x > size.x + 4 or p.y < -4 or p.y > size.y + 4:
 				continue
-			var col: Color = TEAM_COLORS[clampi(int(bp[off + 4]), 0, 3)]
+			var col: Color = TEAM_COLORS[own]
 			draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), col)
 		var up := hud._unit_dots
 		for i in range(up.size() / 10):
 			var off := i * 10
-			var p := Vector2((up[off] - orig.x) * sx, (up[off + 2] - orig.y) * sz)
+			var wx: float = up[off]
+			var wz: float = up[off + 2]
+			var own := clampi(int(up[off + 6]), 0, 3)
+			if own != 0 and hud._fow_dim > 4 and hud._fow_bytes.size() == hud._fow_dim * hud._fow_dim:
+				var fx := clampi(int(wx * float(hud._fow_dim) / WORLD_SIZE), 0, hud._fow_dim - 1)
+				var fz := clampi(int(wz * float(hud._fow_dim) / WORLD_SIZE), 0, hud._fow_dim - 1)
+				if hud._fow_bytes[fz * hud._fow_dim + fx] != 2:
+					continue
+			var p := Vector2((wx - orig.x) * sx, (wz - orig.y) * sz)
 			if p.x < -2 or p.x > size.x + 2 or p.y < -2 or p.y > size.y + 2:
 				continue
-			var col: Color = TEAM_COLORS[clampi(int(up[off + 6]), 0, 3)]
+			var col: Color = TEAM_COLORS[own]
 			draw_circle(p, 2.3, col)
+		if hud._alert_timer > 0.0:
+			var ap := Vector2((hud._alert_world_pos.x - orig.x) * sx, (hud._alert_world_pos.y - orig.y) * sz)
+			var pulse := fmod(5.0 - hud._alert_timer, 1.0)
+			draw_arc(ap, 4.0 + pulse * 16.0, 0.0, TAU, 24, Color(1.0, 0.25, 0.20, 1.0 - pulse), 2.0)
 		var r := hud._cam_rect_world
 		draw_rect(
 			Rect2((r.position.x - orig.x) * sx, (r.position.y - orig.y) * sz, maxf(10.0, r.size.x * sx), maxf(8.0, r.size.y * sz)),

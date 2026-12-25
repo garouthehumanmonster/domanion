@@ -26,6 +26,7 @@ func _ready() -> void:
 	_streams["clang"] = _synth_tone(1280.0, 620.0, 0.11, 0.32, true)
 	_streams["bow"] = _synth_tone(320.0, 180.0, 0.08, 0.26, true)
 	_streams["thud"] = _synth_tone(120.0, 48.0, 0.28, 0.45, true)
+	_streams["horn"] = _synth_tone(196.0, 220.0, 0.48, 0.38, false)
 
 func _synth_tone(f0: float, f1: float, dur: float, amp: float, noisy: bool) -> AudioStreamWAV:
 	var sr := 22050
@@ -58,6 +59,13 @@ func play_ui(name_key: String) -> void:
 		return
 	_ui_player.stream = _streams[name_key]
 	_ui_player.pitch_scale = randf_range(0.95, 1.05)
+	_ui_player.play()
+
+func play_alert() -> void:
+	if muted or not _streams.has("horn"):
+		return
+	_ui_player.stream = _streams["horn"]
+	_ui_player.pitch_scale = 0.96
 	_ui_player.play()
 
 func play_world(name_key: String, world_pos: Vector3, cooldown_ms: int = 90) -> void:

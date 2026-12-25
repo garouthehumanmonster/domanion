@@ -5,8 +5,10 @@ uniform vec2 u_plaza_center = vec2(2048.0, 2048.0);
 uniform vec2 u_barracks_pos = vec2(2076.0, 2048.0);
 uniform vec2 u_clash_center = vec2(2110.0, 2060.0);
 uniform sampler2D u_territory_border_tex : filter_linear, repeat_disable, hint_default_transparent;
+uniform sampler2D u_fow_tex : filter_linear, repeat_disable, hint_default_white;
 uniform float u_world_size = 4096.0;
 uniform float u_has_territory = 0.0;
+uniform float u_has_fow = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -113,6 +115,14 @@ void fragment() {
 		vec2 tuv = clamp(xz / u_world_size, vec2(0.0), vec2(1.0));
 		vec4 border = texture(u_territory_border_tex, tuv);
 		col = mix(col, border.rgb, border.a);
+	}
+
+	// Smooth Fog of War shroud (0=dark slate unexplored, 0.5=dim explored, 1.0=full daylight)
+	if (u_has_fow > 0.5) {
+		vec2 fuv = clamp(xz / u_world_size, vec2(0.0), vec2(1.0));
+		float f = texture(u_fow_tex, fuv).r;
+		float vis_gain = mix(0.14, mix(0.52, 1.0, smoothstep(0.45, 0.90, f)), smoothstep(0.05, 0.45, f));
+		col = mix(vec3(0.045, 0.055, 0.075), col, vis_gain);
 	}
 
 	ALBEDO = col;

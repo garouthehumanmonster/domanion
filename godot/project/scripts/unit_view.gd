@@ -447,11 +447,12 @@ func _pick_anim(arch: int, clip: int) -> String:
 		_:
 			return "Idle"
 
-func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float, sfx: SfxManager = null) -> void:
+func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float, sfx: SfxManager = null, fow_bytes: PackedByteArray = PackedByteArray(), fow_dim: int = 0) -> int:
 	var packed := sim.get_entities_packed()
 	var handles := sim.get_entity_handles()
 	var count := handles.size()
 	var seen := {}
+	var hidden_enemies := 0
 	for i in range(count):
 		var h := handles[i]
 		seen[h] = true
@@ -475,6 +476,19 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		root.position = pos
 		root.rotation.y = yaw
 		entry["last_pos"] = pos
+
+		# Fog of War culling for enemy units (only visible when fow_val == 2)
+		var visible_in_fow := true
+		if owner_id != 0 and fow_dim > 0 and fow_bytes.size() == fow_dim * fow_dim:
+			var fx := clampi(int(pos.x * float(fow_dim) / 4096.0), 0, fow_dim - 1)
+			var fz := clampi(int(pos.z * float(fow_dim) / 4096.0), 0, fow_dim - 1)
+			if fow_bytes[fz * fow_dim + fx] != 2:
+				visible_in_fow = false
+				hidden_enemies += 1
+		root.visible = visible_in_fow
+		if not visible_in_fow:
+			entry["prev_hp"] = hp
+			continue
 
 		# Hit-flash & clash spark trigger
 		var prev_hp: float = float(entry["prev_hp"])
@@ -560,6 +574,7 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			r.queue_free()
 			_dying.remove_at(di)
 		di -= 1
+	return hidden_enemies
 
 func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delta: float, sfx: SfxManager = null) -> void:
 	var pp := sim.get_projectiles_packed()

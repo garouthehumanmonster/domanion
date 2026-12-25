@@ -222,6 +222,24 @@ func set_territory_texture(tex: Texture2D) -> void:
 	_terrain_mat.set_shader_parameter("u_territory_border_tex", tex)
 	_terrain_mat.set_shader_parameter("u_has_territory", 1.0)
 
+func set_fow_texture(tex: Texture2D) -> void:
+	if _terrain_mat == null or tex == null:
+		return
+	_terrain_mat.set_shader_parameter("u_fow_tex", tex)
+	_terrain_mat.set_shader_parameter("u_has_fow", 1.0)
+
+func build_fow_texture(fow: PackedByteArray, dim: int) -> ImageTexture:
+	var n := dim * dim
+	if fow.size() != n:
+		return null
+	var buf := PackedByteArray()
+	buf.resize(n)
+	for i in range(n):
+		var v := fow[i]
+		buf[i] = 255 if v >= 2 else (128 if v == 1 else 0)
+	var img := Image.create_from_data(dim, dim, false, Image.FORMAT_R8, buf)
+	return ImageTexture.create_from_image(img)
+
 func build_smooth_border_texture(terr: PackedByteArray, dim: int = 512) -> ImageTexture:
 	var n := dim * dim
 	if terr.size() != n:

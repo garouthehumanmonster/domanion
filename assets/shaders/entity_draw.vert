@@ -27,7 +27,7 @@ layout(location = 1) out vec3 v_world_normal;
 layout(location = 2) out vec2 v_uv;
 layout(location = 3) flat out uint v_owner;
 layout(location = 4) flat out uint v_flags;
-layout(location = 5) flat out uint v_is_building;
+layout(location = 5) flat out uint v_tint_class;
 
 vec3 decode_oct(vec2 e) {
     vec3 v = vec3(e.xy, 1.0 - abs(e.x) - abs(e.y));
@@ -47,7 +47,9 @@ void main() {
 
     v_owner = owner;
     v_flags = flags;
-    v_is_building = ((model_id >= 36u && model_id <= 53u) || (model_id >= 71u && model_id <= 93u)) ? 1u : 0u;
+    bool is_bld = (model_id >= 36u && model_id <= 53u) || (model_id >= 71u && model_id <= 93u);
+    bool is_mount_siege = (model_id == 9u || model_id == 10u || model_id == 11u || model_id == 12u || model_id == 98u);
+    v_tint_class = is_bld ? 1u : (is_mount_siege ? 2u : 0u);
     v_uv    = a_uv;
 
     // Interpolate transform

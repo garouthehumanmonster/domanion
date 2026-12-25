@@ -158,6 +158,8 @@ void main() {
     meadow_col      = mix(meadow_col, vec3(0.22, 0.23, 0.088), smoothstep(0.50, 0.86, macro_n) * smoothstep(0.82, 0.98, Ng.y) * 0.42);
     meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
     meadow_col     *= mix(0.90, 1.10, tuft_n * 0.58 + blade_n * 0.42);
+    float spec_fade = (1.0 - smoothstep(90.0, 160.0, length(v_world - u_cam_pos.xyz))) * meadow_w;
+    meadow_col     *= mix(1.0, mix(0.94, 1.06, step(0.76, blade_n)), spec_fade * smoothstep(0.66, 0.86, blade_n));
 
     float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.55 + 0.72, 0.84, 1.14);
     albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.96);

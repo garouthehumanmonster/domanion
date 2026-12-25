@@ -344,8 +344,8 @@ int main(int argc, char** argv) {
     app::ShaderHotReloader shader_reloader; app::SmokeDriverState smoke_st{};
     shader_reloader.init(shaders_dir); app::smoke_driver_init(smoke_st, smoke_dir, p0_x, p0_z);
     if (scenario_20v20) {
-        app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
-        camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
+        app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 125.0f, p0_z + 30.0f);
+        camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 92.0f);
         camera_snap(cam, &sampler);
     }
     ui_state.screen = (!autoplay_flag && !scenario_20v20 && frames_limit == 0u && smoke_dir.empty()) ? app::ScreenState::MainMenu : app::ScreenState::InMatch;
@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
         else if (capture_screen == "wonders") ui_state.open_modal(app::OverlayModal::Wonders);
         else if (capture_screen == "tech") ui_state.open_modal(app::OverlayModal::Tech);
         else ui_state.open_screen(app::ScreenState::InMatch);
-        frames_limit = 16u;
+        if (frames_limit == 0u) frames_limit = 16u;
     }
     bridge::CtwCampaignState ctw_state{};
     bridge::ctw_init(ctw_state, static_cast<u8>(player_nation));
@@ -487,8 +487,8 @@ int main(int argc, char** argv) {
         }
         if (in_res.reset_scenario) {
             launch_configured_match(false);
-            app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 90.0f, p0_z + 20.0f);
-            camera_init(cam, p0_x + 90.0f, p0_z + 20.0f, 0.42f, 92.0f);
+            app::spawn_skirmish_20v20_scenario(world, sim_bridge, hud, p0_x + 125.0f, p0_z + 30.0f);
+            camera_init(cam, p0_x + 125.0f, p0_z + 30.0f, 0.42f, 92.0f);
             camera_snap(cam, &sampler);
             toast.show("20v20 SCENARIO RESET [CTRL+F5]", ui_theme::ACCENT, 2.0f);
         }
@@ -501,8 +501,9 @@ int main(int argc, char** argv) {
 
         camera_update(cam, cam_in, static_cast<float>(frame_dt), &sampler);
 
-        // 5. Fixed 20 Hz Simulation Tick Loop
-        const bridge::StepResult step_res = step_acc.advance(frame_dt);
+        // 5. Fixed 20 Hz Simulation Tick Loop (deterministic 1-tick/frame when capturing multi-frame shots)
+        const double sim_dt = (!capture_path.empty() && frames_limit > 1u) ? 0.05 : frame_dt;
+        const bridge::StepResult step_res = step_acc.advance(sim_dt);
         const u32 sim_steps = step_res.steps;
         if (ui_state.is_main_menu()) {
             cam.yaw += static_cast<float>(frame_dt) * 0.085f;
@@ -583,7 +584,7 @@ int main(int argc, char** argv) {
                                 time_sec, static_cast<float>(snap.tick), alpha,
                                 Vec3{0.0f, 1.0f, 0.0f}, 1.0f, sun_col);
             set_sun(*uniforms, is_night ? 26.0f : 46.0f, 228.0f);
-            uniforms->sun_dir[3] = is_night ? 0.55f : 1.22f;
+            uniforms->sun_dir[3] = is_night ? 0.55f : 1.14f;
         }
         glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
                           static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));

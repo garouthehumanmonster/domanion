@@ -22,7 +22,7 @@ layout(location = 1) in vec3 v_world_normal;
 layout(location = 2) in vec2 v_uv;
 layout(location = 3) flat in uint v_owner;
 layout(location = 4) flat in uint v_flags;
-layout(location = 5) flat in uint v_is_building;
+layout(location = 5) flat in uint v_tint_class;
 
 layout(location = 0) out vec4 out_color;
 
@@ -47,20 +47,27 @@ void main() {
         vec3 owner_c = K_OWNER_PALETTE[min(v_owner + 1u, 15u)];
         float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
         float chroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
-        float lifted_luma, team_weight;
+        float lifted_luma, team_weight, sat_boost;
         vec3 owner_preserved;
-        if (v_is_building != 0u) {
+        if (v_tint_class == 1u) {
             lifted_luma = mix(luma_a, max(luma_a, 0.18), 0.38);
             owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.55, 1.28);
-            float accent_mask = smoothstep(0.10, 0.24, chroma);
-            team_weight = mix(mix(0.14, 0.08, smoothstep(0.40, 0.80, luma_a)), 0.38, accent_mask);
+            team_weight = mix(mix(0.14, 0.08, smoothstep(0.40, 0.80, luma_a)), 0.38, smoothstep(0.10, 0.24, chroma));
+            sat_boost = 1.12;
+        } else if (v_tint_class == 2u) {
+            lifted_luma = mix(luma_a, max(luma_a, 0.22), 0.35);
+            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.62, 1.24);
+            team_weight = mix(0.10, 0.30, smoothstep(0.12, 0.26, chroma));
+            sat_boost = 1.12;
         } else {
-            lifted_luma = mix(luma_a, max(luma_a, 0.25), 0.48);
-            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.68, 1.32);
-            team_weight = mix(0.52, 0.30, smoothstep(0.45, 0.85, luma_a));
+            albedo *= mix(1.0, 0.86, smoothstep(0.62, 0.88, luma_a));
+            lifted_luma = mix(luma_a, max(luma_a, 0.28), 0.46);
+            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.68, 1.28);
+            team_weight = mix(0.44, 0.24, smoothstep(0.42, 0.82, luma_a));
+            sat_boost = 1.24;
         }
         albedo = mix(albedo, owner_preserved, team_weight);
-        albedo = clamp(mix(vec3(luma_a), albedo, (v_is_building != 0u) ? 1.12 : 1.28), vec3(0.02), vec3(1.0));
+        albedo = clamp(mix(vec3(luma_a), albedo, sat_boost), vec3(0.02), vec3(1.0));
     } else {
         albedo = clamp(mix(vec3(luma_a), albedo, 1.12), vec3(0.015), vec3(1.0));
     }

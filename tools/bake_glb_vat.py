@@ -510,7 +510,7 @@ def main() -> int:
 
     bake_rigged_slot(st, "inf_spear",    knight, trims, 2.50, k_anims, is_quadruped=False, fallback_trim=1)
     bake_rigged_slot(st, "inf_sword",    knight, trims, 2.40, k_anims, is_quadruped=False, fallback_trim=1)
-    bake_rigged_slot(st, "inf_bow",      knight, trims, 2.35, k_anims, is_quadruped=False, fallback_trim=8,  trim_overrides={"armor": 8})
+    bake_rigged_slot(st, "inf_bow",      knight, trims, 2.35, k_anims, is_quadruped=False, fallback_trim=10, trim_overrides={"armor": 10})
     bake_rigged_slot(st, "inf_worker",   knight, trims, 2.25, k_anims, is_quadruped=False, fallback_trim=10, trim_overrides={"armor": 10})
     bake_rigged_slot(st, "inf_pikeman",  knight, trims, 2.65, k_anims, is_quadruped=False, fallback_trim=0,  trim_overrides={"armor": 0})
     bake_rigged_slot(st, "inf_general",  knight, trims, 2.80, k_anims, is_quadruped=False, fallback_trim=29, trim_overrides={"armor": 29})

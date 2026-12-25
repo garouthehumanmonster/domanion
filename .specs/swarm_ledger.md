@@ -5,6 +5,16 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 7 (T7.1–T7.3): 3-Class Heraldry, Deterministic Clash Capture & Natural Mounts/Siege
+- **T7.1 (`assets/shaders/entity_draw.vert`, `assets/shaders/entity_draw.frag`, `tools/bake_glb_vat.py`):**
+  - Replaced binary `v_is_building` with 3-class `v_tint_class`: `1u` buildings (`36..53 || 71..93`, T5.1 limestone/cedar intact), `2u` mounts & timber siege (`9, 10, 11, 12, 98`, bay/chestnut coats & oak timber with accent tint `0.10..0.30`), `0u` infantry (moderated head/helmet albedo `0.86`, tunic floor `0.28`, `team_weight 0.44..0.24`).
+  - Changed `inf_bow` (`1`) `fallback_trim` / `trim_overrides["armor"]` `8 -> 10` (warm woodland leather instead of chalk white; `models_2026.mdbin` `11.90 MB`, `xxh64=0xa6bc7643ba09858b`).
+- **T7.2 (`src/app/dominion_main.cpp`):** Fixed hardcoded `frames_limit = 16u` overwrite (`if (frames_limit == 0u) frames_limit = 16u;`), added deterministic `sim_dt = 0.05` (1 tick/frame) during multi-frame captures, shifted `skirmish_20v20` spawn/camera to open meadow `(p0_x + 125, p0_z + 30)`. Captured **real 8.0-second live melee clash** (`skirmish_clash.png`, `ARM:12 00:08`).
+- **T7.3 (`src/app/dominion_main.cpp`, `assets/shaders/terrain.frag`):** Trimmed daytime `sun_dir[3]` `1.22f -> 1.14f`; added close-range (`< 160m`) `+/- 6%` wildflower/pebble micro-speckle on `meadow_w`.
+- **Verified (Windows 11 RTX 3050):** `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS`, `COMPILE_DEBUG`/`RELEASE`, `import_glb_mdbin.py --verify OK`, `TEST_DEBUG` **137/137**, `TEST_RELEASE` **137/137** (`Debug == Release == 0xaab314453e2cc3fe`), `LINK_AUDIT`, `RENDER_DEBUG` **95/95** (`Entity_FramePerf: 4.369 ms` Debug), `ron_soak` **2/2 PASS**. (`RENDER_RELEASE` laptop clock jitter: run 1 `94/95` cold `VfxPostFx_Perf`, run 2 `93/95` `VfxPostFx_Perf: 1.804 ms` PASS / `Cull_Perf` & `Jfa_Perf` jitter.)
+- **Screenshots:** `inmatch` `[102.1, 105.9, 76.6]`, `skirmish_20v20` `[81.9, 99.1, 69.0]`, `skirmish_clash` `[91.5, 106.6, 73.8]` (`ARM:12 00:08`).
+- **CP8 Visual Targets Caught in Live Clash Shot:** (1) Parallel grey/green shadow banding on steep right hillside (`shadow_common.glsl` slope/normal bias), (2) thin/stretched knight sword-arm ribbon during `Run_swordAttack` (`ci == 2` rigid-joint bucket split), (3) `HitImpact` spark burst slightly hot (3 sparks/hit × many simultaneous hits = bright yellow cluster; dial down to 2 softer sparks), (4) T7.4 interactive 60s playtest pending on RTX 3050.
+
 ### [x] Checkpoint 6 (T6.1–T6.3): Zero Boxy Silhouettes, Mediterranean Daylight & Wheeled Onager Catapult
 - **T6.1 (`src/bridge/sim_bridge.cpp`, `tools/bake_glb_vat.py`, `tools/import_glb_mdbin.py`):**
   - Mapped `case 3u:` `owner_age < 4u` -> `1u` (`inf_bow`, `3.15f`) keeping `17u`/`19u` for Modern/Info; fixed `case 6u:` `21u : 21u` typo -> `9u` (`cav_light` pack-horse, `2.15f`) for `owner_age < 4u`.

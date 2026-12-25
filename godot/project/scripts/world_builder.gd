@@ -388,7 +388,7 @@ func _approx_slope_y(sim: DominionSimBridge, x: float, z: float) -> float:
 
 func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
 	var center := (plaza_xz + clash_xz) * 0.5
-	var target_grass := 36000
+	var target_grass := 20000
 	var grass_xforms: Array[Transform3D] = []
 	var idx := 0
 	var span := 280.0

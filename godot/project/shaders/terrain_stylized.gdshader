@@ -76,11 +76,16 @@ void fragment() {
 	float d_plaza = length(xz - u_plaza_center) + n_edge;
 	float d_barr  = length(xz - u_barracks_pos) + n_edge * 0.8;
 	float d_road1 = sd_segment(xz, u_plaza_center, u_barracks_pos) + n_edge * 0.55;
+	vec2 rb_ba = u_clash_center - u_barracks_pos;
+	float rb_t = clamp(dot(xz - u_barracks_pos, rb_ba) / max(dot(rb_ba, rb_ba), 0.0001), 0.0, 1.0);
+	float road2_fade = (1.0 - smoothstep(0.45, 0.95, rb_t + (fbm(xz * 0.07) - 0.5) * 0.28));
 	float d_road2 = sd_segment(xz, u_barracks_pos, u_clash_center) + n_edge * 0.7;
 
 	float plaza_mask = 1.0 - smoothstep(12.0, 21.0, d_plaza);
 	float barr_mask  = 1.0 - smoothstep(8.0, 13.5, d_barr);
-	float road_mask  = (1.0 - smoothstep(2.6, 5.4, min(d_road1, d_road2))) * 0.84;
+	float road1_mask = (1.0 - smoothstep(2.6, 5.4, d_road1)) * 0.84;
+	float road2_mask = (1.0 - smoothstep(2.4, 5.6, d_road2)) * 0.80 * road2_fade;
+	float road_mask  = max(road1_mask, road2_mask);
 	float path_mask  = clamp(max(max(plaza_mask, barr_mask), road_mask), 0.0, 1.0);
 
 	// Subtle worn clash-field dirt scuffed patch
@@ -106,12 +111,16 @@ void fragment() {
 	vec3 rock_col = mix(vec3(0.30, 0.28, 0.25), vec3(0.50, 0.46, 0.39), rock_n);
 	col = mix(col, rock_col, slope_rock);
 
-	// Smooth coastline sand beach right above sea level (0m)
-	float beach = 1.0 - smoothstep(0.0, 4.5, v_world_pos.y);
-	col = mix(col, vec3(0.68, 0.59, 0.40), beach * 0.90);
+	// Smooth coastline sand beach right above sea level (0m) + wet sand & crisp surf line
+	float beach = 1.0 - smoothstep(0.0, 4.6, v_world_pos.y);
+	col = mix(col, vec3(0.70, 0.61, 0.41), beach * 0.92);
+	float wet_sand = 1.0 - smoothstep(0.0, 1.15, v_world_pos.y);
+	col = mix(col, vec3(0.46, 0.39, 0.25), wet_sand * 0.52);
+	float foam_band = (1.0 - smoothstep(0.02, 0.72, abs(v_world_pos.y - 0.14))) * (0.55 + 0.45 * vnoise(xz * 0.22));
+	col = mix(col, vec3(0.88, 0.95, 0.97), foam_band * 0.72);
 	// Wet dark seabed tint below sea level
 	float seabed = 1.0 - smoothstep(-6.0, -0.2, v_world_pos.y);
-	col = mix(col, vec3(0.24, 0.30, 0.25), seabed * 0.72);
+	col = mix(col, vec3(0.16, 0.29, 0.28), seabed * 0.76);
 
 	// Smooth precomputed national territory border ribbon (1 bilinear fetch!)
 	if (u_has_territory > 0.5) {

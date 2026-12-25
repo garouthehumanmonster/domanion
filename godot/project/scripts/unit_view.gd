@@ -123,12 +123,12 @@ func _init() -> void:
 	_hp_quad.size = Vector2(2.15, 0.28)
 
 	_arrow_mesh = BoxMesh.new()
-	_arrow_mesh.size = Vector3(0.14, 0.14, 3.4)
+	_arrow_mesh.size = Vector3(0.22, 0.22, 4.6)
 	_arrow_mat = StandardMaterial3D.new()
-	_arrow_mat.albedo_color = Color(1.0, 0.96, 0.72)
+	_arrow_mat.albedo_color = Color(1.0, 0.95, 0.70)
 	_arrow_mat.emission_enabled = true
-	_arrow_mat.emission = Color(1.0, 0.86, 0.44)
-	_arrow_mat.emission_energy_multiplier = 2.8
+	_arrow_mat.emission = Color(1.0, 0.80, 0.32)
+	_arrow_mat.emission_energy_multiplier = 4.2
 	_arrow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material, alt_hood_mat: Material = null) -> Array[MeshInstance3D]:
@@ -591,7 +591,7 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 		if kind == 1 or kind == 3:
 			while _proj_boulders.size() <= boulder_idx:
 				var bn := (_boulder_scene.instantiate() as Node3D)
-				bn.scale = Vector3.ONE * 4.2
+				bn.scale = Vector3.ONE * 5.0
 				parent.add_child(bn)
 				_proj_boulders.append(bn)
 			var b := _proj_boulders[boulder_idx]
@@ -599,8 +599,8 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 			b.position = curr
 			b.rotation.x += 9.0 * delta
 			b.rotation.z += 5.0 * delta
-			if vfx != null and randf() < 0.35:
-				vfx.emit_dust(curr, 1, 0.72)
+			if vfx != null and randf() < 0.65:
+				vfx.emit_dust(curr, 1, 0.88)
 			curr_boulder_pos.append(curr)
 			boulder_idx += 1
 		else:
@@ -624,8 +624,8 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 	# Dust burst when boulders disappear on ground impact
 	if vfx != null and _prev_boulder_pos.size() > curr_boulder_pos.size():
 		for bi in range(curr_boulder_pos.size(), _prev_boulder_pos.size()):
-			vfx.emit_dust(_prev_boulder_pos[bi], 6, 1.45)
-			vfx.emit_sparks(_prev_boulder_pos[bi], 6)
+			vfx.emit_dust(_prev_boulder_pos[bi], 10, 1.85)
+			vfx.emit_sparks(_prev_boulder_pos[bi], 10)
 			if sfx != null:
 				sfx.play_world("thud", _prev_boulder_pos[bi], 160)
 	_prev_boulder_pos = curr_boulder_pos

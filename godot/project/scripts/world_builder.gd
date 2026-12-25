@@ -129,13 +129,121 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	mi.material_override = _terrain_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
+
+	# Seamless 4096x4096m horizon skirt sharing _terrain_mat so borders & grass extend seamlessly forever
+	var skirt := MeshInstance3D.new()
+	skirt.name = "HorizonSkirt"
+	var smesh := PlaneMesh.new()
+	smesh.size = Vector2(4096.0, 4096.0)
+	skirt.mesh = smesh
+	skirt.material_override = _terrain_mat
+	skirt.position = Vector3(2048.0, -0.08, 2048.0)
+	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(skirt)
 	return mi
 
 func set_territory_texture(tex: Texture2D) -> void:
 	if _terrain_mat == null or tex == null:
 		return
-	_terrain_mat.set_shader_parameter("u_territory_tex", tex)
+	_terrain_mat.set_shader_parameter("u_territory_border_tex", tex)
 	_terrain_mat.set_shader_parameter("u_has_territory", 1.0)
+
+func build_smooth_border_texture(terr: PackedByteArray, dim: int = 512) -> ImageTexture:
+	var n := dim * dim
+	if terr.size() != n:
+		return null
+	# Find tight active bounding box to keep 2-pass separable blur blazing fast on CPU
+	var min_x := dim; var max_x := -1
+	var min_z := dim; var max_z := -1
+	var present := [false, false, false, false, false]
+	for z in range(dim):
+		var row := z * dim
+		for x in range(dim):
+			var v := terr[row + x]
+			if v > 0 and v <= 4:
+				present[v] = true
+				if x < min_x: min_x = x
+				if x > max_x: max_x = x
+				if z < min_z: min_z = z
+				if z > max_z: max_z = z
+	var rgba := PackedByteArray()
+	rgba.resize(n * 4)
+	if max_x < min_x:
+		var empty_img := Image.create_from_data(dim, dim, false, Image.FORMAT_RGBA8, rgba)
+		return ImageTexture.create_from_image(empty_img)
+
+	var pad := 6
+	min_x = maxi(min_x - pad, 0); max_x = mini(max_x + pad, dim - 1)
+	min_z = maxi(min_z - pad, 0); max_z = mini(max_z + pad, dim - 1)
+	var bw := max_x - min_x + 1
+	var bh := max_z - min_z + 1
+	var bsz := bw * bh
+
+	var buf_a := PackedFloat32Array(); buf_a.resize(bsz)
+	var buf_b := PackedFloat32Array(); buf_b.resize(bsz)
+	var team_cols := [
+		Color(0.0, 0.0, 0.0),
+		Color(0.86, 0.16, 0.15), # P0 Crimson
+		Color(0.16, 0.42, 0.88), # P1 Cobalt
+		Color(0.18, 0.72, 0.30), # P2 Emerald
+		Color(0.90, 0.70, 0.14), # P3 Gold
+	]
+
+	for p in range(1, 5):
+		if not present[p]:
+			continue
+		for lz in range(bh):
+			var src_row := (min_z + lz) * dim + min_x
+			var dst_row := lz * bw
+			for lx in range(bw):
+				buf_a[dst_row + lx] = 1.0 if terr[src_row + lx] == p else 0.0
+		# Two passes of separable radius-2 box blur -> silky smooth continuous field f in [0,1]
+		for _pass in range(2):
+			# Horizontal
+			for lz in range(bh):
+				var r := lz * bw
+				for lx in range(bw):
+					var sum := 0.0
+					for k in range(-2, 3):
+						sum += buf_a[r + clampi(lx + k, 0, bw - 1)]
+					buf_b[r + lx] = sum * 0.2
+			# Vertical
+			for lz in range(bh):
+				for lx in range(bw):
+					var sum := 0.0
+					for k in range(-2, 3):
+						sum += buf_b[clampi(lz + k, 0, bh - 1) * bw + lx]
+					buf_a[lz * bw + lx] = sum * 0.2
+		var tc: Color = team_cols[p]
+		var tr := int(round(tc.r * 255.0))
+		var tg := int(round(tc.g * 255.0))
+		var tb := int(round(tc.b * 255.0))
+		for lz in range(bh):
+			var dst_row := ((min_z + lz) * dim + min_x) * 4
+			var src_row := lz * bw
+			for lx in range(bw):
+				var f := buf_a[src_row + lx]
+				if f < 0.08:
+					continue
+				# Crisp anti-aliased inner-edge ribbon near f=0.62 (two adjacent nations draw parallel crisp lines!)
+				var edge := clampf(1.0 - absf(f - 0.62) / 0.11, 0.0, 1.0)
+				edge = edge * edge * (3.0 - 2.0 * edge)
+				var inner := 0.0
+				if f > 0.64 and f < 0.94:
+					var ti := clampf((f - 0.64) / 0.10, 0.0, 1.0)
+					var to := 1.0 - clampf((f - 0.78) / 0.16, 0.0, 1.0)
+					inner = ti * to * 0.24
+				var a := maxf(edge * 0.92, inner)
+				var ab := int(round(clampf(a, 0.0, 1.0) * 255.0))
+				var oi := dst_row + lx * 4
+				if ab > rgba[oi + 3]:
+					rgba[oi + 0] = tr
+					rgba[oi + 1] = tg
+					rgba[oi + 2] = tb
+					rgba[oi + 3] = ab
+
+	var img := Image.create_from_data(dim, dim, false, Image.FORMAT_RGBA8, rgba)
+	return ImageTexture.create_from_image(img)
 
 func _make_grass_tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()

@@ -72,7 +72,23 @@ func emit_dust(pos: Vector3, count: int = 5, scale_mul: float = 1.0) -> void:
 		mi.visible = true
 		mi.position = pos + Vector3(cos(ang) * 0.4, 0.2, sin(ang) * 0.4)
 		mi.scale = Vector3.ONE * (0.55 * scale_mul)
-		_active.append({"node": mi, "kind": 1, "vel": vel, "life": 0.48 + randf() * 0.24, "max_life": 0.62, "s_mul": scale_mul})
+		var mat := mi.material_override as StandardMaterial3D
+		if mat != null:
+			mat.albedo_color = Color(0.76, 0.68, 0.54, 0.62)
+		_active.append({"node": mi, "kind": 1, "vel": vel, "life": 0.48 + randf() * 0.24, "max_life": 0.62, "s_mul": scale_mul, "base_a": 0.62})
+
+func emit_smoke(pos: Vector3) -> void:
+	if _free_dust.is_empty():
+		return
+	var mi: MeshInstance3D = _free_dust.pop_back()
+	var vel := Vector3(randf_range(0.4, 1.1), randf_range(2.2, 3.0), randf_range(-0.3, 0.4))
+	mi.visible = true
+	mi.position = pos
+	mi.scale = Vector3.ONE * 0.85
+	var mat := mi.material_override as StandardMaterial3D
+	if mat != null:
+		mat.albedo_color = Color(0.84, 0.82, 0.78, 0.34)
+	_active.append({"node": mi, "kind": 2, "vel": vel, "life": 3.4, "max_life": 3.4, "s_mul": 2.2, "base_a": 0.34})
 
 func step(delta: float) -> void:
 	var i := _active.size() - 1
@@ -91,10 +107,17 @@ func step(delta: float) -> void:
 			p["life"] = life
 			var vel: Vector3 = p["vel"]
 			var t := 1.0 - (life / float(p["max_life"]))
-			if int(p["kind"]) == 0:
+			var kind := int(p["kind"])
+			if kind == 0:
 				vel.y -= 13.5 * delta
 				mi.position += vel * delta
 				mi.scale = Vector3.ONE * maxf(0.12, (1.0 - t) * 1.15)
+			elif kind == 2:
+				mi.position += vel * delta
+				mi.scale = Vector3.ONE * lerpf(0.85, 2.8, t)
+				var mat := mi.material_override as StandardMaterial3D
+				if mat != null:
+					mat.albedo_color.a = (1.0 - t) * float(p.get("base_a", 0.34))
 			else:
 				vel *= maxf(0.0, 1.0 - 2.4 * delta)
 				mi.position += vel * delta
@@ -102,6 +125,6 @@ func step(delta: float) -> void:
 				mi.scale = Vector3.ONE * (lerpf(0.55, 2.0, t) * sm)
 				var mat := mi.material_override as StandardMaterial3D
 				if mat != null:
-					mat.albedo_color.a = (1.0 - t) * 0.62
+					mat.albedo_color.a = (1.0 - t) * float(p.get("base_a", 0.62))
 			p["vel"] = vel
 		i -= 1

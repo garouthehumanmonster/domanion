@@ -4,6 +4,12 @@ extends CanvasLayer
 signal train_requested(arch_id: int)
 signal build_requested(type_id: int)
 signal minimap_clicked(world_x: float, world_z: float)
+signal play_requested()
+signal resume_requested()
+signal restart_requested()
+signal toggle_edge_scroll_requested()
+signal toggle_audio_requested()
+signal quit_requested()
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -23,6 +29,14 @@ var _sel_panel: PanelContainer
 var _sel_title: Label
 var _sel_body: Label
 var _sel_hp: ProgressBar
+
+var _title_overlay: Control
+var _pause_overlay: Control
+var _pause_edge_btn: Button
+var _pause_audio_btn: Button
+var _end_overlay: Control
+var _end_title: Label
+var _end_sub: Label
 
 var _minimap_tex_full: ImageTexture
 var _minimap_tex_tac: ImageTexture
@@ -239,6 +253,108 @@ func _ready() -> void:
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
 		build_row.add_child(b)
+
+	_build_overlays()
+
+func _make_modal_panel(title_text: String, title_col: Color) -> Array:
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.04, 0.05, 0.56)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.visible = false
+	add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.add_child(center)
+
+	var pstyle := _slate_style.duplicate() as StyleBoxFlat
+	pstyle.content_margin_left = 28; pstyle.content_margin_right = 28
+	pstyle.content_margin_top = 22; pstyle.content_margin_bottom = 22
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", pstyle)
+	panel.custom_minimum_size = Vector2(320, 0)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	var tl := Label.new()
+	tl.text = title_text
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.add_theme_font_size_override("font_size", 24)
+	tl.add_theme_color_override("font_color", title_col)
+	vb.add_child(tl)
+	return [bg, vb, tl]
+
+func _build_overlays() -> void:
+	var t_arr := _make_modal_panel("DOMINION 2026", Color(0.98, 0.84, 0.42))
+	_title_overlay = t_arr[0]
+	var t_vb: VBoxContainer = t_arr[1]
+	var t_sub := Label.new()
+	t_sub.text = "Stylized RTS Vertical Slice"
+	t_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t_sub.add_theme_font_size_override("font_size", 13)
+	t_sub.add_theme_color_override("font_color", Color(0.84, 0.84, 0.78))
+	t_vb.add_child(t_sub)
+	var play_b := _make_btn("Play Skirmish")
+	play_b.pressed.connect(func(): play_requested.emit())
+	t_vb.add_child(play_b)
+	var quit_tb := _make_btn("Quit")
+	quit_tb.pressed.connect(func(): quit_requested.emit())
+	t_vb.add_child(quit_tb)
+
+	var p_arr := _make_modal_panel("PAUSED", Color(0.96, 0.86, 0.56))
+	_pause_overlay = p_arr[0]
+	var p_vb: VBoxContainer = p_arr[1]
+	var res_b := _make_btn("Resume")
+	res_b.pressed.connect(func(): resume_requested.emit())
+	p_vb.add_child(res_b)
+	var rst_b := _make_btn("Restart Skirmish")
+	rst_b.pressed.connect(func(): restart_requested.emit())
+	p_vb.add_child(rst_b)
+	_pause_edge_btn = _make_btn("Edge-Scroll: ON")
+	_pause_edge_btn.pressed.connect(func(): toggle_edge_scroll_requested.emit())
+	p_vb.add_child(_pause_edge_btn)
+	_pause_audio_btn = _make_btn("Audio: ON")
+	_pause_audio_btn.pressed.connect(func(): toggle_audio_requested.emit())
+	p_vb.add_child(_pause_audio_btn)
+	var q_pb := _make_btn("Quit")
+	q_pb.pressed.connect(func(): quit_requested.emit())
+	p_vb.add_child(q_pb)
+
+	var e_arr := _make_modal_panel("VICTORY", Color(0.98, 0.84, 0.36))
+	_end_overlay = e_arr[0]
+	var e_vb: VBoxContainer = e_arr[1]
+	_end_title = e_arr[2]
+	_end_sub = Label.new()
+	_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_sub.add_theme_font_size_override("font_size", 13)
+	_end_sub.add_theme_color_override("font_color", Color(0.90, 0.88, 0.82))
+	e_vb.add_child(_end_sub)
+	var again_b := _make_btn("Play Again")
+	again_b.pressed.connect(func(): restart_requested.emit())
+	e_vb.add_child(again_b)
+	var q_eb := _make_btn("Quit")
+	q_eb.pressed.connect(func(): quit_requested.emit())
+	e_vb.add_child(q_eb)
+
+func set_title_visible(vis: bool) -> void:
+	_title_overlay.visible = vis
+
+func set_pause_visible(vis: bool, edge_on: bool, audio_on: bool) -> void:
+	_pause_overlay.visible = vis
+	_pause_edge_btn.text = "Edge-Scroll: %s" % ("ON" if edge_on else "OFF")
+	_pause_audio_btn.text = "Audio: %s" % ("ON" if audio_on else "OFF")
+
+func show_end_screen(victory: bool) -> void:
+	_end_overlay.visible = true
+	_end_title.text = "VICTORY" if victory else "DEFEAT"
+	_end_title.add_theme_color_override("font_color", Color(0.98, 0.84, 0.32) if victory else Color(0.92, 0.32, 0.28))
+	_end_sub.text = "All enemy capitals have fallen." if victory else "Your capital has fallen."
+
+func hide_end_screen() -> void:
+	_end_overlay.visible = false
 
 func _make_btn(txt: String) -> Button:
 	var b := Button.new()

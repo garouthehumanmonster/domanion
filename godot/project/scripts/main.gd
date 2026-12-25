@@ -42,6 +42,13 @@ var build_ghost_type: int = -1
 var build_ghost_node: Node3D = null
 var ghost_mat: StandardMaterial3D
 var terr_bytes: PackedByteArray = PackedByteArray()
+var last_bldg_count: int = -1
+var smoke_timer: float = 0.0
+var is_title_mode: bool = false
+var is_paused: bool = false
+var is_game_over: bool = false
+var user_audio_on: bool = true
+var shot_muted: bool = false
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
@@ -74,11 +81,13 @@ func _ready() -> void:
 	tac_center = sum_p * 0.25
 
 	edge_scroll_enabled = shot_path.is_empty()
+	shot_muted = (not shot_path.is_empty()) or args.has("--verify")
+	is_title_mode = shot_path.is_empty() and (not args.has("--verify"))
 
 	vfx = VfxPool.new()
 	add_child(vfx)
 	sfx = SfxManager.new()
-	sfx.muted = (not shot_path.is_empty()) or args.has("--verify")
+	sfx.muted = shot_muted
 	add_child(sfx)
 
 	hud = RtsHud.new()
@@ -86,7 +95,14 @@ func _ready() -> void:
 	hud.train_requested.connect(_on_train_requested)
 	hud.build_requested.connect(_on_build_requested)
 	hud.minimap_clicked.connect(_on_minimap_clicked)
+	hud.play_requested.connect(_on_play_requested)
+	hud.resume_requested.connect(_on_resume_requested)
+	hud.restart_requested.connect(_on_restart_requested)
+	hud.toggle_edge_scroll_requested.connect(_on_toggle_edge_scroll)
+	hud.toggle_audio_requested.connect(_on_toggle_audio)
+	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
+	hud.set_title_visible(is_title_mode)
 
 	ghost_mat = StandardMaterial3D.new()
 	ghost_mat.albedo_color = Color(0.45, 0.92, 0.48, 0.50)
@@ -119,9 +135,14 @@ func _ready() -> void:
 		cam_yaw = 0.36
 	start_msec = Time.get_ticks_msec()
 
+	# Pre-seed gentle chimney smoke wisps so city feels alive on frame 1
+	for sp in [Vector3(14.5, 6.2, 22.0), Vector3(-17.0, 5.8, -13.0), Vector3(-19.5, 7.6, 5.5)]:
+		var wp := Vector3(plaza_xz.x + sp.x, sim.sample_height(plaza_xz.x + sp.x, plaza_xz.y + sp.z) + sp.y, plaza_xz.y + sp.z)
+		vfx.emit_smoke(wp)
+
 	if pre_ticks > 0:
 		sim.step_ticks(pre_ticks)
-		_refresh_territory()
+		_refresh_territory(true)
 
 	if args.has("--select-demo"):
 		var packed := sim.get_entities_packed()
@@ -155,13 +176,60 @@ func _ready() -> void:
 		if shot_path.is_empty():
 			get_tree().quit(0 if parity_ok else 1)
 
-func _refresh_territory() -> void:
+func _refresh_territory(force: bool = false) -> void:
+	var bc := sim.get_building_count()
+	if not force and bc == last_bldg_count and terr_bytes.size() == 512 * 512:
+		return
+	last_bldg_count = bc
 	terr_bytes = sim.get_territory_grid(512)
 	if terr_bytes.size() == 512 * 512:
-		var img := Image.create_from_data(512, 512, false, Image.FORMAT_R8, terr_bytes)
-		var tex := ImageTexture.create_from_image(img)
-		world_builder.set_territory_texture(tex)
+		var smooth_tex := world_builder.build_smooth_border_texture(terr_bytes, 512)
+		world_builder.set_territory_texture(smooth_tex)
 		hud.bake_minimap(sim, terr_bytes, tac_center, 960.0)
+
+func _on_play_requested() -> void:
+	is_title_mode = false
+	hud.set_title_visible(false)
+	sfx.play_ui("click")
+
+func _on_resume_requested() -> void:
+	is_paused = false
+	hud.set_pause_visible(false, edge_scroll_enabled, user_audio_on)
+	sfx.play_ui("click")
+
+func _on_restart_requested() -> void:
+	get_tree().reload_current_scene()
+
+func _on_toggle_edge_scroll() -> void:
+	edge_scroll_enabled = not edge_scroll_enabled
+	hud.set_pause_visible(is_paused, edge_scroll_enabled, user_audio_on)
+	sfx.play_ui("click")
+
+func _on_toggle_audio() -> void:
+	user_audio_on = not user_audio_on
+	sfx.muted = shot_muted or (not user_audio_on)
+	hud.set_pause_visible(is_paused, edge_scroll_enabled, user_audio_on)
+	sfx.play_ui("click")
+
+func _check_victory_defeat() -> void:
+	if is_title_mode or is_game_over:
+		return
+	var bp := sim.get_buildings_packed()
+	var p0_caps := 0
+	var enemy_caps := 0
+	for i in range(bp.size() / 8):
+		var off := i * 8
+		if int(bp[off + 3]) == 0:
+			if int(bp[off + 4]) == 0:
+				p0_caps += 1
+			else:
+				enemy_caps += 1
+	if p0_caps == 0:
+		is_game_over = true
+		hud.show_end_screen(false)
+	elif enemy_caps == 0:
+		is_game_over = true
+		hud.show_end_screen(true)
 
 func _build_ping_ring() -> void:
 	ping_mesh = MeshInstance3D.new()
@@ -250,6 +318,20 @@ func _on_minimap_clicked(wx: float, wz: float) -> void:
 func _process(delta: float) -> void:
 	if sim == null:
 		return
+	if is_title_mode:
+		cam_yaw += 0.14 * delta
+		_sync_camera()
+		vfx.step(delta)
+		smoke_timer += delta
+		if smoke_timer >= 1.6:
+			smoke_timer = 0.0
+			for sp in [Vector3(14.5, 6.2, 22.0), Vector3(-17.0, 5.8, -13.0), Vector3(-19.5, 7.6, 5.5)]:
+				var wx: float = plaza_xz.x + sp.x
+				var wz: float = plaza_xz.y + sp.z
+				vfx.emit_smoke(Vector3(wx, sim.sample_height(wx, wz) + sp.y, wz))
+		return
+	if is_paused or is_game_over:
+		return
 	_update_camera_input(delta)
 	sim.step(delta)
 	_sync_buildings()
@@ -258,6 +340,13 @@ func _process(delta: float) -> void:
 	unit_view.sync_units(self, sim, selected_handles, vfx, delta, sfx)
 	unit_view.sync_projectiles(self, sim, vfx, delta, sfx)
 	vfx.step(delta)
+	smoke_timer += delta
+	if smoke_timer >= 1.6:
+		smoke_timer = 0.0
+		for sp in [Vector3(14.5, 6.2, 22.0), Vector3(-17.0, 5.8, -13.0), Vector3(-19.5, 7.6, 5.5)]:
+			var wx: float = plaza_xz.x + sp.x
+			var wz: float = plaza_xz.y + sp.z
+			vfx.emit_smoke(Vector3(wx, sim.sample_height(wx, wz) + sp.y, wz))
 
 	if build_ghost_node != null:
 		var mpos := get_viewport().get_mouse_position()
@@ -286,8 +375,9 @@ func _process(delta: float) -> void:
 	if frame_num % 6 == 0:
 		hud.update_selection(selected_handles, packed, handles)
 		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
-	if frame_num > 0 and frame_num % 60 == 0:
-		_refresh_territory()
+	if frame_num > 0 and frame_num % 20 == 0:
+		_refresh_territory(false)
+		_check_victory_defeat()
 
 	frame_num += 1
 	if not shot_path.is_empty() and frame_num >= shot_frame:
@@ -345,9 +435,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				focus_z = plaza_xz.y - 6.5
 				_sync_camera()
 			KEY_ESCAPE:
-				_cancel_build_ghost()
-				selected_handles.clear()
-				hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
+				if is_title_mode or is_game_over:
+					return
+				if build_ghost_type >= 0 or not selected_handles.is_empty():
+					_cancel_build_ghost()
+					selected_handles.clear()
+					hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
+				else:
+					is_paused = not is_paused
+					hud.set_pause_visible(is_paused, edge_scroll_enabled, user_audio_on)
+				return
+		if is_title_mode or is_paused or is_game_over:
+			return
+		match event.keycode:
 			KEY_Q: _on_train_requested(8)
 			KEY_W: _on_train_requested(0)
 			KEY_E: _on_train_requested(1)
@@ -357,6 +457,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_2: _on_build_requested(7)
 			KEY_3: _on_build_requested(5)
 			KEY_4: _on_build_requested(10)
+		return
+
+	if is_title_mode or is_paused or is_game_over:
 		return
 
 	if event is InputEventMouseMotion:

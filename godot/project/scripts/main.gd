@@ -132,10 +132,16 @@ func _ready() -> void:
 	hud.group_select_requested.connect(func(gi: int): _select_group(gi, false))
 	hud.stance_requested.connect(_on_stance_requested)
 	hud.stop_requested.connect(_on_stop_requested)
+	hud.diplomacy_requested.connect(_on_diplomacy_requested)
+	hud.tribute_requested.connect(_on_tribute_requested)
+	hud.graphics_preset_requested.connect(_on_graphics_preset)
+	hud.music_vol_requested.connect(func(v: float): sfx.music_gain = v)
+	hud.sfx_vol_requested.connect(func(v: float): sfx.sfx_gain = v)
 	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
 	hud.set_title_visible(is_title_mode)
 	hud.set_tech_drawer_visible(args.has("--open-tech"))
+	hud.set_diplo_visible(args.has("--open-diplo"))
 	hud.refresh_command_tooltips(sim)
 
 	ghost_mat = StandardMaterial3D.new()
@@ -230,6 +236,16 @@ func _ready() -> void:
 	if args.has("--soak-test"):
 		var s_ok := _run_soak_10min()
 		get_tree().quit(0 if s_ok else 1)
+		return
+
+	if args.has("--m4-test"):
+		var m4_ok := _run_m4_gates()
+		get_tree().quit(0 if m4_ok else 1)
+		return
+
+	if args.has("--m2-test"):
+		var m2_ok := _run_m2_gates()
+		get_tree().quit(0 if m2_ok else 1)
 		return
 
 	if args.has("--m1-test"):
@@ -346,10 +362,13 @@ func _select_building(bi: int) -> void:
 		sel_ring_bldg.position = Vector3(info[0], info[1] + 0.16, info[2])
 		sel_ring_bldg.scale = Vector3(rsc, 0.35, rsc)
 		sel_ring_bldg.visible = true
-	if bldg_rally_map.has(selected_bldg_key) and rally_flag_node != null:
-		var rp: Vector2 = bldg_rally_map[selected_bldg_key]
-		rally_flag_node.position = Vector3(rp.x, sim.sample_height(rp.x, rp.y), rp.y)
-		rally_flag_node.visible = true
+	if rally_flag_node != null:
+		if bldg_rally_map.has(selected_bldg_key):
+			var rp: Vector2 = bldg_rally_map[selected_bldg_key]
+			rally_flag_node.position = Vector3(rp.x, sim.sample_height(rp.x, rp.y), rp.y)
+			rally_flag_node.visible = true
+		else:
+			rally_flag_node.visible = false
 	hud.update_building_selection(info, bldg_rally_map.has(selected_bldg_key))
 
 func _clear_building_selection() -> void:
@@ -438,12 +457,13 @@ func _select_group(gi: int, allow_snap: bool = true) -> void:
 	hud.update_control_groups(control_groups)
 	if pruned.is_empty():
 		return
+	_clear_building_selection()
 	selected_handles.clear()
 	var sum_p := Vector2.ZERO
 	for h in pruned:
 		selected_handles[h] = true
 		sum_p += pos_map[h]
-	hud.update_selection(selected_handles, packed, handles)
+	hud.update_selection(selected_handles, packed, handles, active_stance)
 	var now := Time.get_ticks_msec()
 	if allow_snap and last_group_tap_idx == gi and (now - last_group_tap_ms) < 420:
 		var c := sum_p / float(pruned.size())
@@ -467,6 +487,12 @@ func _on_play_requested(players: int, difficulty: int, seed_val: int) -> void:
 	focus_z = plaza_xz.y - 6.5
 	cam_yaw = 0.36
 	selected_handles.clear()
+	_clear_building_selection()
+	bldg_rally_map.clear()
+	city_cycle_idx = 0
+	rally_point = Vector2(-1.0, -1.0)
+	if rally_flag_node != null:
+		rally_flag_node.visible = false
 	prev_p0_handles.clear()
 	control_groups = [[], [], [], [], []]
 	hud.update_control_groups(control_groups)
@@ -513,12 +539,15 @@ func _check_victory_defeat() -> void:
 				p0_caps += 1
 			else:
 				enemy_caps += 1
-	if p0_caps == 0:
+	if p0_caps == 0 or enemy_caps == 0:
 		is_game_over = true
-		hud.show_end_screen(false)
-	elif enemy_caps == 0:
-		is_game_over = true
-		hud.show_end_screen(true)
+		var secs := maxi(int(sim.get_tick()) / 20, 0)
+		var fnames := ["Rome", "Cobalt", "Emerald", "Gold"]
+		var lines: Array[String] = ["Match Time: %02d:%02d" % [secs / 60, secs % 60], ""]
+		for p in range(4):
+			var st := sim.get_match_stats_packed(p)
+			lines.append("%s — Score:%d  Age %d  Cities:%d  Units:%d" % [fnames[p], st[0], st[1] + 1, st[2], st[4]])
+		hud.show_end_screen(enemy_caps == 0, "\n".join(lines))
 
 func _build_ping_ring() -> void:
 	ping_mesh = MeshInstance3D.new()
@@ -582,8 +611,17 @@ func _sync_buildings() -> void:
 		var mnode = entry["mesh"]
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
-			var sy := base_sc if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))
+			var age_mul := 1.0
+			if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 10):
+				age_mul = 1.0 + float(mini(last_known_age, 3)) * 0.06
+			var sy := (base_sc * age_mul) if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))
 			(mnode as Node3D).scale = Vector3(base_sc, sy, base_sc)
+		# Damaged building smoke (<60% HP) & fire embers (<30% HP)
+		if completed != 0 and hp_ratio < 0.60 and hp_ratio > 0.001 and (owner_id == 0 or _fow_at(bx, bz) >= 2):
+			if randf() < 0.08:
+				vfx.emit_smoke(Vector3(bx + randf_range(-2.2, 2.2), by + 5.5, bz + randf_range(-2.2, 2.2)))
+			if hp_ratio < 0.30 and randf() < 0.14:
+				vfx.emit_sparks(Vector3(bx + randf_range(-2.0, 2.0), by + 4.8, bz + randf_range(-2.0, 2.0)), 2)
 		var hp_bar: MeshInstance3D = entry["hp_bar"]
 		if hp_ratio < 0.985 and hp_ratio > 0.001:
 			hp_bar.visible = true
@@ -646,10 +684,11 @@ func _on_jump_idle_citizen() -> void:
 	var off := pick * 10
 	focus_x = packed[off]
 	focus_z = packed[off + 2]
+	_clear_building_selection()
 	selected_handles.clear()
 	selected_handles[handles[pick]] = true
 	_sync_camera()
-	hud.update_selection(selected_handles, packed, handles)
+	hud.update_selection(selected_handles, packed, handles, active_stance)
 	sfx.play_ui("click")
 
 func _cancel_build_ghost() -> void:
@@ -741,32 +780,28 @@ func _process(delta: float) -> void:
 	hud.update_train_queues(sim.get_train_queues_packed(0))
 	hud.update_alarm_state(cur_rates[16] != 0)
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
-	# Send newly spawned P0 units to nearest per-building Rally Point or global Rally Point
+	# Route each newly spawned P0 unit individually to its nearest building rally point or global rally
 	if rally_point.x >= 0.0 or not bldg_rally_map.is_empty():
-		var new_arr := PackedInt64Array()
-		var spawn_sum := Vector2.ZERO
 		for i in range(handles.size()):
 			var h := handles[i]
 			var off := i * 10
 			if int(packed[off + 6]) == 0 and int(packed[off + 5]) < 100 and int(packed[off + 5]) != 8:
 				if not prev_p0_handles.has(h):
-					new_arr.append(h)
-					spawn_sum += Vector2(packed[off], packed[off + 2])
+					var sp := Vector2(packed[off], packed[off + 2])
+					var dst_rp := rally_point
+					var best_bd2 := 1600.0
+					for bk in bldg_rally_map.keys():
+						if not bldg_map.has(bk):
+							continue
+						var br: Node3D = bldg_map[bk]["root"]
+						var d2 := sp.distance_squared_to(Vector2(br.position.x, br.position.z))
+						if d2 < best_bd2:
+							best_bd2 = d2
+							dst_rp = bldg_rally_map[bk]
+					if dst_rp.x >= 0.0:
+						var one := PackedInt64Array([h])
+						sim.issue_move(one, dst_rp.x, dst_rp.y, true)
 				prev_p0_handles[h] = true
-		if new_arr.size() > 0:
-			var sc := spawn_sum / float(new_arr.size())
-			var dst_rp := rally_point
-			var best_bd2 := 1600.0
-			for bk in bldg_rally_map.keys():
-				if not bldg_map.has(bk):
-					continue
-				var br: Node3D = bldg_map[bk]["root"]
-				var d2 := sc.distance_squared_to(Vector2(br.position.x, br.position.z))
-				if d2 < best_bd2:
-					best_bd2 = d2
-					dst_rp = bldg_rally_map[bk]
-			if dst_rp.x >= 0.0:
-				_issue_ranked_move(new_arr, dst_rp.x, dst_rp.y, true)
 	if cur_rates[12] > last_alert_tick:
 		last_alert_tick = cur_rates[12]
 		last_alert_pos = Vector2(float(cur_rates[13]), float(cur_rates[14]))
@@ -795,7 +830,10 @@ func _process(delta: float) -> void:
 		if grp_changed:
 			hud.update_control_groups(control_groups)
 		_refresh_fow(false)
+	var recent_combat := (sim.get_projectile_count() > 0) or (last_alert_ms > 0 and (Time.get_ticks_msec() - last_alert_ms) < 10000)
+	sfx.update_music_state(delta, recent_combat)
 	if frame_num % 6 == 0:
+		hud.update_diplomacy(sim, 4)
 		var idle_c := 0
 		for i in range(handles.size()):
 			var off := i * 10
@@ -805,7 +843,8 @@ func _process(delta: float) -> void:
 		hud.update_tech_drawer(sim, cur_res[8], sim.get_tech_mask(0))
 		if selected_bldg_idx >= 0:
 			var binfo := sim.get_building_info(selected_bldg_idx)
-			if binfo.size() >= 14:
+			var bkey_now := ("%d_%d_%d_%d" % [int(binfo[3]), int(binfo[4]), int(round(binfo[0])), int(round(binfo[2]))]) if binfo.size() >= 14 else ""
+			if binfo.size() >= 14 and bkey_now == selected_bldg_key:
 				hud.update_building_selection(binfo, bldg_rally_map.has(selected_bldg_key))
 			else:
 				_clear_building_selection()
@@ -903,6 +942,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V: _on_build_requested(7)
 			KEY_B: _on_build_requested(5)
 			KEY_N: _on_build_requested(10)
+			KEY_M: _on_build_requested(0)
+			KEY_U: _on_build_requested(6)
+			KEY_J: _on_build_requested(18)
+			KEY_K: _on_build_requested(8)
+			KEY_O: _on_build_requested(14)
+			KEY_P: _on_build_requested(12)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 				var gi := int(event.keycode - KEY_1)
 				if event.ctrl_pressed:
@@ -919,6 +964,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_PERIOD: _on_jump_idle_citizen()
 			KEY_H: _on_jump_alert()
 			KEY_TAB: hud.toggle_tech_drawer()
+			KEY_I: hud.toggle_diplo_panel()
 			KEY_L: _on_town_alarm_requested()
 			KEY_A:
 				if not selected_handles.is_empty():
@@ -1001,16 +1047,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			if selected_bldg_idx >= 0:
 				var binfo_r := sim.get_building_info(selected_bldg_idx)
-				if binfo_r.size() >= 14 and int(binfo_r[4]) == 0:
+				var bkey_r := ("%d_%d_%d_%d" % [int(binfo_r[3]), int(binfo_r[4]), int(round(binfo_r[0])), int(round(binfo_r[2]))]) if binfo_r.size() >= 14 else ""
+				if binfo_r.size() >= 14 and bkey_r == selected_bldg_key and int(binfo_r[4]) == 0:
 					var hit_r = _pick_ground(event.position)
 					if hit_r != null:
 						var hv_r: Vector3 = hit_r
 						bldg_rally_map[selected_bldg_key] = Vector2(hv_r.x, hv_r.z)
-						_set_rally_point(hv_r.x, hv_r.z)
+						if rally_flag_node != null:
+							rally_flag_node.position = Vector3(hv_r.x, sim.sample_height(hv_r.x, hv_r.z), hv_r.z)
+							rally_flag_node.visible = true
 						_spawn_ping(hv_r, Color(0.98, 0.84, 0.30, 0.92))
 						sfx.play_ui("order")
 						hud.show_toast("Building Rally Point set", false)
 						hud.update_building_selection(binfo_r, true)
+				elif bkey_r != selected_bldg_key:
+					_clear_building_selection()
 			elif not selected_handles.is_empty():
 				var hit = _pick_ground(event.position)
 				if hit != null:
@@ -1149,6 +1200,74 @@ func _pick_enemy_handle(hv: Vector3) -> int:
 		if dx * dx + dz * dz < 144.0:
 			return sim.get_building_handle(bi)
 	return 0
+
+func _on_diplomacy_requested(target_p: int, new_status: int) -> void:
+	if sim.issue_diplomacy(0, target_p, new_status):
+		hud.show_toast("Treaty updated: %s" % ("Peace" if new_status == 1 else "War"), false)
+		sfx.play_ui("click")
+		hud.update_diplomacy(sim, 4)
+
+func _on_tribute_requested(target_p: int) -> void:
+	if sim.issue_tribute(0, target_p, 0):
+		hud.show_toast("Sent 100 Food tribute", false)
+		sfx.play_ui("order")
+	else:
+		hud.show_toast("Cannot send tribute", true)
+
+func _on_graphics_preset(level: int) -> void:
+	var sun := get_node_or_null("Sun") as DirectionalLight3D
+	if sun != null:
+		sun.shadow_enabled = (level >= 1)
+	var grass := find_child("Grass*", true, false) as Node3D
+	if grass != null:
+		grass.visible = (level >= 2)
+	var gnames := ["Low", "Medium", "High"]
+	hud.show_toast("Graphics: %s" % gnames[clampi(level, 0, 2)], false)
+
+func _run_m4_gates() -> bool:
+	sim.step_ticks(20)
+	var d0 := sim.get_diplomacy_packed(0)
+	var set_ok := sim.issue_diplomacy(0, 1, 1)
+	sim.step_ticks(4)
+	var d1 := sim.get_diplomacy_packed(0)
+	var trib_ok := sim.issue_tribute(0, 1, 0)
+	sim.step_ticks(4)
+	var st0 := sim.get_match_stats_packed(0)
+	var st1 := sim.get_match_stats_packed(1)
+	var ok := (d0[1] == 0) and set_ok and (d1[1] == 1) and trib_ok and (st0[0] > 0) and (st1[2] >= 1)
+	print("M4_GATES_OK=%s diplo=%d->%d trib=%s p0_score=%d p1_cities=%d" % [
+		str(ok), d0[1], d1[1], str(trib_ok), st0[0], st1[2]
+	])
+	return ok
+
+func _run_m2_gates() -> bool:
+	sim.step_ticks(20)
+	var s0 := sim.get_match_stats_packed(0)
+	var t0 := sim.get_territory_grid(512)
+	var c0 := 0
+	for b in t0:
+		if b == 1: c0 += 1
+	# Advance resources briefly & research Civic I + found a 2nd City Center to expand national borders!
+	var civ1 := sim.try_issue_research_tech(0, 0)
+	sim.step_ticks(2000)
+	var city_site := Vector2(plaza_xz.x + 120.0, plaza_xz.y + 40.0)
+	if sim.sample_height(city_site.x, city_site.y) < 4.5:
+		city_site = clash_xz
+	var bcity := sim.try_issue_build(0, 0, city_site.x, city_site.y)
+	sim.step_ticks(400)
+	var s1 := sim.get_match_stats_packed(0)
+	var t1 := sim.get_territory_grid(512)
+	var c1 := 0
+	for b in t1:
+		if b == 1: c1 += 1
+	var age_cmd := sim.try_issue_advance_age(0)
+	sim.step_ticks(40)
+	var buniv := sim.try_issue_build(0, 6, plaza_xz.x - 24.0, plaza_xz.y + 16.0)
+	var ok := (s0[2] == 1) and (civ1 == "OK") and (bcity == "OK") and (s1[2] >= 2) and (c1 > c0)
+	print("M2_GATES_OK=%s cities=%d->%d terr_p0=%d->%d civ1='%s' city_cmd='%s' age_cmd='%s' univ_cmd='%s'" % [
+		str(ok), s0[2], s1[2], c0, c1, civ1, bcity, age_cmd, buniv
+	])
+	return ok
 
 func _run_m1_gates() -> bool:
 	sim.step_ticks(20)

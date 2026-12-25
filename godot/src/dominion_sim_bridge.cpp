@@ -795,7 +795,7 @@ PackedFloat32Array DominionSimBridge::get_building_info(int bldg_idx) const {
     const ron::u16 front_arch = (q_cnt > 0u) ? bs.train_queue[b][0] : 0u;
     const auto us = ron::resolve_unit_train_spec(front_arch, world_.game_db());
     const float tot_t = (us.train_ticks > 0u) ? static_cast<float>(us.train_ticks) : 60.0f;
-    arr.resize(15);
+    arr.resize(14);
     arr.set(0, sb.x); arr.set(1, wy); arr.set(2, sb.z);
     arr.set(3, static_cast<float>(sb.type_id));
     arr.set(4, static_cast<float>(sb.player_id));
@@ -808,7 +808,6 @@ PackedFloat32Array DominionSimBridge::get_building_info(int bldg_idx) const {
     arr.set(11, static_cast<float>(front_arch));
     arr.set(12, static_cast<float>(bs.train_ticks_left[b]));
     arr.set(13, tot_t);
-    arr.set(14, static_cast<float>(bs.mirror_entity[b].raw));
     return arr;
 }
 

@@ -18,6 +18,11 @@ signal town_alarm_requested()
 signal group_select_requested(group_idx: int)
 signal stance_requested(stance_id: int)
 signal stop_requested()
+signal diplomacy_requested(target_player: int, new_status: int)
+signal tribute_requested(target_player: int)
+signal graphics_preset_requested(level: int)
+signal music_vol_requested(vol: float)
+signal sfx_vol_requested(vol: float)
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -48,6 +53,9 @@ var _setup_diff_btn: Button
 var _setup_seed_label: Label
 
 var _tech_panel: PanelContainer
+var _diplo_panel: PanelContainer
+var _diplo_box: VBoxContainer
+var _diplo_btn: Button
 var _age_next_label: Label
 var _age_btn: Button
 var _tech_btns: Dictionary = {} # tech_bit -> Button
@@ -75,6 +83,12 @@ var _title_overlay: Control
 var _pause_overlay: Control
 var _pause_edge_btn: Button
 var _pause_audio_btn: Button
+var _pause_gfx_btn: Button
+var _pause_music_btn: Button
+var _pause_sfx_btn: Button
+var _gfx_level: int = 2
+var _music_level: int = 2
+var _sfx_level: int = 2
 var _end_overlay: Control
 var _end_title: Label
 var _end_sub: Label
@@ -350,8 +364,8 @@ func _ready() -> void:
 	_queue_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_queue_panel.offset_left = -436
 	_queue_panel.offset_right = -14
-	_queue_panel.offset_top = -156
-	_queue_panel.offset_bottom = -104
+	_queue_panel.offset_top = -184
+	_queue_panel.offset_bottom = -132
 	_queue_panel.visible = false
 	add_child(_queue_panel)
 	_queue_box = VBoxContainer.new()
@@ -364,7 +378,7 @@ func _ready() -> void:
 	cmd_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	cmd_panel.offset_left = -466
 	cmd_panel.offset_right = -14
-	cmd_panel.offset_top = -98
+	cmd_panel.offset_top = -126
 	cmd_panel.offset_bottom = -14
 	add_child(cmd_panel)
 
@@ -395,14 +409,104 @@ func _ready() -> void:
 		build_row.add_child(b)
 		_build_btns[tid] = b
 
+	var empire_row := HBoxContainer.new()
+	empire_row.add_theme_constant_override("separation", 5)
+	vbox.add_child(empire_row)
+	for entry in [["[M] City", 0], ["[U] Univ", 6], ["[J] Tmpl", 18], ["[K] Smth", 8], ["[O] Dock", 14], ["[P] Sen", 12]]:
+		var b := _make_btn(String(entry[0]))
+		b.custom_minimum_size = Vector2(0, 22)
+		b.add_theme_font_size_override("font_size", 11)
+		var tid: int = int(entry[1])
+		b.pressed.connect(func(): build_requested.emit(tid))
+		empire_row.add_child(b)
+		_build_btns[tid] = b
+
 	_build_tech_drawer()
+	_build_diplo_panel()
 	_build_overlays()
+
+func _build_diplo_panel() -> void:
+	_diplo_btn = _make_btn("[I] Diplo")
+	_diplo_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_diplo_btn.custom_minimum_size = Vector2(78, 26)
+	_diplo_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_diplo_btn.offset_left = -94
+	_diplo_btn.offset_right = -14
+	_diplo_btn.offset_top = 12
+	_diplo_btn.offset_bottom = 38
+	_diplo_btn.pressed.connect(toggle_diplo_panel)
+	add_child(_diplo_btn)
+
+	_diplo_panel = PanelContainer.new()
+	_diplo_panel.add_theme_stylebox_override("panel", _slate_style)
+	_diplo_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_diplo_panel.offset_left = -356
+	_diplo_panel.offset_right = -14
+	_diplo_panel.offset_top = 46
+	_diplo_panel.custom_minimum_size = Vector2(342, 0)
+	_diplo_panel.visible = false
+	add_child(_diplo_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 5)
+	_diplo_panel.add_child(vb)
+	var hdr := Label.new()
+	hdr.text = "SCOREBOARD & DIPLOMACY"
+	hdr.add_theme_font_size_override("font_size", 12)
+	hdr.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	vb.add_child(hdr)
+	_diplo_box = VBoxContainer.new()
+	_diplo_box.add_theme_constant_override("separation", 4)
+	vb.add_child(_diplo_box)
+
+func toggle_diplo_panel() -> void:
+	_diplo_panel.visible = not _diplo_panel.visible
+
+func set_diplo_visible(vis: bool) -> void:
+	_diplo_panel.visible = vis
+
+func update_diplomacy(sim: DominionSimBridge, active_players: int) -> void:
+	if _diplo_panel == null or not _diplo_panel.visible:
+		return
+	for c in _diplo_box.get_children():
+		c.queue_free()
+	var fnames := ["Rome (You)", "Cobalt", "Emerald", "Gold"]
+	var diplo := sim.get_diplomacy_packed(0)
+	for p in range(mini(active_players, 4)):
+		var st := sim.get_match_stats_packed(p)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var lbl := Label.new()
+		lbl.text = "%s  •  Sc:%d  A%d  C:%d  U:%d" % [fnames[p], st[0], st[1] + 1, st[2], st[4]]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", TEAM_COLORS[p].lightened(0.25))
+		row.add_child(lbl)
+		if p > 0:
+			var d_st := int(diplo[p])
+			var d_btn := _make_btn("Peace" if d_st == 0 else "War")
+			d_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+			d_btn.custom_minimum_size = Vector2(48, 18)
+			d_btn.add_theme_font_size_override("font_size", 10)
+			var target_p := p
+			var next_s := 1 if d_st == 0 else 0
+			d_btn.tooltip_text = "Set status to %s" % ("Peace" if next_s == 1 else "War")
+			d_btn.pressed.connect(func(): diplomacy_requested.emit(target_p, next_s))
+			row.add_child(d_btn)
+			var t_btn := _make_btn("100F")
+			t_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+			t_btn.custom_minimum_size = Vector2(42, 18)
+			t_btn.add_theme_font_size_override("font_size", 10)
+			t_btn.tooltip_text = "Send 100 Food tribute"
+			t_btn.pressed.connect(func(): tribute_requested.emit(target_p))
+			row.add_child(t_btn)
+		_diplo_box.add_child(row)
 
 func _build_tech_drawer() -> void:
 	_tech_panel = PanelContainer.new()
 	_tech_panel.add_theme_stylebox_override("panel", _slate_style)
 	_tech_panel.position = Vector2(14, 86)
-	_tech_panel.custom_minimum_size = Vector2(440, 0)
+	_tech_panel.custom_minimum_size = Vector2(560, 0)
 	_tech_panel.visible = false
 	add_child(_tech_panel)
 
@@ -424,10 +528,30 @@ func _build_tech_drawer() -> void:
 	hdr.add_child(_age_btn)
 
 	var tracks := [
-		["CIVIC", [["Civic I", 0, "City limit +1, +15% border radius"], ["Civic II", 1, "City limit +2, faster build speed"]]],
-		["MILITARY", [["Military I", 4, "+15% unit HP, unlocks stronger army"], ["Military II", 5, "+15% attack damage & armor"]]],
-		["COMMERCE", [["Commerce I", 8, "+50 commerce cap, +15% wealth"], ["Commerce II", 9, "+75 commerce cap, +20% gather"]]],
-		["SCIENCE", [["Science I", 12, "-15% tech cost, +15% line of sight"], ["Science II", 13, "-20% tech & age advance cost"]]],
+		["CIVIC", [
+			["Civic I", 0, "City limit +1, +15% border"],
+			["Civic II", 1, "City limit +2, faster build"],
+			["Civic III", 2, "City limit +3, +20% border"],
+			["Civic IV", 3, "Empire borders max push"],
+		]],
+		["MILITARY", [
+			["Mil I", 4, "+15% HP, stronger army"],
+			["Mil II", 5, "+15% attack & armor"],
+			["Mil III", 6, "+20% siege & range"],
+			["Mil IV", 7, "Elite age war doctrine"],
+		]],
+		["COMMERCE", [
+			["Com I", 8, "+50 cap, +15% wealth"],
+			["Com II", 9, "+75 cap, +20% gather"],
+			["Com III", 10, "+100 cap, +25% trade"],
+			["Com IV", 11, "Global market dominance"],
+		]],
+		["SCIENCE", [
+			["Sci I", 12, "-15% tech cost, +15% LoS"],
+			["Sci II", 13, "-20% tech & age cost"],
+			["Sci III", 14, "-25% research time"],
+			["Sci IV", 15, "Enlightenment mastery"],
+		]],
 	]
 	for tr in tracks:
 		var row := HBoxContainer.new()
@@ -583,6 +707,37 @@ func _build_overlays() -> void:
 	_pause_audio_btn = _make_btn("Audio: ON")
 	_pause_audio_btn.pressed.connect(func(): toggle_audio_requested.emit())
 	p_vb.add_child(_pause_audio_btn)
+	_pause_gfx_btn = _make_btn("Graphics: High")
+	_pause_gfx_btn.pressed.connect(func():
+		_gfx_level = (_gfx_level + 1) % 3
+		var gnames := ["Low", "Medium", "High"]
+		_pause_gfx_btn.text = "Graphics: %s" % gnames[_gfx_level]
+		graphics_preset_requested.emit(_gfx_level)
+	)
+	p_vb.add_child(_pause_gfx_btn)
+	_pause_music_btn = _make_btn("Music: 70%")
+	_pause_music_btn.pressed.connect(func():
+		_music_level = (_music_level + 1) % 3
+		var mvals := [0.0, 0.35, 0.70]
+		_pause_music_btn.text = "Music: %d%%" % int(round(mvals[_music_level] * 100.0))
+		music_vol_requested.emit(mvals[_music_level])
+	)
+	p_vb.add_child(_pause_music_btn)
+	_pause_sfx_btn = _make_btn("SFX: 100%")
+	_pause_sfx_btn.pressed.connect(func():
+		_sfx_level = (_sfx_level + 1) % 3
+		var svals := [0.0, 0.50, 1.0]
+		_pause_sfx_btn.text = "SFX: %d%%" % int(round(svals[_sfx_level] * 100.0))
+		sfx_vol_requested.emit(svals[_sfx_level])
+	)
+	p_vb.add_child(_pause_sfx_btn)
+	var hk := Label.new()
+	hk.text = "Q-T Train • Z-P Build • F/D/G/S Stance • 1-5 Groups • Tab Tech • I Diplo • H City"
+	hk.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hk.add_theme_font_size_override("font_size", 10)
+	hk.add_theme_color_override("font_color", Color(0.76, 0.74, 0.66))
+	p_vb.add_child(hk)
 	var q_pb := _make_btn("Quit")
 	q_pb.pressed.connect(func(): quit_requested.emit())
 	p_vb.add_child(q_pb)
@@ -611,11 +766,14 @@ func set_pause_visible(vis: bool, edge_on: bool, audio_on: bool) -> void:
 	_pause_edge_btn.text = "Edge-Scroll: %s" % ("ON" if edge_on else "OFF")
 	_pause_audio_btn.text = "Audio: %s" % ("ON" if audio_on else "OFF")
 
-func show_end_screen(victory: bool) -> void:
+func show_end_screen(victory: bool, summary_text: String = "") -> void:
 	_end_overlay.visible = true
 	_end_title.text = "VICTORY" if victory else "DEFEAT"
 	_end_title.add_theme_color_override("font_color", Color(0.98, 0.84, 0.32) if victory else Color(0.92, 0.32, 0.28))
-	_end_sub.text = "All enemy capitals have fallen." if victory else "Your capital has fallen."
+	if summary_text.is_empty():
+		_end_sub.text = "All enemy capitals have fallen." if victory else "Your capital has fallen."
+	else:
+		_end_sub.text = summary_text
 
 func hide_end_screen() -> void:
 	_end_overlay.visible = false
@@ -787,12 +945,18 @@ func refresh_command_tooltips(sim: DominionSimBridge) -> void:
 		2: "Long-range siege catapult",
 	}
 	var broles := {
+		0: "Found new City Center — expands national borders & pop cap",
 		1: "Steady Food income & pop",
 		2: "Steady Timber income",
 		3: "Steady Metal income",
-		7: "Trains Infantry, Cavalry, Archers & Catapults",
 		5: "Commerce cap & Wealth income",
+		6: "Knowledge generation & research center",
+		7: "Trains Infantry, Cavalry, Archers & Catapults",
+		8: "Blacksmith / Armor Factory — heavy military tier",
 		10: "Defensive fort tower & territory push",
+		12: "Senate — government seat & civic power",
+		14: "Coastal Dock — naval access & trade",
+		18: "Temple — Taxation Wealth & border push",
 	}
 	for arch_id in _train_btns.keys():
 		var b: Button = _train_btns[arch_id]

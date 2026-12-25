@@ -9,11 +9,29 @@ var muted: bool = false:
 				_amb_player.stop()
 			elif not _amb_player.playing and _amb_player.stream != null:
 				_amb_player.play()
+		if _peace_player != null:
+			if muted:
+				_peace_player.stop()
+				_war_player.stop()
+			elif not _peace_player.playing and _peace_player.stream != null:
+				_peace_player.play()
+				_war_player.play()
+
+var music_gain: float = 0.70:
+	set(v):
+		music_gain = clampf(v, 0.0, 1.0)
+var sfx_gain: float = 1.0:
+	set(v):
+		sfx_gain = clampf(v, 0.0, 1.0)
+		_apply_sfx_gains()
 
 var _streams: Dictionary = {}
 var _ui_player: AudioStreamPlayer
 var _horn_player: AudioStreamPlayer
 var _amb_player: AudioStreamPlayer
+var _peace_player: AudioStreamPlayer
+var _war_player: AudioStreamPlayer
+var _war_blend: float = 0.0
 var _pool: Array[AudioStreamPlayer3D] = []
 var _next_idx: int = 0
 var _last_play_ms: Dictionary = {}
@@ -37,6 +55,27 @@ func _ready() -> void:
 	add_child(_amb_player)
 	if not muted and _amb_player.stream != null:
 		_amb_player.play()
+
+	_peace_player = AudioStreamPlayer.new()
+	_peace_player.volume_db = -14.0
+	var pm := load("res://assets/audio/peace_theme.wav") as AudioStreamWAV
+	if pm != null:
+		pm.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		pm.loop_end = int(pm.get_length() * pm.mix_rate)
+		_peace_player.stream = pm
+	add_child(_peace_player)
+
+	_war_player = AudioStreamPlayer.new()
+	_war_player.volume_db = -80.0
+	var wm := load("res://assets/audio/war_theme.wav") as AudioStreamWAV
+	if wm != null:
+		wm.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wm.loop_end = int(wm.get_length() * wm.mix_rate)
+		_war_player.stream = wm
+	add_child(_war_player)
+	if not muted:
+		if _peace_player.stream != null: _peace_player.play()
+		if _war_player.stream != null: _war_player.play()
 
 	for i in range(10):
 		var p := AudioStreamPlayer3D.new()
@@ -102,3 +141,25 @@ func play_world(name_key: String, world_pos: Vector3, cooldown_ms: int = 90) -> 
 	p.stream = _streams[name_key]
 	p.pitch_scale = randf_range(0.90, 1.12)
 	p.play()
+
+func _apply_sfx_gains() -> void:
+	var db_off := linear_to_db(maxf(sfx_gain, 0.001)) if sfx_gain > 0.001 else -80.0
+	if _ui_player != null: _ui_player.volume_db = -10.5 + db_off
+	if _horn_player != null: _horn_player.volume_db = -12.5 + db_off
+	for p in _pool:
+		p.volume_db = -1.5 + db_off
+
+func update_music_state(delta: float, combat_active: bool) -> void:
+	if _peace_player == null or _war_player == null:
+		return
+	var target := 1.0 if combat_active else 0.0
+	_war_blend = lerpf(_war_blend, target, clampf(delta * 0.65, 0.0, 1.0))
+	if muted or music_gain <= 0.001:
+		_peace_player.volume_db = -80.0
+		_war_player.volume_db = -80.0
+		return
+	var m_db := linear_to_db(music_gain)
+	var pw := maxf(1.0 - _war_blend, 0.001)
+	var ww := maxf(_war_blend, 0.001)
+	_peace_player.volume_db = -14.5 + m_db + linear_to_db(pw) if pw > 0.02 else -80.0
+	_war_player.volume_db = -13.0 + m_db + linear_to_db(ww) if ww > 0.02 else -80.0

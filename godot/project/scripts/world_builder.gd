@@ -634,6 +634,9 @@ func get_building_scene_path(type_id: int, owner_id: int) -> String:
 		7: bname = "building_barracks"
 		8: bname = "building_blacksmith"
 		10: bname = "building_tower_A"
+		12, 13: bname = "building_castle"
+		14: bname = "building_market"
+		15: bname = "building_windmill"
 	return "res://assets/kaykit/buildings/%s/%s_%s.gltf" % [tcol, bname, tcol]
 
 func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector3) -> Dictionary:

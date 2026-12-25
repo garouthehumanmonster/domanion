@@ -123,12 +123,12 @@ func _init() -> void:
 	_hp_quad.size = Vector2(2.15, 0.28)
 
 	_arrow_mesh = BoxMesh.new()
-	_arrow_mesh.size = Vector3(0.09, 0.09, 2.0)
+	_arrow_mesh.size = Vector3(0.14, 0.14, 3.4)
 	_arrow_mat = StandardMaterial3D.new()
-	_arrow_mat.albedo_color = Color(1.0, 0.92, 0.65)
+	_arrow_mat.albedo_color = Color(1.0, 0.96, 0.72)
 	_arrow_mat.emission_enabled = true
-	_arrow_mat.emission = Color(1.0, 0.82, 0.42)
-	_arrow_mat.emission_energy_multiplier = 1.9
+	_arrow_mat.emission = Color(1.0, 0.86, 0.44)
+	_arrow_mat.emission_energy_multiplier = 2.8
 	_arrow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material, alt_hood_mat: Material = null) -> Array[MeshInstance3D]:
@@ -599,6 +599,8 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 			b.position = curr
 			b.rotation.x += 9.0 * delta
 			b.rotation.z += 5.0 * delta
+			if vfx != null and randf() < 0.35:
+				vfx.emit_dust(curr, 1, 0.72)
 			curr_boulder_pos.append(curr)
 			boulder_idx += 1
 		else:
@@ -615,6 +617,8 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 			var dir := curr - prev
 			if dir.length_squared() > 0.001:
 				a.look_at(curr + dir, Vector3.UP)
+			if sfx != null and arrow_idx == 0:
+				sfx.play_world("bow", curr, 180)
 			arrow_idx += 1
 
 	# Dust burst when boulders disappear on ground impact

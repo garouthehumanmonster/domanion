@@ -907,15 +907,17 @@ class _MinimapDrawer extends Control:
 				continue
 			var col: Color = TEAM_COLORS[own]
 			draw_circle(p, 2.3, col)
-		if hud._alert_timer > 0.0:
-			var ap := Vector2((hud._alert_world_pos.x - orig.x) * sx, (hud._alert_world_pos.y - orig.y) * sz)
-			var pulse := fmod(5.0 - hud._alert_timer, 1.0)
-			draw_arc(ap, 4.0 + pulse * 16.0, 0.0, TAU, 24, Color(1.0, 0.25, 0.20, 1.0 - pulse), 2.0)
 		var r := hud._cam_rect_world
 		draw_rect(
 			Rect2((r.position.x - orig.x) * sx, (r.position.y - orig.y) * sz, maxf(10.0, r.size.x * sx), maxf(8.0, r.size.y * sz)),
-			Color(1, 1, 1, 0.94), false, 1.5
+			Color(1, 1, 1, 0.90), false, 1.4
 		)
+		if hud._alert_timer > 0.0:
+			var ap := Vector2((hud._alert_world_pos.x - orig.x) * sx, (hud._alert_world_pos.y - orig.y) * sz)
+			var pulse := fmod(5.0 - hud._alert_timer, 1.0)
+			draw_arc(ap, 5.0 + pulse * 18.0, 0.0, TAU, 28, Color(1.0, 0.16, 0.14, 1.0 - pulse), 3.0)
+			draw_arc(ap, 3.0 + pulse * 12.0, 0.0, TAU, 24, Color(1.0, 0.92, 0.45, (1.0 - pulse) * 0.95), 1.8)
+			draw_circle(ap, 3.2, Color(1.0, 0.20, 0.16, 0.95))
 
 class _MarqueeDrawer extends Control:
 	var hud: RtsHud

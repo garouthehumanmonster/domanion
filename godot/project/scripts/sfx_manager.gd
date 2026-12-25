@@ -12,6 +12,7 @@ var muted: bool = false:
 
 var _streams: Dictionary = {}
 var _ui_player: AudioStreamPlayer
+var _horn_player: AudioStreamPlayer
 var _amb_player: AudioStreamPlayer
 var _pool: Array[AudioStreamPlayer3D] = []
 var _next_idx: int = 0
@@ -19,11 +20,15 @@ var _last_play_ms: Dictionary = {}
 
 func _ready() -> void:
 	_ui_player = AudioStreamPlayer.new()
-	_ui_player.volume_db = -6.0
+	_ui_player.volume_db = -10.5
 	add_child(_ui_player)
 
+	_horn_player = AudioStreamPlayer.new()
+	_horn_player.volume_db = -12.5
+	add_child(_horn_player)
+
 	_amb_player = AudioStreamPlayer.new()
-	_amb_player.volume_db = -18.0
+	_amb_player.volume_db = -20.0
 	var amb := load("res://assets/audio/meadow_ambience.wav") as AudioStreamWAV
 	if amb != null:
 		amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -36,8 +41,8 @@ func _ready() -> void:
 	for i in range(10):
 		var p := AudioStreamPlayer3D.new()
 		p.max_distance = 170.0
-		p.unit_size = 20.0
-		p.volume_db = -6.0
+		p.unit_size = 28.0
+		p.volume_db = -1.5
 		add_child(p)
 		_pool.append(p)
 
@@ -67,9 +72,9 @@ func play_ui(name_key: String) -> void:
 func play_alert() -> void:
 	if muted or not _streams.has("horn"):
 		return
-	_ui_player.stream = _streams["horn"]
-	_ui_player.pitch_scale = 0.98
-	_ui_player.play()
+	_horn_player.stream = _streams["horn"]
+	_horn_player.pitch_scale = 0.96
+	_horn_player.play()
 
 func play_fanfare() -> void:
 	if muted or not _streams.has("fanfare"):

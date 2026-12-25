@@ -645,10 +645,29 @@ func _process(delta: float) -> void:
 		last_alert_pos = Vector2(float(cur_rates[13]), float(cur_rates[14]))
 		hud.trigger_alert(last_alert_pos.x, last_alert_pos.y)
 		var now_ms := Time.get_ticks_msec()
-		if now_ms - last_alert_ms > 6000:
+		if last_alert_ms == 0 or (now_ms - last_alert_ms) > 25000:
 			last_alert_ms = now_ms
 			sfx.play_alert()
-			hud.show_toast("Under Attack! Press [H]", true)
+	if frame_num % 10 == 0:
+		# Live-prune dead handles from all control groups so [1]xN always matches living units
+		var alive_map := {}
+		for h in handles:
+			alive_map[h] = true
+		var grp_changed := false
+		for gi in range(control_groups.size()):
+			var g: Array = control_groups[gi]
+			if g.is_empty():
+				continue
+			var ng: Array = []
+			for h in g:
+				if alive_map.has(h):
+					ng.append(h)
+			if ng.size() != g.size():
+				control_groups[gi] = ng
+				grp_changed = true
+		if grp_changed:
+			hud.update_control_groups(control_groups)
+		_refresh_fow(false)
 	if frame_num % 6 == 0:
 		var idle_c := 0
 		for i in range(handles.size()):
@@ -659,8 +678,6 @@ func _process(delta: float) -> void:
 		hud.update_tech_drawer(sim, cur_res[8], sim.get_tech_mask(0))
 		hud.update_selection(selected_handles, packed, handles)
 		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
-	if frame_num > 0 and frame_num % 10 == 0:
-		_refresh_fow(false)
 	if frame_num > 0 and frame_num % 20 == 0:
 		world_builder.sync_resource_nodes(self, sim)
 		_refresh_territory(false)

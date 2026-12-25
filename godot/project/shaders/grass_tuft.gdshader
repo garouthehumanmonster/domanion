@@ -3,8 +3,8 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 
 uniform float u_wind_strength = 0.16;
 uniform float u_wind_speed = 1.55;
-uniform vec3 u_root_color : source_color = vec3(0.13, 0.28, 0.072);
-uniform vec3 u_tip_color  : source_color = vec3(0.33, 0.51, 0.135);
+uniform vec3 u_root_color = vec3(0.15, 0.31, 0.080);
+uniform vec3 u_tip_color  = vec3(0.32, 0.49, 0.13);
 
 varying float v_height;
 varying float v_tint;

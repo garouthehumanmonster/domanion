@@ -2,8 +2,8 @@ class_name UnitView
 extends RefCounted
 
 const TEAM_COLORS := [
-	Color(0.78, 0.16, 0.15), # P0 Imperial Crimson
-	Color(0.16, 0.38, 0.82), # P1 Cobalt Blue
+	Color(0.80, 0.17, 0.16), # P0 Imperial Crimson
+	Color(0.17, 0.40, 0.85), # P1 Cobalt Blue
 	Color(0.18, 0.62, 0.28), # P2 Emerald
 	Color(0.86, 0.66, 0.16), # P3 Gold
 ]
@@ -29,17 +29,35 @@ var _hp_quad: QuadMesh
 var _wheel_mesh: CylinderMesh
 var _wood_mat: StandardMaterial3D
 var _iron_mat: StandardMaterial3D
+var _horse_coat_mat: StandardMaterial3D
+var _horse_mane_mat: StandardMaterial3D
+var _rogue_leather_mat: StandardMaterial3D
+var _flash_mat: StandardMaterial3D
 var _arrow_mesh: BoxMesh
 var _arrow_mat: StandardMaterial3D
 var _boulder_scene: PackedScene
 
-var _units: Dictionary = {} # handle -> Dict{root, model, ap, cur_anim, hp_bar, hp_mat, sel_ring, arch, owner, cat_arm}
-var _proj_nodes: Array[MeshInstance3D] = []
+var _units: Dictionary = {} # handle -> Dict
+var _dying: Array[Dictionary] = []
+var _proj_arrows: Array[MeshInstance3D] = []
+var _proj_boulders: Array[Node3D] = []
+var _prev_boulder_pos: Array[Vector3] = []
 
 func _init() -> void:
 	for k in CHAR_PATHS.keys():
 		_scenes[k] = load(CHAR_PATHS[k]) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
+
+	var rogue_tex := load("res://assets/kaykit/characters/rogue_leather_texture.png") as Texture2D
+	if rogue_tex != null:
+		_rogue_leather_mat = StandardMaterial3D.new()
+		_rogue_leather_mat.albedo_texture = rogue_tex
+		_rogue_leather_mat.roughness = 0.82
+
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.albedo_color = Color(1.0, 0.90, 0.65, 0.52)
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	for c in TEAM_COLORS:
 		var tm := StandardMaterial3D.new()
@@ -54,7 +72,7 @@ func _init() -> void:
 		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		rm.emission_enabled = true
 		rm.emission = c
-		rm.emission_energy_multiplier = 0.35
+		rm.emission_energy_multiplier = 0.32
 		_ring_mats.append(rm)
 
 	_hp_shader = load("res://shaders/hp_bar.gdshader") as Shader
@@ -70,6 +88,12 @@ func _init() -> void:
 	_iron_mat.albedo_color = Color(0.24, 0.24, 0.26)
 	_iron_mat.roughness = 0.55
 	_iron_mat.metallic = 0.65
+	_horse_coat_mat = StandardMaterial3D.new()
+	_horse_coat_mat.albedo_color = Color(0.42, 0.24, 0.13)
+	_horse_coat_mat.roughness = 0.82
+	_horse_mane_mat = StandardMaterial3D.new()
+	_horse_mane_mat.albedo_color = Color(0.14, 0.09, 0.06)
+	_horse_mane_mat.roughness = 0.90
 
 	_sel_ring_mat = StandardMaterial3D.new()
 	_sel_ring_mat.albedo_color = Color(0.98, 0.85, 0.32, 0.92)
@@ -99,30 +123,95 @@ func _init() -> void:
 	_hp_quad.size = Vector2(2.15, 0.28)
 
 	_arrow_mesh = BoxMesh.new()
-	_arrow_mesh.size = Vector3(0.09, 0.09, 1.35)
+	_arrow_mesh.size = Vector3(0.09, 0.09, 2.0)
 	_arrow_mat = StandardMaterial3D.new()
-	_arrow_mat.albedo_color = Color(0.98, 0.88, 0.58)
+	_arrow_mat.albedo_color = Color(1.0, 0.92, 0.65)
 	_arrow_mat.emission_enabled = true
-	_arrow_mat.emission = Color(0.98, 0.78, 0.36)
-	_arrow_mat.emission_energy_multiplier = 1.4
+	_arrow_mat.emission = Color(1.0, 0.82, 0.42)
+	_arrow_mat.emission_energy_multiplier = 1.9
 	_arrow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material) -> void:
+func _set_parts(root: Node, keep: Array[String], hide_list: Array[String], tint_list: Array[String], team_mat: Material, alt_hood_mat: Material = null) -> Array[MeshInstance3D]:
+	var body_meshes: Array[MeshInstance3D] = []
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := child as MeshInstance3D
 		var nm := mi.name
 		if hide_list.has(nm):
 			mi.visible = false
+			continue
 		elif keep.has(nm):
 			mi.visible = true
 		if tint_list.has(nm):
 			mi.material_override = team_mat
+		elif alt_hood_mat != null and nm == "Rogue_Head_Hooded":
+			mi.material_override = alt_hood_mat
+		if mi.visible:
+			body_meshes.append(mi)
+	return body_meshes
 
 func _find_anim_player(n: Node) -> AnimationPlayer:
 	var found := n.find_children("*", "AnimationPlayer", true, false)
 	if not found.is_empty():
 		return found[0] as AnimationPlayer
 	return null
+
+func _build_stylized_horse(team_mat: Material) -> Node3D:
+	var h := Node3D.new()
+	# Body torso
+	var body := MeshInstance3D.new()
+	var bbox := BoxMesh.new(); bbox.size = Vector3(1.15, 1.05, 2.75)
+	body.mesh = bbox; body.material_override = _horse_coat_mat
+	body.position = Vector3(0.0, 1.55, 0.0)
+	h.add_child(body)
+	# Team-colored saddlecloth
+	var cloth := MeshInstance3D.new()
+	var cbox := BoxMesh.new(); cbox.size = Vector3(1.24, 0.72, 1.15)
+	cloth.mesh = cbox; cloth.material_override = team_mat
+	cloth.position = Vector3(0.0, 1.66, -0.05)
+	h.add_child(cloth)
+	# Arched neck
+	var neck := MeshInstance3D.new()
+	var nbox := BoxMesh.new(); nbox.size = Vector3(0.62, 1.15, 0.78)
+	neck.mesh = nbox; neck.material_override = _horse_coat_mat
+	neck.position = Vector3(0.0, 2.22, 1.18); neck.rotation.x = 0.42
+	h.add_child(neck)
+	# Head/muzzle
+	var head := MeshInstance3D.new()
+	var hbox := BoxMesh.new(); hbox.size = Vector3(0.56, 0.56, 1.05)
+	head.mesh = hbox; head.material_override = _horse_coat_mat
+	head.position = Vector3(0.0, 2.66, 1.72); head.rotation.x = 0.35
+	h.add_child(head)
+	# Dark mane + tail
+	var mane := MeshInstance3D.new()
+	var mbox := BoxMesh.new(); mbox.size = Vector3(0.24, 0.92, 0.35)
+	mane.mesh = mbox; mane.material_override = _horse_mane_mat
+	mane.position = Vector3(0.0, 2.38, 0.85); mane.rotation.x = 0.42
+	h.add_child(mane)
+	var tail := MeshInstance3D.new()
+	var tbox := BoxMesh.new(); tbox.size = Vector3(0.26, 0.98, 0.28)
+	tail.mesh = tbox; tail.material_override = _horse_mane_mat
+	tail.position = Vector3(0.0, 1.42, -1.52); tail.rotation.x = -0.28
+	h.add_child(tail)
+	# 4 sturdy legs
+	var leg_mesh := BoxMesh.new(); leg_mesh.size = Vector3(0.28, 1.15, 0.30)
+	for lx in [-0.38, 0.38]:
+		for lz in [-0.95, 0.95]:
+			var leg := MeshInstance3D.new()
+			leg.mesh = leg_mesh; leg.material_override = _horse_coat_mat
+			leg.position = Vector3(lx, 0.58, lz)
+			h.add_child(leg)
+	# Tall cavalry lance + pennant on right flank
+	var lance := MeshInstance3D.new()
+	var lc := CylinderMesh.new(); lc.top_radius = 0.04; lc.bottom_radius = 0.08; lc.height = 4.6
+	lance.mesh = lc; lance.material_override = _wood_mat
+	lance.position = Vector3(0.95, 2.65, 1.35); lance.rotation.x = 1.18
+	h.add_child(lance)
+	var pen := MeshInstance3D.new()
+	var pb := BoxMesh.new(); pb.size = Vector3(0.06, 0.48, 0.95)
+	pen.mesh = pb; pen.material_override = team_mat
+	pen.position = Vector3(0.95, 3.22, 2.75); pen.rotation.x = -0.35
+	h.add_child(pen)
+	return h
 
 func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dictionary:
 	var o := clampi(owner_id, 0, 3)
@@ -132,7 +221,6 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var root := Node3D.new()
 	parent.add_child(root)
 
-	# Ground contact AO + crisp faction ring
 	var ao := MeshInstance3D.new()
 	ao.mesh = _ao_mesh
 	ao.material_override = _ao_mat
@@ -160,28 +248,28 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var model: Node3D
 	var ap: AnimationPlayer = null
 	var cat_arm: Node3D = null
+	var body_meshes: Array[MeshInstance3D] = []
 	var sc := 1.40
 
 	if arch == 2:
-		# Mobile wooden field catapult extracted from KayKit turret + arm (stone tower hidden!)
 		var cat_ps := load("res://assets/kaykit/buildings/%s/building_tower_catapult_%s.gltf" % [tdir, tdir]) as PackedScene
 		model = cat_ps.instantiate() as Node3D
 		sc = 4.6
 		for child in model.find_children("*", "MeshInstance3D", true, false):
 			var mi := child as MeshInstance3D
 			if mi.name.begins_with("building_tower_catapult"):
-				# Clear only the stone tower mesh so child turret/arm stay visible
 				mi.mesh = null
 			elif mi.name.begins_with("catapult_turret"):
 				mi.position = Vector3(0.0, 0.19, 0.0)
+				body_meshes.append(mi)
 			elif mi.name.begins_with("catapult_arm"):
 				cat_arm = mi
+				body_meshes.append(mi)
 		ring.scale = Vector3(1.95, 0.35, 1.95)
 		ao.scale = Vector3(2.1, 1.0, 2.1)
 		model.position.y = 0.0
 		model.scale = Vector3.ONE * sc
 		root.add_child(model)
-		# Chunky oak wheels + chassis beam
 		var chassis := MeshInstance3D.new()
 		var cbox := BoxMesh.new()
 		cbox.size = Vector3(2.5, 0.42, 3.2)
@@ -209,25 +297,36 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		model = (_scenes[kind] as PackedScene).instantiate() as Node3D
 		match kind:
 			"knight":
-				if arch == 1 or arch == 10:
-					# Cavalry champion / General hero: heavier scale, 2H sword + badge shield
-					sc = 1.78 if arch == 10 else 1.60
-					_set_parts(model,
+				if arch == 1:
+					# Mounted cavalry knight on stylized warhorse + lance pennant!
+					sc = 1.24
+					body_meshes = _set_parts(model,
+						["1H_Sword", "Badge_Shield", "Knight_Cape", "Knight_Helmet"],
+						["2H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
+						["Knight_Cape", "Badge_Shield"],
+						team_mat)
+					var horse := _build_stylized_horse(team_mat)
+					root.add_child(horse)
+					model.position = Vector3(0.0, 1.62, -0.05)
+					ring.scale = Vector3(1.58, 0.35, 1.58)
+					ao.scale = Vector3(1.75, 1.0, 1.75)
+				elif arch == 10:
+					sc = 1.78
+					body_meshes = _set_parts(model,
 						["2H_Sword", "Badge_Shield", "Knight_Cape", "Knight_Helmet"],
 						["1H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
 						["Knight_Cape", "Badge_Shield"],
 						team_mat)
-					if arch == 10:
-						var flag_ps := load("res://assets/kaykit/props/flag_%s.gltf" % tdir) as PackedScene
-						if flag_ps != null:
-							var fl := flag_ps.instantiate() as Node3D
-							fl.position = Vector3(0.45, 0.0, -0.55)
-							fl.scale = Vector3.ONE * 7.5
-							root.add_child(fl)
+					var flag_ps := load("res://assets/kaykit/props/flag_%s.gltf" % tdir) as PackedScene
+					if flag_ps != null:
+						var fl := flag_ps.instantiate() as Node3D
+						fl.position = Vector3(0.45, 0.0, -0.55)
+						fl.scale = Vector3.ONE * 7.8
+						root.add_child(fl)
+					ring.scale = Vector3(1.30, 0.35, 1.30)
 				else:
-					# Standard line Infantry: 1H sword + rectangle shield + team cape
 					sc = 1.38
-					_set_parts(model,
+					body_meshes = _set_parts(model,
 						["1H_Sword", "Rectangle_Shield", "Knight_Cape", "Knight_Helmet"],
 						["1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Round_Shield", "Spike_Shield"],
 						["Knight_Cape", "Rectangle_Shield"],
@@ -235,48 +334,46 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			"rogue":
 				sc = 1.34
 				if arch == 3:
-					_set_parts(model,
+					body_meshes = _set_parts(model,
 						["2H_Crossbow", "Rogue_Cape"],
 						["Knife", "Knife_Offhand", "1H_Crossbow", "Throwable"],
 						["Rogue_Cape"],
-						team_mat)
+						team_mat,
+						_rogue_leather_mat)
 				else:
-					_set_parts(model,
+					body_meshes = _set_parts(model,
 						["Knife", "Rogue_Cape"],
 						["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Throwable"],
 						["Rogue_Cape"],
-						team_mat)
+						team_mat,
+						_rogue_leather_mat)
 			"barbarian":
 				if arch == 8:
-					# Worker/Citizen: simple axe, no hat/shield, team cape
 					sc = 1.24
-					_set_parts(model,
+					body_meshes = _set_parts(model,
 						["1H_Axe", "Barbarian_Cape"],
 						["1H_Axe_Offhand", "2H_Axe", "Barbarian_Round_Shield", "Mug", "Barbarian_Hat"],
 						["Barbarian_Cape"],
 						team_mat)
 				else:
 					sc = 1.56 if arch == 11 else 1.46
-					_set_parts(model,
+					body_meshes = _set_parts(model,
 						["2H_Axe" if arch == 11 else "1H_Axe", "Barbarian_Cape", "Barbarian_Hat"],
 						["1H_Axe_Offhand", "Mug", "1H_Axe" if arch == 11 else "2H_Axe"],
 						["Barbarian_Cape", "Barbarian_Round_Shield"],
 						team_mat)
 			"mage":
 				sc = 1.34
-				_set_parts(model,
+				body_meshes = _set_parts(model,
 					["2H_Staff", "Mage_Cape"],
 					["Spellbook", "Spellbook_open", "1H_Wand", "Mage_Hat"],
 					["Mage_Cape"],
 					team_mat)
 
-		if arch == 1 or arch == 10:
-			ring.scale = Vector3(1.22, 0.35, 1.22)
 		model.scale = Vector3.ONE * sc
 		root.add_child(model)
 		ap = _find_anim_player(model)
 		if ap != null:
-			# Ensure Idle & locomotion loop cleanly
 			for lname in ["Idle", "Running_A", "Walking_A", "1H_Melee_Attack_Slice_Diagonal", "2H_Melee_Attack_Chop", "2H_Ranged_Shooting", "Interact"]:
 				if ap.has_animation(lname):
 					ap.get_animation(lname).loop_mode = Animation.LOOP_LINEAR
@@ -287,7 +384,6 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 				ap.play("Idle")
 				ap.seek(phase * ap.get_animation("Idle").length, true)
 
-	# Crisp single-quad billboard HP bar (zero z-fighting, hidden at full health)
 	var hp_mat := ShaderMaterial.new()
 	hp_mat.shader = _hp_shader
 	hp_mat.set_shader_parameter("u_hp", 1.0)
@@ -295,7 +391,8 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var hp_bar := MeshInstance3D.new()
 	hp_bar.mesh = _hp_quad
 	hp_bar.material_override = hp_mat
-	hp_bar.position = Vector3(0.0, 4.1 if arch == 2 else (sc * 2.55 + 0.55), 0.0)
+	var bar_y := 4.3 if arch == 2 else (5.2 if arch == 1 else (sc * 2.55 + 0.55))
+	hp_bar.position = Vector3(0.0, bar_y, 0.0)
 	hp_bar.visible = false
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hp_bar)
@@ -307,10 +404,16 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"cur_anim": "Idle",
 		"hp_bar": hp_bar,
 		"hp_mat": hp_mat,
+		"ring": ring,
 		"sel_ring": sel_ring,
+		"ao": ao,
 		"arch": arch,
 		"owner": o,
 		"cat_arm": cat_arm,
+		"body_meshes": body_meshes,
+		"prev_hp": 1.0,
+		"flash_t": 0.0,
+		"last_pos": Vector3.ZERO,
 	}
 
 func _pick_anim(arch: int, clip: int) -> String:
@@ -330,7 +433,7 @@ func _pick_anim(arch: int, clip: int) -> String:
 		_:
 			return "Idle"
 
-func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary) -> void:
+func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float) -> void:
 	var packed := sim.get_entities_packed()
 	var handles := sim.get_entity_handles()
 	var count := handles.size()
@@ -351,12 +454,29 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary) ->
 			entry = _units[h]
 		else:
 			entry = _create_unit(parent, h, arch, owner_id)
+			entry["prev_hp"] = hp
 			_units[h] = entry
 
 		var root: Node3D = entry["root"]
 		root.position = pos
-		# KayKit characters face +Z by default; align with sim yaw
 		root.rotation.y = yaw
+		entry["last_pos"] = pos
+
+		# Hit-flash & clash spark trigger
+		var prev_hp: float = float(entry["prev_hp"])
+		if hp < prev_hp - 0.004:
+			entry["flash_t"] = 0.14
+			if vfx != null:
+				vfx.emit_sparks(pos + Vector3(0.0, 1.6, 0.0), 8)
+		entry["prev_hp"] = hp
+
+		var flash_t: float = float(entry["flash_t"])
+		if flash_t > 0.0:
+			flash_t = maxf(0.0, flash_t - delta)
+			entry["flash_t"] = flash_t
+			var overlay: Material = _flash_mat if flash_t > 0.0 else null
+			for mi in entry["body_meshes"]:
+				(mi as MeshInstance3D).material_overlay = overlay
 
 		var sel_ring: MeshInstance3D = entry["sel_ring"]
 		sel_ring.visible = selected.has(h)
@@ -382,31 +502,84 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary) ->
 				entry["cur_anim"] = want
 				ap.play(want, 0.14)
 
+	# Move dead units into death-linger pool (Death_A -> hold 0.8s -> sink 0.6s -> free)
 	for h in _units.keys():
 		if not seen.has(h):
-			(_units[h]["root"] as Node3D).queue_free()
+			var e: Dictionary = _units[h]
 			_units.erase(h)
+			(e["hp_bar"] as MeshInstance3D).visible = false
+			(e["ring"] as MeshInstance3D).visible = false
+			(e["sel_ring"] as MeshInstance3D).visible = false
+			var ap: AnimationPlayer = e["ap"]
+			if ap != null and ap.has_animation("Death_A"):
+				ap.play("Death_A", 0.08)
+			if vfx != null:
+				vfx.emit_dust(e["last_pos"], 4, 0.85)
+			_dying.append({"root": e["root"], "timer": 0.0, "base_y": (e["root"] as Node3D).position.y})
 
-func sync_projectiles(parent: Node3D, sim: DominionSimBridge) -> void:
+	var di := _dying.size() - 1
+	while di >= 0:
+		var d: Dictionary = _dying[di]
+		var t: float = float(d["timer"]) + delta
+		d["timer"] = t
+		var r: Node3D = d["root"]
+		if t > 0.8:
+			var sink_p := clampf((t - 0.8) / 0.6, 0.0, 1.0)
+			r.position.y = float(d["base_y"]) - sink_p * 2.2
+		if t >= 1.4:
+			r.queue_free()
+			_dying.remove_at(di)
+		di -= 1
+
+func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delta: float) -> void:
 	var pp := sim.get_projectiles_packed()
 	var n := pp.size() / 8
-	while _proj_nodes.size() < n:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _arrow_mesh
-		mi.material_override = _arrow_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
-		_proj_nodes.append(mi)
-	for i in range(_proj_nodes.size()):
-		var mi := _proj_nodes[i]
-		if i >= n:
-			mi.visible = false
-			continue
+	var arrow_idx := 0
+	var boulder_idx := 0
+	var curr_boulder_pos: Array[Vector3] = []
+
+	for i in range(n):
 		var off := i * 8
 		var prev := Vector3(pp[off], pp[off + 1], pp[off + 2])
 		var curr := Vector3(pp[off + 3], pp[off + 4], pp[off + 5])
-		mi.visible = true
-		mi.position = curr
-		var dir := curr - prev
-		if dir.length_squared() > 0.001:
-			mi.look_at(curr + dir, Vector3.UP)
+		var kind := int(pp[off + 6])
+		if kind == 1 or kind == 3:
+			while _proj_boulders.size() <= boulder_idx:
+				var bn := (_boulder_scene.instantiate() as Node3D)
+				bn.scale = Vector3.ONE * 4.2
+				parent.add_child(bn)
+				_proj_boulders.append(bn)
+			var b := _proj_boulders[boulder_idx]
+			b.visible = true
+			b.position = curr
+			b.rotation.x += 9.0 * delta
+			b.rotation.z += 5.0 * delta
+			curr_boulder_pos.append(curr)
+			boulder_idx += 1
+		else:
+			while _proj_arrows.size() <= arrow_idx:
+				var mi := MeshInstance3D.new()
+				mi.mesh = _arrow_mesh
+				mi.material_override = _arrow_mat
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				parent.add_child(mi)
+				_proj_arrows.append(mi)
+			var a := _proj_arrows[arrow_idx]
+			a.visible = true
+			a.position = curr
+			var dir := curr - prev
+			if dir.length_squared() > 0.001:
+				a.look_at(curr + dir, Vector3.UP)
+			arrow_idx += 1
+
+	# Dust burst when boulders disappear on ground impact
+	if vfx != null and _prev_boulder_pos.size() > curr_boulder_pos.size():
+		for bi in range(curr_boulder_pos.size(), _prev_boulder_pos.size()):
+			vfx.emit_dust(_prev_boulder_pos[bi], 6, 1.45)
+			vfx.emit_sparks(_prev_boulder_pos[bi], 6)
+	_prev_boulder_pos = curr_boulder_pos
+
+	for i in range(arrow_idx, _proj_arrows.size()):
+		_proj_arrows[i].visible = false
+	for i in range(boulder_idx, _proj_boulders.size()):
+		_proj_boulders[i].visible = false

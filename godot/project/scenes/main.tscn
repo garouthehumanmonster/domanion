@@ -45,7 +45,7 @@ environment = SubResource("Env")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.788, -0.422, 0.448, 0, 0.728, 0.686, -0.616, -0.540, 0.573, 0, 140, 0)
 light_color = Color(1.0, 0.93, 0.80, 1)
-light_energy = 1.85
+light_energy = 1.95
 shadow_enabled = true
 shadow_bias = 0.03
 shadow_normal_bias = 1.4
@@ -59,16 +59,3 @@ transform = Transform3D(1, 0, 0, 0, 0.643, 0.766, 0, -0.766, 0.643, 0, 68, 56)
 fov = 42.0
 near = 0.5
 far = 1500.0
-
-[node name="HUD" type="CanvasLayer" parent="."]
-
-[node name="TopBar" type="PanelContainer" parent="HUD"]
-offset_left = 14.0
-offset_top = 12.0
-offset_right = 680.0
-offset_bottom = 48.0
-
-[node name="StatusLabel" type="Label" parent="HUD/TopBar"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 14
-text = "DOMINION 2026 — Stylized Diorama"

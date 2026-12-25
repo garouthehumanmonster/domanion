@@ -5,12 +5,17 @@ const TEAM_DIRS := ["red", "blue", "green", "yellow"]
 
 var _scene_cache: Dictionary = {}
 var _ao_mat: ShaderMaterial
+var _hp_shader: Shader
+var _hp_quad: QuadMesh
 
 func _init() -> void:
 	_ao_mat = ShaderMaterial.new()
 	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
 	_ao_mat.set_shader_parameter("u_color", Color(0.05, 0.07, 0.03, 0.46))
 	_ao_mat.set_shader_parameter("u_softness", 2.1)
+	_hp_shader = load("res://shaders/hp_bar.gdshader") as Shader
+	_hp_quad = QuadMesh.new()
+	_hp_quad.size = Vector2(3.8, 0.42)
 
 func _load_scene(path: String) -> PackedScene:
 	if _scene_cache.has(path):
@@ -135,8 +140,8 @@ func _make_grass_tuft_mesh() -> ArrayMesh:
 		var dz := sin(ang)
 		var lean_x := -dz * 0.14
 		var lean_z := dx * 0.14
-		var bw := 0.14
-		var bh := 0.50 + float(bi % 2) * 0.16
+		var bw := 0.17
+		var bh := 0.54 + float(bi % 2) * 0.18
 		var v0 := Vector3(-dx * bw, 0.0, -dz * bw)
 		var v1 := Vector3(dx * bw, 0.0, dz * bw)
 		var v2 := Vector3(lean_x, bh, lean_z)
@@ -177,11 +182,11 @@ func _approx_slope_y(sim: DominionSimBridge, x: float, z: float) -> float:
 
 func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
 	var center := (plaza_xz + clash_xz) * 0.5
-	var target_grass := 28000
+	var target_grass := 36000
 	var grass_xforms: Array[Transform3D] = []
 	var idx := 0
-	var span := 196.0
-	while grass_xforms.size() < target_grass and idx < 65000:
+	var span := 280.0
+	while grass_xforms.size() < target_grass and idx < 85000:
 		var rx := center.x + (_hash01(idx * 3 + 1) - 0.5) * span
 		var rz := center.y + (_hash01(idx * 3 + 2) - 0.5) * span
 		var p2 := Vector2(rx, rz)
@@ -227,13 +232,13 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 		Color(0.88, 0.34, 0.26), # poppy red
 		Color(0.86, 0.80, 0.96), # pale lavender
 	]
-	var target_flowers := 2400
+	var target_flowers := 3000
 	var f_xforms: Array[Transform3D] = []
 	var f_cols: Array[Color] = []
 	var fi := 0
-	while f_xforms.size() < target_flowers and fi < 14000:
-		var rx := center.x + (_hash01(fi * 13 + 901) - 0.5) * 165.0
-		var rz := center.y + (_hash01(fi * 17 + 907) - 0.5) * 165.0
+	while f_xforms.size() < target_flowers and fi < 18000:
+		var rx := center.x + (_hash01(fi * 13 + 901) - 0.5) * 240.0
+		var rz := center.y + (_hash01(fi * 17 + 907) - 0.5) * 240.0
 		var p2 := Vector2(rx, rz)
 		fi += 1
 		if p2.distance_to(plaza_xz) < 18.0 or p2.distance_to(barracks_xz) < 12.0:
@@ -318,14 +323,14 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var sc := 7.0 + _hash01(i * 13 + 37) * 4.2
 		if tp.contains("trees_"):
 			sc *= 0.88
-		var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.15, rz), _hash01(i * 5 + 3) * TAU, sc, true)
+		var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.15, rz), _hash01(i * 5 + 3) * TAU, sc, (placed % 2) == 0)
 		if tnode != null:
 			tnode.add_child(make_ao_disc(0.66, 0.06, 0.42))
 		placed += 1
 		if placed >= 95:
 			break
 
-	# Accent rocks around outer slopes and clash flanks
+	# Accent rocks around outer slopes and clash flanks (shadow off for crisp city FPS)
 	for i in range(42):
 		var ang := _hash01(i * 23 + 401) * TAU
 		var rad := 26.0 + _hash01(i * 17 + 419) * 78.0
@@ -339,7 +344,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			continue
 		var rp: String = rock_paths[i % rock_paths.size()]
 		var sc := 4.5 + _hash01(i * 31 + 433) * 4.2
-		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.08, rz), _hash01(i * 3 + 449) * TAU, sc, true)
+		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.08, rz), _hash01(i * 3 + 449) * TAU, sc, false)
 
 	# Rome village courtyard dressing (houses, well, market, tower, props, banners)
 	var village_items := [
@@ -372,8 +377,10 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var wz: float = plaza_xz.y + float(item[2])
 		var hy := sim.sample_height(wx, wz)
 		var sc: float = float(item[4])
-		var n := _spawn_gltf(nat_root, String(item[0]), Vector3(wx, hy - 0.04, wz), float(item[3]), sc, true)
-		if n != null and float(item[5]) > 0.0:
+		var bpath := String(item[0])
+		var is_bldg := bpath.contains("/buildings/")
+		var n := _spawn_gltf(nat_root, bpath, Vector3(wx, hy - 0.04, wz), float(item[3]), sc, is_bldg)
+		if n != null and float(item[5]) > 0.0 and is_bldg:
 			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
 
 	# Small banner posts flanking the clash meadow approach for instant visual framing
@@ -398,55 +405,56 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if tn != null:
 			tn.add_child(make_ao_disc(0.55, 0.03, 0.36))
 
-func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector3) -> Node3D:
+func get_building_scene_path(type_id: int, owner_id: int) -> String:
 	var tcol: String = TEAM_DIRS[clampi(owner_id, 0, 3)]
-	var bname := "building_home_A"
-	var sc := 6.4
-	var ao_r := 1.0
+	var bname := "building_home_B"
 	match type_id:
-		0: # CityCenter
-			bname = "building_castle"
-			sc = 7.2
-			ao_r = 1.45
-		1: # Farm
-			bname = "building_windmill"
-			sc = 6.2
-			ao_r = 0.95
-		2, 16: # LumberCamp / LumberMill
-			bname = "building_lumbermill"
-			sc = 6.0
-			ao_r = 1.0
-		3, 17: # Mine / Smelter
-			bname = "building_mine"
-			sc = 5.8
-			ao_r = 1.15
-		5: # Market
-			bname = "building_market"
-			sc = 6.0
-			ao_r = 1.1
-		6, 18: # University / Temple
-			bname = "building_church"
-			sc = 6.2
-			ao_r = 1.1
-		7: # Barracks
-			bname = "building_barracks"
-			sc = 6.6
-			ao_r = 1.15
-		8: # ArmorFactory
-			bname = "building_blacksmith"
-			sc = 6.2
-			ao_r = 1.0
-		10: # Fort
-			bname = "building_tower_A"
-			sc = 6.4
-			ao_r = 0.85
-		_:
-			bname = "building_home_B"
-			sc = 6.0
-			ao_r = 0.9
+		0: bname = "building_castle"
+		1: bname = "building_windmill"
+		2, 16: bname = "building_lumbermill"
+		3, 17: bname = "building_mine"
+		5: bname = "building_market"
+		6, 18: bname = "building_church"
+		7: bname = "building_barracks"
+		8: bname = "building_blacksmith"
+		10: bname = "building_tower_A"
+	return "res://assets/kaykit/buildings/%s/%s_%s.gltf" % [tcol, bname, tcol]
 
-	var path := "res://assets/kaykit/buildings/%s/%s_%s.gltf" % [tcol, bname, tcol]
-	var n := _spawn_gltf(parent, path, Vector3(pos.x, pos.y - 0.05, pos.z), 0.25 if type_id == 0 else 0.0, sc, true)
-	if n != null:
-		n.add_child(make_ao_disc(ao_r, 0.02, 0.48))
-	return n
+func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector3) -> Dictionary:
+	var sc := 6.0
+	var ao_r := 0.95
+	var hp_y := 10.5
+	match type_id:
+		0: sc = 7.2; ao_r = 1.45; hp_y = 26.0
+		1: sc = 6.2; ao_r = 0.95; hp_y = 10.0
+		2, 16: sc = 6.0; ao_r = 1.0; hp_y = 9.0
+		3, 17: sc = 5.8; ao_r = 1.15; hp_y = 9.0
+		5: sc = 6.0; ao_r = 1.1; hp_y = 8.5
+		6, 18: sc = 6.2; ao_r = 1.1; hp_y = 12.0
+		7: sc = 6.6; ao_r = 1.15; hp_y = 12.5
+		8: sc = 6.2; ao_r = 1.0; hp_y = 8.5
+		10: sc = 6.4; ao_r = 0.85; hp_y = 14.0
+
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, pos.y - 0.05, pos.z)
+	parent.add_child(root)
+
+	var path := get_building_scene_path(type_id, owner_id)
+	var mesh_node := _spawn_gltf(root, path, Vector3.ZERO, 0.25 if type_id == 0 else 0.0, sc, true)
+	if mesh_node != null:
+		mesh_node.add_child(make_ao_disc(ao_r, 0.02, 0.48))
+
+	var hp_mat := ShaderMaterial.new()
+	hp_mat.shader = _hp_shader
+	hp_mat.set_shader_parameter("u_hp", 1.0)
+	var team_cols := [Color(0.86, 0.22, 0.20), Color(0.24, 0.48, 0.92), Color(0.24, 0.72, 0.34), Color(0.92, 0.74, 0.22)]
+	hp_mat.set_shader_parameter("u_fill_color", team_cols[clampi(owner_id, 0, 3)])
+	var hp_bar := MeshInstance3D.new()
+	hp_bar.mesh = _hp_quad
+	hp_bar.material_override = hp_mat
+	hp_bar.position = Vector3(0.0, hp_y, 0.0)
+	hp_bar.visible = false
+	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(hp_bar)
+
+	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": sc}

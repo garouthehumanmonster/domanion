@@ -2,11 +2,12 @@ extends Node3D
 
 @onready var cam_pivot: Node3D = $CameraPivot
 @onready var cam: Camera3D = $CameraPivot/Camera3D
-@onready var status_label: Label = $HUD/TopBar/StatusLabel
 
 var sim: DominionSimBridge
 var world_builder: WorldBuilder
 var unit_view: UnitView
+var vfx: VfxPool
+var hud: RtsHud
 
 var frame_num: int = 0
 var start_msec: int = 0
@@ -14,25 +15,32 @@ var shot_path: String = ""
 var shot_frame: int = 65
 var scene_mode: String = "city"
 var pre_ticks: int = 0
-var cam_dist: float = 64.0
-var cam_yaw: float = 0.42
+var cam_dist: float = 84.0
+var cam_yaw: float = 0.36
 var focus_x: float = 2048.0
 var focus_z: float = 2048.0
 var plaza_xz: Vector2
 var barracks_xz: Vector2
 var clash_xz: Vector2
 
-var bldg_nodes: Array[Node3D] = []
+var bldg_map: Dictionary = {} # key -> Dict{root, mesh, hp_bar, hp_mat, base_scale}
 var selected_handles: Dictionary = {}
+var drag_active: bool = false
+var drag_start: Vector2 = Vector2.ZERO
+var drag_curr: Vector2 = Vector2.ZERO
 var ping_mesh: MeshInstance3D
 var ping_timer: float = 0.0
+
+var build_ghost_type: int = -1
+var build_ghost_node: Node3D = null
+var ghost_mat: StandardMaterial3D
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
 	var theatre_path := ProjectSettings.globalize_path("res://../../assets/compiled/theatres/continent_2026.th26")
 	var ok := sim.init_skirmish(2026001, 4, 0, theatre_path)
 	if not ok:
-		status_label.text = "ERROR: Failed to init DominionSimBridge"
+		push_error("Failed to init DominionSimBridge")
 		return
 
 	var args := OS.get_cmdline_user_args()
@@ -50,6 +58,21 @@ func _ready() -> void:
 	barracks_xz = Vector2(sx + 28.0, sz)
 	clash_xz = Vector2(sx + 88.0, sz + 22.0)
 	sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
+
+	vfx = VfxPool.new()
+	add_child(vfx)
+	hud = RtsHud.new()
+	add_child(hud)
+	hud.train_requested.connect(_on_train_requested)
+	hud.build_requested.connect(_on_build_requested)
+	hud.minimap_clicked.connect(_on_minimap_clicked)
+	hud.set_debug_visible(args.has("--show-fps"))
+	hud.bake_minimap(sim)
+
+	ghost_mat = StandardMaterial3D.new()
+	ghost_mat.albedo_color = Color(0.45, 0.92, 0.48, 0.50)
+	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	world_builder = WorldBuilder.new()
 	unit_view = UnitView.new()
@@ -75,14 +98,17 @@ func _ready() -> void:
 		sim.step_ticks(pre_ticks)
 
 	_sync_camera()
-	unit_view.sync_units(self, sim, selected_handles)
-	unit_view.sync_projectiles(self, sim)
+	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016)
+	unit_view.sync_projectiles(self, sim, vfx, 0.016)
+	hud.update_resources(sim.get_player_resources(0))
+	hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
 
 	if args.has("--verify"):
 		var parity_ok := sim.run_parity_check()
 		sim.step_ticks(20)
-		unit_view.sync_units(self, sim, selected_handles)
-		unit_view.sync_projectiles(self, sim)
+		_sync_buildings()
+		unit_view.sync_units(self, sim, selected_handles, vfx, 0.016)
+		unit_view.sync_projectiles(self, sim, vfx, 0.016)
 		print("GODOT_SMOKE_OK parity=%s tick=%d entities=%d buildings=%d hash=%s" % [
 			str(parity_ok), sim.get_tick(), sim.get_entity_count(), sim.get_building_count(), sim.get_state_hash_hex()
 		])
@@ -106,55 +132,126 @@ func _build_ping_ring() -> void:
 	add_child(ping_mesh)
 
 func _sync_buildings() -> void:
-	if not bldg_nodes.is_empty():
-		return
 	var bp := sim.get_buildings_packed()
 	var bcount := bp.size() / 8
+	var seen := {}
 	for bi in range(bcount):
 		var bo := bi * 8
-		var pos := Vector3(bp[bo], bp[bo + 1], bp[bo + 2])
+		var bx: float = bp[bo]
+		var by: float = bp[bo + 1]
+		var bz: float = bp[bo + 2]
 		var type_id := int(bp[bo + 3])
 		var owner_id := int(bp[bo + 4])
-		var b := world_builder.build_sim_building(self, type_id, owner_id, pos)
-		if b != null:
-			bldg_nodes.append(b)
+		var hp_ratio := clampf(bp[bo + 5], 0.0, 1.0)
+		var completed := int(bp[bo + 6])
+		var progress := clampf(bp[bo + 7], 0.0, 1.0)
+		var key := "%d_%d_%d_%d" % [type_id, owner_id, int(round(bx)), int(round(bz))]
+		seen[key] = true
+		var entry: Dictionary
+		if bldg_map.has(key):
+			entry = bldg_map[key]
+		else:
+			entry = world_builder.build_sim_building(self, type_id, owner_id, Vector3(bx, by, bz))
+			bldg_map[key] = entry
+		var mnode = entry["mesh"]
+		if mnode != null:
+			var base_sc: float = float(entry["base_scale"])
+			var sy := base_sc if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))
+			(mnode as Node3D).scale = Vector3(base_sc, sy, base_sc)
+		var hp_bar: MeshInstance3D = entry["hp_bar"]
+		if hp_ratio < 0.985 and hp_ratio > 0.001:
+			hp_bar.visible = true
+			(entry["hp_mat"] as ShaderMaterial).set_shader_parameter("u_hp", hp_ratio)
+		else:
+			hp_bar.visible = false
+	for k in bldg_map.keys():
+		if not seen.has(k):
+			(bldg_map[k]["root"] as Node3D).queue_free()
+			bldg_map.erase(k)
+
+func _on_train_requested(arch_id: int) -> void:
+	sim.issue_train(0, arch_id)
+
+func _on_build_requested(type_id: int) -> void:
+	_cancel_build_ghost()
+	build_ghost_type = type_id
+	var path := world_builder.get_building_scene_path(type_id, 0)
+	var ps := load(path) as PackedScene
+	if ps != null:
+		build_ghost_node = ps.instantiate() as Node3D
+		build_ghost_node.scale = Vector3.ONE * 6.2
+		for c in build_ghost_node.find_children("*", "MeshInstance3D", true, false):
+			var mi := c as MeshInstance3D
+			mi.material_override = ghost_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(build_ghost_node)
+
+func _cancel_build_ghost() -> void:
+	build_ghost_type = -1
+	if build_ghost_node != null:
+		build_ghost_node.queue_free()
+		build_ghost_node = null
+
+func _on_minimap_clicked(wx: float, wz: float) -> void:
+	focus_x = clampf(wx, 64.0, 4032.0)
+	focus_z = clampf(wz, 64.0, 4032.0)
+	_sync_camera()
 
 func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_update_camera_input(delta)
 	sim.step(delta)
-	unit_view.sync_units(self, sim, selected_handles)
-	unit_view.sync_projectiles(self, sim)
+	_sync_buildings()
+	unit_view.sync_units(self, sim, selected_handles, vfx, delta)
+	unit_view.sync_projectiles(self, sim, vfx, delta)
+	vfx.step(delta)
+
+	if build_ghost_node != null:
+		var mpos := get_viewport().get_mouse_position()
+		var hit = _pick_ground(mpos)
+		if hit != null:
+			var hv: Vector3 = hit
+			build_ghost_node.position = Vector3(hv.x, hv.y, hv.z)
+			build_ghost_node.visible = true
+		else:
+			build_ghost_node.visible = false
+
 	if ping_timer > 0.0:
 		ping_timer = maxf(0.0, ping_timer - delta)
 		var t := ping_timer / 0.45
 		ping_mesh.visible = ping_timer > 0.0
 		var s := lerpf(0.35, 1.35, t)
 		ping_mesh.scale = Vector3(s, 0.3, s)
-	var real_fps := int(round(1000.0 * float(maxi(frame_num, 1)) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
-	status_label.text = "DOMINION 2026 [Godot 4.8 Forward+] | FPS:%d | Tick:%d | Units:%d | Hash:%s" % [
-		real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex().left(12)
-	]
+
+	if frame_num == 15:
+		start_msec = Time.get_ticks_msec()
+	var steady_frames := maxi(frame_num - 15, 1) if frame_num > 15 else maxi(frame_num, 1)
+	var real_fps := int(round(1000.0 * float(steady_frames) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
+	hud.update_resources(sim.get_player_resources(0))
+	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
+	if frame_num % 4 == 0:
+		hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+
 	frame_num += 1
 	if not shot_path.is_empty() and frame_num >= shot_frame:
 		var img := get_viewport().get_texture().get_image()
 		if img != null:
 			img.save_png(shot_path)
-			print("SAVED_SHOT=%s (%dx%d) avg_fps=%d eng_fps=%d tick=%d units=%d" % [
+			print("SAVED_SHOT=%s (%dx%d) avg_fps=%d tick=%d units=%d" % [
 				shot_path, img.get_width(), img.get_height(),
-				real_fps, Engine.get_frames_per_second(), sim.get_tick(), sim.get_entity_count()
+				real_fps, sim.get_tick(), sim.get_entity_count()
 			])
 		get_tree().quit(0)
 
 func _update_camera_input(delta: float) -> void:
 	var dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): dir.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-	if Input.is_key_pressed(KEY_Q): cam_yaw -= 1.15 * delta
-	if Input.is_key_pressed(KEY_E): cam_yaw += 1.15 * delta
+	if Input.is_key_pressed(KEY_UP): dir.y -= 1.0
+	if Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
+	if Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
+	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
+	if Input.is_key_pressed(KEY_Z): cam_yaw -= 1.15 * delta
+	if Input.is_key_pressed(KEY_C): cam_yaw += 1.15 * delta
 	if dir != Vector2.ZERO:
 		dir = dir.normalized() * cam_dist * 0.85 * delta
 		focus_x = clampf(focus_x + dir.x * cos(cam_yaw) + dir.y * sin(cam_yaw), 64.0, 4032.0)
@@ -174,36 +271,102 @@ func _pick_ground(screen_pos: Vector2) -> Variant:
 	return Vector3(hit.x, sim.sample_height(hit.x, hit.z), hit.z)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_F3: hud.toggle_debug()
+			KEY_ESCAPE: _cancel_build_ghost()
+			KEY_Q: _on_train_requested(8)
+			KEY_W: _on_train_requested(0)
+			KEY_E: _on_train_requested(1)
+			KEY_R: _on_train_requested(3)
+			KEY_T: _on_train_requested(2)
+			KEY_1: _on_build_requested(1)
+			KEY_2: _on_build_requested(7)
+			KEY_3: _on_build_requested(5)
+			KEY_4: _on_build_requested(10)
+		return
+
+	if event is InputEventMouseMotion and drag_active:
+		drag_curr = event.position
+		if drag_start.distance_to(drag_curr) >= 6.0:
+			var tl := Vector2(minf(drag_start.x, drag_curr.x), minf(drag_start.y, drag_curr.y))
+			var sz := Vector2(absf(drag_curr.x - drag_start.x), absf(drag_curr.y - drag_start.y))
+			hud.set_marquee(Rect2(tl, sz), true)
+		return
+
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam_dist = clampf(cam_dist * 0.88, 22.0, 220.0)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam_dist = clampf(cam_dist * 1.12, 22.0, 220.0)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			var hit = _pick_ground(event.position)
-			if hit != null:
-				var hv: Vector3 = hit
-				selected_handles.clear()
-				var packed := sim.get_entities_packed()
-				var handles := sim.get_entity_handles()
-				for i in range(handles.size()):
-					var off := i * 10
-					if int(packed[off + 6]) != 0:
-						continue
-					var dx: float = packed[off] - hv.x
-					var dz: float = packed[off + 2] - hv.z
-					if dx * dx + dz * dz < 144.0:
-						selected_handles[handles[i]] = true
-		elif event.button_index == MOUSE_BUTTON_RIGHT and not selected_handles.is_empty():
-			var hit = _pick_ground(event.position)
-			if hit != null:
-				var hv: Vector3 = hit
-				var arr := PackedInt64Array()
-				for h in selected_handles.keys():
-					arr.append(h)
-				sim.issue_move(arr, hv.x, hv.z, true)
-				ping_mesh.position = Vector3(hv.x, hv.y + 0.12, hv.z)
-				ping_timer = 0.45
+			if event.pressed:
+				if build_ghost_type >= 0:
+					var hit = _pick_ground(event.position)
+					if hit != null:
+						var hv: Vector3 = hit
+						sim.issue_build(0, build_ghost_type, hv.x, hv.z)
+						ping_mesh.position = Vector3(hv.x, hv.y + 0.14, hv.z)
+						ping_timer = 0.45
+					_cancel_build_ghost()
+					return
+				drag_active = true
+				drag_start = event.position
+				drag_curr = event.position
+			elif drag_active:
+				drag_active = false
+				hud.set_marquee(Rect2(), false)
+				_finish_select(event.position, event.shift_pressed)
+		elif event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			if build_ghost_type >= 0:
+				_cancel_build_ghost()
+				return
+			if not selected_handles.is_empty():
+				var hit = _pick_ground(event.position)
+				if hit != null:
+					var hv: Vector3 = hit
+					var arr := PackedInt64Array()
+					for h in selected_handles.keys():
+						arr.append(h)
+					sim.issue_move(arr, hv.x, hv.z, true)
+					ping_mesh.position = Vector3(hv.x, hv.y + 0.12, hv.z)
+					ping_timer = 0.45
+
+func _finish_select(end_pos: Vector2, additive: bool) -> void:
+	if not additive:
+		selected_handles.clear()
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	if drag_start.distance_to(end_pos) < 6.0:
+		var hit = _pick_ground(end_pos)
+		if hit == null:
+			return
+		var hv: Vector3 = hit
+		var best_h := -1
+		var best_d2 := 12.25 # 3.5m radius
+		for i in range(handles.size()):
+			var off := i * 10
+			if int(packed[off + 6]) != 0:
+				continue
+			var dx: float = packed[off] - hv.x
+			var dz: float = packed[off + 2] - hv.z
+			var d2 := dx * dx + dz * dz
+			if d2 < best_d2:
+				best_d2 = d2
+				best_h = handles[i]
+		if best_h >= 0:
+			selected_handles[best_h] = true
+	else:
+		var tl := Vector2(minf(drag_start.x, end_pos.x), minf(drag_start.y, end_pos.y))
+		var sz := Vector2(absf(end_pos.x - drag_start.x), absf(end_pos.y - drag_start.y))
+		var box := Rect2(tl, sz)
+		for i in range(handles.size()):
+			var off := i * 10
+			if int(packed[off + 6]) != 0:
+				continue
+			var wp := Vector3(packed[off], packed[off + 1] + 1.0, packed[off + 2])
+			if not cam.is_position_behind(wp) and box.has_point(cam.unproject_position(wp)):
+				selected_handles[handles[i]] = true
 
 func _sync_camera() -> void:
 	var gy := sim.sample_height(focus_x, focus_z)

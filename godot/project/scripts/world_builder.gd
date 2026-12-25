@@ -137,6 +137,13 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	_terrain_mat.set_shader_parameter("u_plaza_center", plaza_xz)
 	_terrain_mat.set_shader_parameter("u_barracks_pos", barracks_xz)
 	_terrain_mat.set_shader_parameter("u_clash_center", clash_xz)
+	for pair in [
+		["u_grass", "grass"], ["u_dirt", "dirt"], ["u_cob", "cobble"],
+		["u_sand", "sand"], ["u_rock", "rock"],
+	]:
+		_terrain_mat.set_shader_parameter(pair[0] + "_alb", load("res://assets/pbr/%s_albedo.jpg" % pair[1]))
+		_terrain_mat.set_shader_parameter(pair[0] + "_nrm", load("res://assets/pbr/%s_normal.jpg" % pair[1]))
+		_terrain_mat.set_shader_parameter(pair[0] + "_rgh", load("res://assets/pbr/%s_rough.jpg" % pair[1]))
 
 	var mi := MeshInstance3D.new()
 	mi.name = "Terrain"
@@ -164,6 +171,7 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	water.mesh = wmesh
 	var wmat := ShaderMaterial.new()
 	wmat.shader = load("res://shaders/water_stylized.gdshader")
+	wmat.set_shader_parameter("u_water_nrm", load("res://assets/pbr/water_normal.png"))
 	water.material_override = wmat
 	water.position = Vector3(2048.0, 0.0, 2048.0)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -346,20 +354,20 @@ func build_smooth_border_texture(terr: PackedByteArray, dim: int = 512) -> Image
 	return ImageTexture.create_from_image(img)
 
 func _make_grass_tuft_mesh() -> ArrayMesh:
-	# Lush 5-blade broad meadow clump (replaces tiny confetti blades!)
+	# Subtle low meadow tuft matching Grass004 (no giant spiky low-poly triangles!)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var blade_count := 3
 	for bi in range(blade_count):
 		var ang := float(bi) * (TAU / float(blade_count)) + 0.18
-		var off_x := cos(ang) * 0.22
-		var off_z := sin(ang) * 0.22
+		var off_x := cos(ang) * 0.16
+		var off_z := sin(ang) * 0.16
 		var dx := -sin(ang)
 		var dz := cos(ang)
-		var lean_x := cos(ang) * 0.36
-		var lean_z := sin(ang) * 0.36
-		var bw := 0.34
-		var bh := 0.72 + float(bi % 3) * 0.14
+		var lean_x := cos(ang) * 0.24
+		var lean_z := sin(ang) * 0.24
+		var bw := 0.18
+		var bh := 0.36 + float(bi % 3) * 0.09
 		var v0 := Vector3(off_x - dx * bw, 0.0, off_z - dz * bw)
 		var v1 := Vector3(off_x + dx * bw, 0.0, off_z + dz * bw)
 		var v2 := Vector3(lean_x, bh, lean_z)
@@ -502,41 +510,138 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 		f_xforms.size(),
 	])
 
+func _make_branching_tree_meshes(species: int) -> Dictionary:
+	# Species 0 = Olive/Oak (wide gnarly canopy), 1 = Maritime Pine (tall umbrella crown), 2 = Italian Cypress (tall slender spire)
+	var st_wood := SurfaceTool.new(); st_wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_leaf := SurfaceTool.new(); st_leaf.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add_cyl := func(p0: Vector3, p1: Vector3, r0: float, r1: float, segs: int):
+		var dir := (p1 - p0)
+		var ln := dir.length()
+		if ln < 0.01: return
+		var up := dir / ln
+		var ref := Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.FORWARD
+		var t1 := up.cross(ref).normalized()
+		var t2 := up.cross(t1).normalized()
+		for i in range(segs):
+			var a0 := TAU * float(i) / float(segs)
+			var a1 := TAU * float(i + 1) / float(segs)
+			var c0 := cos(a0); var s0 := sin(a0)
+			var c1 := cos(a1); var s1 := sin(a1)
+			var v00 := p0 + (t1 * c0 + t2 * s0) * r0
+			var v10 := p0 + (t1 * c1 + t2 * s1) * r0
+			var v01 := p1 + (t1 * c0 + t2 * s0) * r1
+			var v11 := p1 + (t1 * c1 + t2 * s1) * r1
+			var n0 := (t1 * c0 + t2 * s0).normalized()
+			var n1 := (t1 * c1 + t2 * s1).normalized()
+			st_wood.set_normal(n0); st_wood.set_uv(Vector2(float(i)/segs, 0.0)); st_wood.add_vertex(v00)
+			st_wood.set_normal(n1); st_wood.set_uv(Vector2(float(i+1)/segs, 0.0)); st_wood.add_vertex(v10)
+			st_wood.set_normal(n1); st_wood.set_uv(Vector2(float(i+1)/segs, 1.0)); st_wood.add_vertex(v11)
+			st_wood.set_normal(n0); st_wood.set_uv(Vector2(float(i)/segs, 0.0)); st_wood.add_vertex(v00)
+			st_wood.set_normal(n1); st_wood.set_uv(Vector2(float(i+1)/segs, 1.0)); st_wood.add_vertex(v11)
+			st_wood.set_normal(n0); st_wood.set_uv(Vector2(float(i)/segs, 1.0)); st_wood.add_vertex(v01)
+
+	var add_card := func(cpos: Vector3, yaw: float, pitch: float, cw: float, ch: float, crown_center: Vector3):
+		var bs := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+		var rx := bs * Vector3(cw * 0.5, 0.0, 0.0)
+		var ry := bs * Vector3(0.0, ch * 0.5, 0.0)
+		# Spherical canopy normals (SpeedTree trick) so clusters shade as lush 3D volumes!
+		var p00 := cpos - rx - ry; var p10 := cpos + rx - ry
+		var p01 := cpos - rx + ry; var p11 := cpos + rx + ry
+		var n00 := (p00 - crown_center + Vector3(0.0, 0.8, 0.0)).normalized()
+		var n10 := (p10 - crown_center + Vector3(0.0, 0.8, 0.0)).normalized()
+		var n01 := (p01 - crown_center + Vector3(0.0, 0.8, 0.0)).normalized()
+		var n11 := (p11 - crown_center + Vector3(0.0, 0.8, 0.0)).normalized()
+		st_leaf.set_normal(n00); st_leaf.set_uv(Vector2(0, 1)); st_leaf.add_vertex(p00)
+		st_leaf.set_normal(n10); st_leaf.set_uv(Vector2(1, 1)); st_leaf.add_vertex(p10)
+		st_leaf.set_normal(n11); st_leaf.set_uv(Vector2(1, 0)); st_leaf.add_vertex(p11)
+		st_leaf.set_normal(n00); st_leaf.set_uv(Vector2(0, 1)); st_leaf.add_vertex(p00)
+		st_leaf.set_normal(n11); st_leaf.set_uv(Vector2(1, 0)); st_leaf.add_vertex(p11)
+		st_leaf.set_normal(n01); st_leaf.set_uv(Vector2(0, 0)); st_leaf.add_vertex(p01)
+
+	if species == 0: # Olive / Mediterranean Oak (broad rounded dense crown)
+		var cc := Vector3(0.0, 5.1, 0.0)
+		add_cyl.call(Vector3(0, -0.35, 0), Vector3(0.18, 2.7, 0.1), 0.62, 0.36, 7)
+		var b_tips := [Vector3(2.1, 4.9, 0.6), Vector3(-2.0, 4.7, 1.2), Vector3(-0.6, 5.2, -2.0), Vector3(1.1, 5.7, -0.5)]
+		for ti in range(b_tips.size()):
+			var tp: Vector3 = b_tips[ti]
+			add_cyl.call(Vector3(0.15, 2.5, 0.08), tp, 0.25, 0.10, 5)
+			for ci in range(3):
+				var yaw := float(ti * 3 + ci) * 1.05
+				add_card.call(tp + Vector3(cos(yaw)*0.45, 0.25 + float(ci % 2)*0.45, sin(yaw)*0.45), yaw, -0.45 + float(ci)*0.45, 4.6, 4.2, cc)
+		add_card.call(Vector3(0.0, 5.9, 0.0), 0.2, 1.05, 5.6, 5.2, cc)
+		add_card.call(Vector3(0.0, 6.2, 0.0), 1.75, 1.15, 5.2, 4.8, cc)
+		add_card.call(Vector3(0.0, 5.4, 0.0), 0.9, 0.15, 5.0, 4.2, cc)
+	elif species == 1: # Tall Umbrella Maritime Pine (wide layered flat crown!)
+		var cc := Vector3(0.0, 8.2, 0.0)
+		add_cyl.call(Vector3(0, -0.35, 0), Vector3(0.28, 5.8, -0.15), 0.54, 0.30, 7)
+		add_cyl.call(Vector3(0.28, 5.7, -0.15), Vector3(0.0, 8.3, 0.0), 0.30, 0.14, 6)
+		for bi in range(6):
+			var ba := TAU * float(bi) / 6.0 + 0.3
+			var tip := Vector3(cos(ba)*2.7, 7.9 + float(bi % 2)*0.6, sin(ba)*2.7)
+			add_cyl.call(Vector3(0.1, 6.2, -0.05), tip, 0.18, 0.08, 5)
+			add_card.call(tip + Vector3(0.0, 0.35, 0.0), ba, 1.25, 5.2, 4.8, cc)
+			add_card.call(tip + Vector3(0.0, 0.75, 0.0), ba + 0.9, -0.35, 4.6, 3.8, cc)
+		add_card.call(Vector3(0.0, 9.0, 0.0), 0.4, 1.45, 6.2, 5.8, cc)
+		add_card.call(Vector3(0.0, 8.6, 0.0), 1.9, 1.35, 5.6, 5.2, cc)
+	else: # Slender Italian Cypress (dense overlapping vertical flame spire)
+		var cc := Vector3(0.0, 5.6, 0.0)
+		add_cyl.call(Vector3(0, -0.35, 0), Vector3(0.0, 9.4, 0.0), 0.40, 0.08, 6)
+		for lv in range(5):
+			var y := 2.6 + float(lv) * 1.55
+			var sz := lerpf(3.4, 1.65, float(lv) / 4.5)
+			for ci in range(3):
+				add_card.call(Vector3(0.0, y, 0.0), float(lv)*0.8 + float(ci)*(TAU/3.0), -0.08, sz, sz * 1.38, cc)
+	return {"wood": st_wood.commit(), "leaf": st_leaf.commit()}
+
 func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> void:
 	var nat_root := Node3D.new()
 	nat_root.name = "NatureAndProps"
 	parent.add_child(nat_root)
 
-	var tree_paths := [
-		"res://assets/kaykit/nature/tree_single_A.gltf",
-		"res://assets/kaykit/nature/tree_single_B.gltf",
-		"res://assets/kaykit/nature/trees_A_medium.gltf",
-		"res://assets/kaykit/nature/trees_B_medium.gltf",
-		"res://assets/kaykit/nature/trees_A_large.gltf",
-		"res://assets/kaykit/nature/trees_B_large.gltf",
-	]
 	var rock_paths := [
 		"res://assets/kaykit/nature/rock_single_A.gltf",
 		"res://assets/kaykit/nature/rock_single_B.gltf",
 		"res://assets/kaykit/nature/rock_single_C.gltf",
 		"res://assets/kaykit/nature/rock_single_D.gltf",
 	]
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_texture = load("res://assets/pbr/rock_albedo.jpg")
+	rock_mat.normal_enabled = true
+	rock_mat.normal_texture = load("res://assets/pbr/rock_normal.jpg")
+	rock_mat.roughness_texture = load("res://assets/pbr/rock_rough.jpg")
+	rock_mat.uv1_scale = Vector3(2.0, 2.0, 2.0)
 
-	# Clustered Mediterranean forest groves (3-6 overlapping trees, ±5 deg lean, 3 canopy hue tints + root boulders!)
-	var canopy_tints := [
-		Color(0.24, 0.44, 0.24), # deep cypress pine
-		Color(0.38, 0.50, 0.22), # sunlit Mediterranean olive
-		Color(0.50, 0.48, 0.20), # warm golden-sage oak
-	]
+	var bark_mat := StandardMaterial3D.new()
+	bark_mat.albedo_texture = load("res://assets/pbr/bark_albedo.jpg")
+	bark_mat.normal_enabled = true
+	bark_mat.normal_texture = load("res://assets/pbr/bark_normal.jpg")
+	bark_mat.roughness_texture = load("res://assets/pbr/bark_rough.jpg")
+	bark_mat.uv1_scale = Vector3(2.0, 3.0, 2.0)
+
+	var leaf_shader := load("res://shaders/foliage_real.gdshader") as Shader
+	var leaf_mats: Array[ShaderMaterial] = []
+	for spec in [
+		["leaf_cluster_olive", Vector3(0.92, 0.96, 0.82)],
+		["leaf_cluster_pine", Vector3(0.88, 0.96, 0.82)],
+		["leaf_cluster_cypress", Vector3(0.82, 0.92, 0.80)],
+	]:
+		var lm := ShaderMaterial.new()
+		lm.shader = leaf_shader
+		lm.set_shader_parameter("u_leaf_tex", load("res://assets/pbr/%s.png" % spec[0]))
+		lm.set_shader_parameter("u_tint", spec[1])
+		leaf_mats.append(lm)
+
+	# Collect clustered Mediterranean forest groves (3 real branching alpha-card species, ZERO cones!)
+	var sp_xforms: Array = [[], [], []]
 	var center := (plaza_xz + clash_xz) * 0.5
 	var placed := 0
-	for gi in range(38):
+	for gi in range(44):
 		var g_ang := _hash01(gi * 19 + 11) * TAU
-		var g_rad := 44.0 + _hash01(gi * 23 + 17) * 92.0
+		var g_rad := 42.0 + _hash01(gi * 23 + 17) * 98.0
 		var gx := center.x + cos(g_ang) * g_rad
 		var gz := center.y + sin(g_ang) * g_rad
 		var gp := Vector2(gx, gz)
-		if gp.distance_to(plaza_xz) < 34.0 or gp.distance_to(barracks_xz) < 24.0 or gp.distance_to(clash_xz) < 42.0:
+		if gp.distance_to(plaza_xz) < 33.0 or gp.distance_to(barracks_xz) < 23.0 or gp.distance_to(clash_xz) < 40.0:
 			continue
 		if _is_on_segment(gp, plaza_xz, clash_xz, 13.0):
 			continue
@@ -544,42 +649,87 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if gh < 4.0 or _approx_slope_y(sim, gx, gz) < 0.68:
 			continue
 		var group_n := 3 + int(_hash01(gi * 31 + 3) * 4.0)
-		var g_tint: Color = canopy_tints[gi % canopy_tints.size()]
 		for ti in range(group_n):
 			var ta := _hash01((gi * 17 + ti) * 7 + 5) * TAU
-			var tr := _hash01((gi * 13 + ti) * 11 + 9) * 8.5
+			var tr := _hash01((gi * 13 + ti) * 11 + 9) * 9.5
 			var rx := gx + cos(ta) * tr
 			var rz := gz + sin(ta) * tr
 			var hy := sim.sample_height(rx, rz)
 			if hy < 3.4:
 				continue
-			var tp: String = tree_paths[(gi + ti) % tree_paths.size()]
-			var sc := 6.6 + _hash01((gi * 7 + ti) * 13 + 37) * 5.8
-			if tp.contains("trees_"):
-				sc *= 0.88
-			var tnode := _spawn_gltf(nat_root, tp, Vector3(rx, hy - 0.18, rz), _hash01((gi + ti) * 5 + 3) * TAU, sc, (placed % 2) == 0)
-			if tnode != null:
-				tnode.rotation.x = (_hash01(gi * 29 + ti) - 0.5) * 0.16
-				tnode.rotation.z = (_hash01(gi * 37 + ti) - 0.5) * 0.16
-				# Tint foliage subtly per grove for rich painterly depth instead of identical teal cones!
-				for c in tnode.find_children("*", "MeshInstance3D", true, false):
-					var mi := c as MeshInstance3D
-					if mi.material_override == null and mi.mesh != null:
-						var sm := mi.get_active_material(0)
-						if sm is StandardMaterial3D:
-							var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
-							dup.albedo_color = dup.albedo_color.lerp(g_tint, 0.42)
-							dup.roughness = 0.88
-							mi.material_override = dup
-				tnode.add_child(make_ao_disc(0.72, 0.05, 0.46))
+			var sp_i := (gi + ti) % 3
+			var sc := 1.45 + _hash01((gi * 7 + ti) * 13 + 37) * 0.95
+			var b := Basis(Vector3.UP, _hash01((gi + ti) * 5 + 3) * TAU)
+			b = b.rotated(Vector3.RIGHT, (_hash01(gi * 29 + ti) - 0.5) * 0.12)
+			b = b.scaled(Vector3.ONE * sc)
+			(sp_xforms[sp_i] as Array).append(Transform3D(b, Vector3(rx, hy - 0.15, rz)))
 			placed += 1
-		# Drop 1-2 KayKit boulders tucked around each grove root
 		var rp_g: String = rock_paths[gi % rock_paths.size()]
-		_spawn_gltf(nat_root, rp_g, Vector3(gx + 3.2, gh - 0.12, gz - 2.4), float(gi) * 1.1, 5.2 + _hash01(gi * 41) * 3.4, false)
-		if placed >= 115:
+		var rn := _spawn_gltf(nat_root, rp_g, Vector3(gx + 3.2, gh - 0.12, gz - 2.4), float(gi) * 1.1, 5.2 + _hash01(gi * 41) * 3.4, false)
+		if rn != null:
+			for c in rn.find_children("*", "MeshInstance3D", true, false):
+				(c as MeshInstance3D).material_override = rock_mat
+		if placed >= 135:
 			break
 
-	# Sculpted coastal boulder outcrops along the sweeping beach arc (breaks up compass-smooth shore!)
+	# Also tuck 6 iconic Italian Cypresses right beside Rome's plaza!
+	for cp in [[-22.0, -17.0], [-25.0, 12.0], [-14.0, 24.0], [2.0, -25.0], [25.0, -24.0], [28.0, 22.0]]:
+		var wx: float = plaza_xz.x + float(cp[0])
+		var wz: float = plaza_xz.y + float(cp[1])
+		var b := Basis(Vector3.UP, _hash01(int(wx + wz)) * TAU).scaled(Vector3.ONE * 1.75)
+		(sp_xforms[2] as Array).append(Transform3D(b, Vector3(wx, sim.sample_height(wx, wz) - 0.12, wz)))
+
+	# Instantiate all 3 real tree species via MultiMesh (6 total draw calls for 140+ real trees!)
+	for sp_i in range(3):
+		var list: Array = sp_xforms[sp_i]
+		if list.is_empty():
+			continue
+		var tm := _make_branching_tree_meshes(sp_i)
+		for part in [["wood", bark_mat, true], ["leaf", leaf_mats[sp_i], true]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = tm[part[0]]
+			mm.instance_count = list.size()
+			for i in range(list.size()):
+				mm.set_instance_transform(i, list[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "RealTree_%d_%s" % [sp_i, part[0]]
+			mmi.multimesh = mm
+			mmi.material_override = part[1]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			nat_root.add_child(mmi)
+
+	# Textured golden wheat-row farm plot right next to Rome village!
+	var wheat_mat := StandardMaterial3D.new()
+	wheat_mat.albedo_color = Color(0.76, 0.58, 0.20)
+	wheat_mat.normal_enabled = true
+	wheat_mat.normal_texture = load("res://assets/pbr/dirt_normal.jpg")
+	wheat_mat.roughness = 0.90
+	var field_base := MeshInstance3D.new()
+	var fb_m := BoxMesh.new(); fb_m.size = Vector3(14.0, 0.18, 10.0)
+	field_base.mesh = fb_m
+	var soil_m := StandardMaterial3D.new()
+	soil_m.albedo_texture = load("res://assets/pbr/dirt_albedo.jpg")
+	soil_m.normal_enabled = true
+	soil_m.normal_texture = load("res://assets/pbr/dirt_normal.jpg")
+	soil_m.uv1_scale = Vector3(2.0, 2.0, 2.0)
+	field_base.material_override = soil_m
+	var fwx := plaza_xz.x - 30.0; var fwz := plaza_xz.y - 6.0
+	field_base.position = Vector3(fwx, sim.sample_height(fwx, fwz) + 0.02, fwz)
+	nat_root.add_child(field_base)
+	for ri in range(6):
+		var row_m := MeshInstance3D.new()
+		var rm_b := BoxMesh.new(); rm_b.size = Vector3(12.2, 0.65, 0.85)
+		row_m.mesh = rm_b
+		row_m.material_override = wheat_mat
+		row_m.position = Vector3(0.0, 0.36, -3.7 + float(ri) * 1.48)
+		field_base.add_child(row_m)
+
+	# Sculpted coastal boulder outcrops with real PBR rock material!
+	var apply_rock_mat := func(node: Node3D):
+		if node != null:
+			for c in node.find_children("*", "MeshInstance3D", true, false):
+				(c as MeshInstance3D).material_override = rock_mat
 	var outcrops_placed := 0
 	for si in range(240):
 		var ang := _hash01(si * 43 + 701) * TAU
@@ -591,12 +741,12 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			continue
 		var rp: String = rock_paths[si % rock_paths.size()]
 		var sc := 10.5 + _hash01(si * 53) * 8.0
-		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.35, rz), _hash01(si * 59) * TAU, sc, false)
+		apply_rock_mat.call(_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.35, rz), _hash01(si * 59) * TAU, sc, false))
 		if outcrops_placed % 2 == 0:
 			var rp2: String = rock_paths[(si + 2) % rock_paths.size()]
-			_spawn_gltf(nat_root, rp2, Vector3(rx + 6.5, sim.sample_height(rx + 6.5, rz + 3.0) - 0.30, rz + 3.0), _hash01(si * 67) * TAU, sc * 0.62, false)
+			apply_rock_mat.call(_spawn_gltf(nat_root, rp2, Vector3(rx + 6.5, sim.sample_height(rx + 6.5, rz + 3.0) - 0.30, rz + 3.0), _hash01(si * 67) * TAU, sc * 0.62, false))
 			var rp3: String = rock_paths[(si + 1) % rock_paths.size()]
-			_spawn_gltf(nat_root, rp3, Vector3(rx - 5.2, sim.sample_height(rx - 5.2, rz + 4.5) - 0.28, rz + 4.5), _hash01(si * 73) * TAU, sc * 0.48, false)
+			apply_rock_mat.call(_spawn_gltf(nat_root, rp3, Vector3(rx - 5.2, sim.sample_height(rx - 5.2, rz + 4.5) - 0.28, rz + 4.5), _hash01(si * 73) * TAU, sc * 0.48, false))
 		outcrops_placed += 1
 		if outcrops_placed >= 10:
 			break
@@ -613,7 +763,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			continue
 		var rp: String = rock_paths[i % rock_paths.size()]
 		var sc := (7.0 + _hash01(i * 31) * 5.8) if hy < 5.5 else (4.2 + _hash01(i * 31 + 433) * 3.6)
-		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.14, rz), _hash01(i * 3 + 449) * TAU, sc, false)
+		apply_rock_mat.call(_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.14, rz), _hash01(i * 3 + 449) * TAU, sc, false))
 
 	# Rome village courtyard dressing (houses, well, market, tower, props, banners)
 	var village_items := [
@@ -666,19 +816,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var col := "red" if side < 0.0 else "blue"
 		_spawn_gltf(nat_root, "res://assets/kaykit/props/flag_%s.gltf" % col, Vector3(fx, sim.sample_height(fx, fz), fz), 0.0 if side < 0.0 else PI, 11.0, true)
 
-	# Courtyard trees right around outer ring of Rome village for cozy diorama silhouette
-	var town_trees := [
-		[-25.0, -18.0, 8.2], [-27.0, 14.0, 7.6], [-16.0, 26.0, 8.8],
-		[3.0, -27.0, 7.8], [26.0, -27.0, 8.4], [27.0, 24.0, 7.4],
-	]
-	for ti in range(town_trees.size()):
-		var tt: Array = town_trees[ti]
-		var wx: float = plaza_xz.x + float(tt[0])
-		var wz: float = plaza_xz.y + float(tt[1])
-		var hy := sim.sample_height(wx, wz)
-		var tn := _spawn_gltf(nat_root, tree_paths[ti % 2], Vector3(wx, hy - 0.12, wz), float(ti) * 1.4, float(tt[2]), true)
-		if tn != null:
-			tn.add_child(make_ao_disc(0.55, 0.03, 0.36))
+	# Town courtyard trees already added as real branching Italian Cypresses above!
 
 func get_building_scene_path(type_id: int, owner_id: int) -> String:
 	var tcol: String = TEAM_DIRS[clampi(owner_id, 0, 3)]

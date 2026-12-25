@@ -176,20 +176,30 @@ func _ready() -> void:
 	res_row.add_theme_constant_override("separation", 12)
 	top_bar.add_child(res_row)
 	var res_defs := [
-		["FOOD", Color(0.68, 0.88, 0.42)],
-		["TIMBER", Color(0.84, 0.62, 0.38)],
-		["METAL", Color(0.82, 0.86, 0.92)],
-		["OIL", Color(0.76, 0.70, 0.56)],
-		["WEALTH", Color(0.98, 0.82, 0.32)],
-		["KNOW", Color(0.56, 0.82, 0.98)],
-		["POP", Color(0.95, 0.93, 0.88)],
+		["FOOD", Color(0.68, 0.88, 0.42), "food"],
+		["TIMBER", Color(0.84, 0.62, 0.38), "timber"],
+		["METAL", Color(0.82, 0.86, 0.92), "metal"],
+		["OIL", Color(0.76, 0.70, 0.56), "oil"],
+		["WEALTH", Color(0.98, 0.82, 0.32), "wealth"],
+		["KNOW", Color(0.56, 0.82, 0.98), "know"],
+		["POP", Color(0.95, 0.93, 0.88), "helmet"],
 	]
 	for rd in res_defs:
+		var item_h := HBoxContainer.new()
+		item_h.add_theme_constant_override("separation", 4)
+		var ico := TextureRect.new()
+		ico.texture = load("res://assets/icons/%s.png" % rd[2])
+		ico.custom_minimum_size = Vector2(20, 20)
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		item_h.add_child(ico)
 		var l := Label.new()
-		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_font_size_override("font_size", 12)
 		l.add_theme_color_override("font_color", rd[1])
+		l.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
 		l.text = "%s 0" % rd[0]
-		res_row.add_child(l)
+		item_h.add_child(l)
+		res_row.add_child(item_h)
 		_res_values.append(l)
 
 	var age_bg := PanelContainer.new()
@@ -386,10 +396,10 @@ func _ready() -> void:
 	_queue_panel = PanelContainer.new()
 	_queue_panel.add_theme_stylebox_override("panel", _slate_style)
 	_queue_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_queue_panel.offset_left = -436
+	_queue_panel.offset_left = -506
 	_queue_panel.offset_right = -14
-	_queue_panel.offset_top = -184
-	_queue_panel.offset_bottom = -132
+	_queue_panel.offset_top = -200
+	_queue_panel.offset_bottom = -148
 	_queue_panel.visible = false
 	add_child(_queue_panel)
 	_queue_box = VBoxContainer.new()
@@ -400,9 +410,9 @@ func _ready() -> void:
 	var cmd_panel := PanelContainer.new()
 	cmd_panel.add_theme_stylebox_override("panel", _slate_style)
 	cmd_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cmd_panel.offset_left = -466
+	cmd_panel.offset_left = -536
 	cmd_panel.offset_right = -14
-	cmd_panel.offset_top = -126
+	cmd_panel.offset_top = -142
 	cmd_panel.offset_bottom = -14
 	add_child(cmd_panel)
 
@@ -413,21 +423,21 @@ func _ready() -> void:
 	var train_row := HBoxContainer.new()
 	train_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(train_row)
-	for entry in [["[Q] Cit", 8], ["[W] Inf", 0], ["[E] Cav", 1], ["[R] Bow", 3], ["[T] Cat", 2]]:
-		var b := _make_btn(String(entry[0]), Color(0.84, 0.28, 0.24))
+	for entry in [["[Q] Cit", 8, "food"], ["[W] Inf", 0, "swords"], ["[E] Cav", 1, "helmet"], ["[R] Bow", 3, "swords"], ["[T] Cat", 2, "pyramid"]]:
+		var b := _make_btn(String(entry[0]), Color(0.84, 0.28, 0.24), String(entry[2]))
 		var arch_id: int = int(entry[1])
 		b.pressed.connect(func(): train_requested.emit(arch_id))
 		train_row.add_child(b)
 		_train_btns[arch_id] = b
-	_alarm_btn = _make_btn("[L] Alarm", Color(0.90, 0.56, 0.20))
+	_alarm_btn = _make_btn("[L] Alarm", Color(0.90, 0.56, 0.20), "helmet")
 	_alarm_btn.pressed.connect(func(): town_alarm_requested.emit())
 	train_row.add_child(_alarm_btn)
 
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(build_row)
-	for entry in [["[Z] Farm", 1], ["[X] Lumbr", 2], ["[C] Mine", 3], ["[V] Barr", 7], ["[B] Mkt", 5], ["[N] Towr", 10]]:
-		var b := _make_btn(String(entry[0]), Color(0.86, 0.68, 0.28))
+	for entry in [["[Z] Farm", 1, "food"], ["[X] Lumbr", 2, "timber"], ["[C] Mine", 3, "metal"], ["[V] Barr", 7, "barracks"], ["[B] Mkt", 5, "market"], ["[N] Towr", 10, "helmet"]]:
+		var b := _make_btn(String(entry[0]), Color(0.86, 0.68, 0.28), String(entry[2]))
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
 		build_row.add_child(b)
@@ -436,9 +446,9 @@ func _ready() -> void:
 	var empire_row := HBoxContainer.new()
 	empire_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(empire_row)
-	for entry in [["[M] City", 0], ["[U] Univ", 6], ["[J] Tmpl", 18], ["[K] Smth", 8], ["[O] Dock", 14], ["[P] Sen", 12]]:
-		var b := _make_btn(String(entry[0]), Color(0.32, 0.72, 0.86))
-		b.custom_minimum_size = Vector2(0, 22)
+	for entry in [["[M] City", 0, "temple"], ["[U] Univ", 6, "university"], ["[J] Tmpl", 18, "taj"], ["[K] Smth", 8, "metal"], ["[O] Dock", 14, "galleon"], ["[P] Sen", 12, "know"]]:
+		var b := _make_btn(String(entry[0]), Color(0.32, 0.72, 0.86), String(entry[2]))
+		b.custom_minimum_size = Vector2(0, 24)
 		b.add_theme_font_size_override("font_size", 11)
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
@@ -697,6 +707,18 @@ func _make_modal_panel(title_text: String, title_col: Color) -> Array:
 func _build_overlays() -> void:
 	var t_arr := _make_modal_panel("DOMINION 2026", Color(0.98, 0.84, 0.42))
 	_title_overlay = t_arr[0]
+	var art_bg := TextureRect.new()
+	art_bg.texture = load("res://assets/icons/title_art.png")
+	art_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_title_overlay.add_child(art_bg)
+	_title_overlay.move_child(art_bg, 0)
+	var shade := ColorRect.new()
+	shade.color = Color(0.04, 0.05, 0.07, 0.34)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_title_overlay.add_child(shade)
+	_title_overlay.move_child(shade, 1)
 	var t_vb: VBoxContainer = t_arr[1]
 	var t_sub := Label.new()
 	t_sub.text = "Skirmish Setup"
@@ -825,11 +847,15 @@ func show_end_screen(victory: bool, summary_text: String = "") -> void:
 func hide_end_screen() -> void:
 	_end_overlay.visible = false
 
-func _make_btn(txt: String, accent_col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> Button:
+func _make_btn(txt: String, accent_col: Color = Color(0.0, 0.0, 0.0, 0.0), icon_name: String = "") -> Button:
 	var b := Button.new()
 	b.text = txt
+	if not icon_name.is_empty():
+		b.icon = load("res://assets/icons/%s.png" % icon_name)
+		b.expand_icon = true
+		b.custom_minimum_size = Vector2(74, 26)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_font_size_override("font_size", 11 if not icon_name.is_empty() else 12)
 	var ns := _btn_style
 	if accent_col.a > 0.01:
 		ns = _btn_style.duplicate() as StyleBoxFlat

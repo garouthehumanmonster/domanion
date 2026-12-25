@@ -1,39 +1,47 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, specular_schlick_ggx;
 
-uniform vec3 u_shallow_col = vec3(0.06, 0.42, 0.50);
-uniform vec3 u_mid_col     = vec3(0.02, 0.23, 0.38);
-uniform vec3 u_deep_col    = vec3(0.01, 0.10, 0.24);
+uniform sampler2D u_water_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D u_depth_tex : hint_depth_texture, filter_linear, repeat_disable;
+uniform vec3 u_shallow_col = vec3(0.08, 0.52, 0.56);
+uniform vec3 u_mid_col     = vec3(0.03, 0.28, 0.44);
+uniform vec3 u_deep_col    = vec3(0.015, 0.11, 0.25);
+
+varying vec3 v_world_pos;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
 
 void fragment() {
-	vec2 p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
-	// Smooth non-grid directional swells + animated wave normal for crisp golden sun-glint!
-	float warp = sin(p.x * 0.022 + p.y * 0.016 + TIME * 0.22) * 2.0;
-	float a1 = (p.x * 0.062 + p.y * 0.024) + warp * 0.32 + TIME * 0.72;
-	float a2 = (p.x * 0.026 - p.y * 0.074) - warp * 0.26 + TIME * 0.54;
-	float a3 = (p.x * 0.180 + p.y * 0.110) + TIME * 1.25;
-	float s1 = sin(a1);
-	float s2 = sin(a2);
-	float s3 = sin(a3);
-	float swell = s1 * 0.48 + s2 * 0.34 + s3 * 0.18;
+	vec2 p = v_world_pos.xz;
+	// True seabed depth using DEPTH_TEXTURE
+	float depth_raw = texture(u_depth_tex, SCREEN_UV).r;
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth_raw);
+	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	view_pos.xyz /= max(view_pos.w, 0.0001);
+	float water_depth = max(0.0, (-view_pos.z) - (-VERTEX.z));
 
-	// Analytical wave normal perturbation in world space -> shimmering sunlit sea!
-	vec3 nw = normalize(vec3(
-		cos(a1) * 0.06 + cos(a3) * 0.035,
-		1.0,
-		cos(a2) * 0.065 - cos(a3) * 0.028
-	));
-	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	// 2 rotated non-repeating wave normal maps (fast & zero diagonal tiling!)
+	mat2 rot = mat2(vec2(0.76, -0.65), vec2(0.65, 0.76));
+	vec2 uv1 = p * 0.036 + vec2(TIME * 0.016, TIME * 0.010);
+	vec2 uv2 = (rot * p) * 0.012 + vec2(-TIME * 0.008, TIME * 0.013);
+	vec3 wave_n = mix(texture(u_water_nrm, uv1).rgb, texture(u_water_nrm, uv2).rgb, 0.50);
 
-	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fres = pow(1.0 - ndv, 2.8);
-	vec3 base = mix(u_deep_col, u_mid_col, clamp(0.42 + swell * 0.20, 0.0, 1.0));
-	vec3 col = mix(base, u_shallow_col, clamp(0.24 + fres * 0.58 + swell * 0.10, 0.0, 1.0));
-	float foam = smoothstep(0.82, 0.99, s1 * 0.42 + s2 * 0.34 + s3 * 0.24) * 0.10;
-	col = mix(col, vec3(0.82, 0.93, 0.98), foam);
+	float shallow_t = exp(-water_depth * 0.16);
+	float mid_t = exp(-water_depth * 0.042);
+	vec3 col = mix(u_deep_col, u_mid_col, mid_t);
+	col = mix(col, u_shallow_col, shallow_t * 0.88);
+
+	// Crisp animated shoreline surf foam strictly along depth < 1.1m
+	float foam_wave = sin(water_depth * 7.5 - TIME * 2.8 + wave_n.r * 5.0) * 0.5 + 0.5;
+	float shore_foam = (1.0 - smoothstep(0.0, 1.15, water_depth)) * smoothstep(0.32, 0.85, foam_wave + 0.35 * (1.0 - water_depth));
+	col = mix(col, vec3(0.90, 0.96, 0.98), clamp(shore_foam * 0.85, 0.0, 0.92));
 
 	ALBEDO = col;
-	ROUGHNESS = 0.09;
-	SPECULAR = 0.85;
-	ALPHA = mix(0.78, 0.94, fres);
+	NORMAL_MAP = wave_n;
+	NORMAL_MAP_DEPTH = 0.58;
+	ROUGHNESS = 0.08;
+	SPECULAR = 0.88;
+	ALPHA = clamp(mix(0.42, 0.97, 1.0 - exp(-water_depth * 0.22)) + shore_foam * 0.45, 0.38, 0.97);
 }

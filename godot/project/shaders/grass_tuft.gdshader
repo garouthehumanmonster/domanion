@@ -1,10 +1,10 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-uniform float u_wind_strength = 0.20;
+uniform float u_wind_strength = 0.14;
 uniform float u_wind_speed = 1.35;
-uniform vec3 u_root_color = vec3(0.088, 0.175, 0.056);
-uniform vec3 u_tip_color  = vec3(0.225, 0.295, 0.088);
+uniform vec3 u_root_color = vec3(0.082, 0.132, 0.046);
+uniform vec3 u_tip_color  = vec3(0.185, 0.228, 0.072);
 
 varying float v_height;
 varying float v_tint;

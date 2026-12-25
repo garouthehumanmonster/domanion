@@ -71,7 +71,7 @@ var record_demo: bool = false
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
-	cur_theatre_path = ProjectSettings.globalize_path("res://../../assets/compiled/theatres/continent_2026.th26")
+	cur_theatre_path = ProjectSettings.globalize_path("res://../../assets/compiled/theatres/continent_2026.thtr")
 	var ok := sim.init_skirmish(2026001, 4, 0, cur_theatre_path)
 	if not ok:
 		push_error("Failed to init DominionSimBridge")
@@ -91,15 +91,12 @@ func _ready() -> void:
 	var sz := sim.get_start_z(0)
 	plaza_xz = Vector2(sx, sz)
 	barracks_xz = Vector2(sx + 28.0, sz)
-	clash_xz = Vector2(sx + 88.0, sz + 22.0)
+	clash_xz = _find_dry_clash_xz(plaza_xz)
 	if args.has("--clash-demo") or scene_mode == "clash" or record_demo:
 		sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
 
-	# Compute tactical minimap center across active starts
-	var sum_p := Vector2.ZERO
-	for p in range(4):
-		sum_p += Vector2(sim.get_start_x(p), sim.get_start_z(p))
-	tac_center = sum_p * 0.25
+	# Center tactical minimap on player 0's Rome instead of central mountains
+	tac_center = plaza_xz
 
 	edge_scroll_enabled = shot_path.is_empty() and (not record_demo)
 	shot_muted = (not shot_path.is_empty()) or args.has("--verify") or args.has("--gameplay-test") or args.has("--soak-test")
@@ -153,7 +150,13 @@ func _ready() -> void:
 	if scene_mode == "clash":
 		focus_x = clash_xz.x
 		focus_z = clash_xz.y
-		cam_dist = 52.0
+		cam_dist = 54.0
+		cam_yaw = 0.28
+	elif scene_mode == "continent":
+		# Sunlit coastal overview framing Rome, golden beach, turquoise sea, and central ridge!
+		focus_x = plaza_xz.x - 18.0
+		focus_z = plaza_xz.y - 26.0
+		cam_dist = 205.0
 		cam_yaw = 0.28
 	elif scene_mode == "border":
 		focus_x = (sim.get_start_x(0) + sim.get_start_x(1)) * 0.5
@@ -161,10 +164,10 @@ func _ready() -> void:
 		cam_dist = 165.0
 		cam_yaw = 0.12
 	else:
-		focus_x = plaza_xz.x + 8.0
-		focus_z = plaza_xz.y - 6.5
-		cam_dist = 84.0
-		cam_yaw = 0.36
+		focus_x = plaza_xz.x + 6.0
+		focus_z = plaza_xz.y - 12.0
+		cam_dist = 96.0
+		cam_yaw = 0.30
 	start_msec = Time.get_ticks_msec()
 
 	# Pre-seed gentle chimney smoke wisps so city feels alive on frame 1
@@ -362,11 +365,8 @@ func _on_play_requested(players: int, difficulty: int, seed_val: int) -> void:
 	var sz := sim.get_start_z(0)
 	plaza_xz = Vector2(sx, sz)
 	barracks_xz = Vector2(sx + 28.0, sz)
-	clash_xz = Vector2(sx + 88.0, sz + 22.0)
-	var sum_p := Vector2.ZERO
-	for p in range(players):
-		sum_p += Vector2(sim.get_start_x(p), sim.get_start_z(p))
-	tac_center = sum_p / float(maxi(players, 1))
+	clash_xz = _find_dry_clash_xz(plaza_xz)
+	tac_center = plaza_xz
 	focus_x = plaza_xz.x + 8.0
 	focus_z = plaza_xz.y - 6.5
 	cam_yaw = 0.36
@@ -577,6 +577,7 @@ func _process(delta: float) -> void:
 	if is_paused or is_game_over:
 		return
 	_update_camera_input(delta)
+	sfx.listener_focus = Vector3(focus_x, sim.sample_height(focus_x, focus_z), focus_z)
 	sim.step(delta)
 	_sync_buildings()
 	var packed := sim.get_entities_packed()
@@ -822,9 +823,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			mmb_last = event.position
 			return
 		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_dist = clampf(cam_dist * 0.88, 22.0, 220.0)
+			cam_dist = clampf(cam_dist * 0.88, 22.0, 280.0)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_dist = clampf(cam_dist * 1.12, 22.0, 220.0)
+			cam_dist = clampf(cam_dist * 1.12, 22.0, 280.0)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				if build_ghost_type >= 0:
@@ -845,7 +846,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						var hv: Vector3 = hit
 						var arr := PackedInt64Array()
 						for h in selected_handles.keys(): arr.append(h)
-						sim.issue_move(arr, hv.x, hv.z, true)
+						_issue_ranked_move(arr, hv.x, hv.z, true)
 						sfx.play_ui("order")
 						_spawn_ping(hv, Color(0.95, 0.36, 0.22, 0.92))
 					attack_move_armed = false
@@ -875,9 +876,101 @@ func _unhandled_input(event: InputEvent) -> void:
 						sfx.play_ui("order")
 						_spawn_ping(hv, Color(0.96, 0.24, 0.20, 0.95))
 					else:
-						sim.issue_move(arr, hv.x, hv.z, false)
+						_issue_ranked_move(arr, hv.x, hv.z, false)
 						sfx.play_ui("order")
 						_spawn_ping(hv, Color(0.36, 0.92, 0.44, 0.92))
+
+func _find_dry_clash_xz(origin: Vector2) -> Vector2:
+	var candidates: Array[Vector2] = [
+		Vector2(88.0, 22.0), Vector2(88.0, -22.0), Vector2(-88.0, 22.0), Vector2(-88.0, -22.0),
+		Vector2(0.0, 96.0), Vector2(0.0, -96.0), Vector2(110.0, 0.0), Vector2(-110.0, 0.0),
+		Vector2(70.0, 70.0), Vector2(-70.0, 70.0), Vector2(70.0, -70.0), Vector2(-70.0, -70.0),
+	]
+	var center := Vector2(2048.0, 2048.0)
+	var to_center := (center - origin).normalized()
+	candidates.append(to_center * 95.0)
+	candidates.append(to_center * 140.0)
+	candidates.append(to_center * 185.0)
+	var best_p := origin + Vector2(88.0, 22.0)
+	var best_score := -1.0e9
+	for off in candidates:
+		var cand := Vector2(clampf(origin.x + off.x, 180.0, 3916.0), clampf(origin.y + off.y, 180.0, 3916.0))
+		var h0 := sim.sample_height(cand.x, cand.y)
+		if h0 < 4.5 or h0 > 48.0:
+			continue
+		var min_h := h0
+		var max_h := h0
+		for probe in [Vector2(-52, 0), Vector2(52, 0), Vector2(0, -24), Vector2(0, 24), Vector2(-42, -18), Vector2(42, 18)]:
+			var hp := sim.sample_height(cand.x + probe.x, cand.y + probe.y)
+			min_h = minf(min_h, hp)
+			max_h = maxf(max_h, hp)
+		if min_h < 3.5:
+			continue
+		var relief := max_h - min_h
+		var score := -relief * 2.0 - cand.distance_to(origin + Vector2(88.0, 22.0)) * 0.1
+		if score > best_score:
+			best_score = score
+			best_p = cand
+	return best_p
+
+func _issue_ranked_move(arr: PackedInt64Array, tx: float, tz: float, is_attack_move: bool) -> void:
+	if arr.size() <= 1:
+		sim.issue_move(arr, tx, tz, is_attack_move)
+		return
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	var by_h := {}
+	for i in range(handles.size()):
+		by_h[handles[i]] = i
+	var sum_p := Vector2.ZERO
+	var valid_n := 0
+	var front := PackedInt64Array()
+	var ranged := PackedInt64Array()
+	var siege := PackedInt64Array()
+	for h in arr:
+		if not by_h.has(h):
+			continue
+		var idx: int = by_h[h]
+		var off := idx * 10
+		sum_p += Vector2(packed[off], packed[off + 2])
+		valid_n += 1
+		var arch := int(packed[off + 5])
+		if arch == 2:
+			siege.append(h)
+		elif arch == 3:
+			ranged.append(h)
+		else:
+			front.append(h)
+	if valid_n == 0:
+		sim.issue_move(arr, tx, tz, is_attack_move)
+		return
+	var fwd := Vector2(tx, tz) - (sum_p / float(valid_n))
+	if fwd.length_squared() < 1.0:
+		fwd = Vector2(1.0, 0.0)
+	else:
+		fwd = fwd.normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+	var ranks := [
+		{"list": front, "back": 0.0, "step": 4.2, "cols": 6, "atk": is_attack_move},
+		{"list": ranged, "back": 16.0, "step": 4.6, "cols": 6, "atk": false},
+		{"list": siege, "back": 26.0, "step": 7.5, "cols": 4, "atk": false},
+	]
+	for rk in ranks:
+		var lst: PackedInt64Array = rk["list"]
+		var cnt := lst.size()
+		if cnt == 0:
+			continue
+		var cols: int = rk["cols"]
+		var step: float = rk["step"]
+		var base_p := Vector2(tx, tz) - fwd * float(rk["back"])
+		for i in range(cnt):
+			var row := i / cols
+			var col := i % cols
+			var row_cnt := mini(cols, cnt - row * cols)
+			var lat := (float(col) - float(row_cnt - 1) * 0.5) * step
+			var p := base_p + right * lat - fwd * (float(row) * step)
+			var single := PackedInt64Array([lst[i]])
+			sim.issue_move(single, clampf(p.x, 64.0, 4032.0), clampf(p.y, 64.0, 4032.0), bool(rk["atk"]))
 
 func _pick_enemy_handle(hv: Vector3) -> int:
 	var packed := sim.get_entities_packed()
@@ -1157,29 +1250,29 @@ func _step_record_demo(f: int) -> void:
 		hud.update_control_groups(control_groups)
 		_set_rally_point(clash_xz.x - 6.0, clash_xz.y)
 	if f < 135:
-		focus_x = lerpf(plaza_xz.x + 6.0, plaza_xz.x + 14.0, float(f) / 135.0)
-		focus_z = plaza_xz.y - 4.0
-		cam_dist = lerpf(82.0, 74.0, float(f) / 135.0)
-		cam_yaw = lerpf(0.32, 0.44, float(f) / 135.0)
+		focus_x = lerpf(plaza_xz.x + 4.0, plaza_xz.x + 12.0, float(f) / 135.0)
+		focus_z = plaza_xz.y - 10.0
+		cam_dist = lerpf(94.0, 78.0, float(f) / 135.0)
+		cam_yaw = lerpf(0.28, 0.40, float(f) / 135.0)
 	elif f < 210:
 		var t := float(f - 135) / 75.0
 		t = t * t * (3.0 - 2.0 * t)
-		focus_x = lerpf(plaza_xz.x + 14.0, clash_xz.x, t)
-		focus_z = lerpf(plaza_xz.y - 4.0, clash_xz.y, t)
-		cam_dist = lerpf(74.0, 50.0, t)
-		cam_yaw = lerpf(0.44, 0.24, t)
+		focus_x = lerpf(plaza_xz.x + 12.0, clash_xz.x - 4.0, t)
+		focus_z = lerpf(plaza_xz.y - 10.0, clash_xz.y, t)
+		cam_dist = lerpf(78.0, 62.0, t)
+		cam_yaw = lerpf(0.40, 0.22, t)
 	elif f < 350:
 		var t := float(f - 210) / 140.0
-		focus_x = clash_xz.x
+		focus_x = clash_xz.x - 4.0
 		focus_z = clash_xz.y
-		cam_dist = lerpf(50.0, 44.0, sin(t * PI))
-		cam_yaw = lerpf(0.24, -0.18, t)
+		cam_dist = lerpf(62.0, 54.0, sin(t * PI))
+		cam_yaw = lerpf(0.22, -0.16, t)
 	else:
 		var t := float(f - 350) / 70.0
-		focus_x = clash_xz.x
+		focus_x = clash_xz.x - 4.0
 		focus_z = clash_xz.y
-		cam_dist = lerpf(50.0, 82.0, t)
-		cam_yaw = lerpf(-0.18, 0.08, t)
+		cam_dist = lerpf(62.0, 96.0, t)
+		cam_yaw = lerpf(-0.16, 0.12, t)
 	_sync_camera()
 
 func _sync_camera() -> void:

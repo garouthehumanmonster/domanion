@@ -106,9 +106,12 @@ void fragment() {
 	vec3 rock_col = mix(vec3(0.30, 0.28, 0.25), vec3(0.50, 0.46, 0.39), rock_n);
 	col = mix(col, rock_col, slope_rock);
 
-	// Shoreline sand strictly below sea level (keeps y=0 flat meadows lush green!)
-	float beach = 1.0 - smoothstep(-1.2, -0.2, v_world_pos.y);
-	col = mix(col, vec3(0.62, 0.54, 0.38), beach * 0.85);
+	// Smooth coastline sand beach right above sea level (0m)
+	float beach = 1.0 - smoothstep(0.0, 4.5, v_world_pos.y);
+	col = mix(col, vec3(0.68, 0.59, 0.40), beach * 0.90);
+	// Wet dark seabed tint below sea level
+	float seabed = 1.0 - smoothstep(-6.0, -0.2, v_world_pos.y);
+	col = mix(col, vec3(0.24, 0.30, 0.25), seabed * 0.72);
 
 	// Smooth precomputed national territory border ribbon (1 bilinear fetch!)
 	if (u_has_territory > 0.5) {

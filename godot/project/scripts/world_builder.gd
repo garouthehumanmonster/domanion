@@ -8,6 +8,7 @@ var _ao_mat: ShaderMaterial
 var _hp_shader: Shader
 var _hp_quad: QuadMesh
 var _terrain_mat: ShaderMaterial
+var _far_terrain_mat: ShaderMaterial
 var _res_node_map: Dictionary = {}
 
 func _init() -> void:
@@ -63,26 +64,17 @@ func _hash01(seed_i: int) -> float:
 	var x := sin(float(seed_i) * 127.1 + 311.7) * 43758.5453123
 	return x - floorf(x)
 
-func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> MeshInstance3D:
-	var dim := 160
-	var span := 560.0
-	var ox := (plaza_xz.x + clash_xz.x) * 0.5 - span * 0.5
-	var oz := (plaza_xz.y + clash_xz.y) * 0.5 - span * 0.5
+func _build_terrain_mesh(sim: DominionSimBridge, dim: int, ox: float, oz: float, span: float) -> ArrayMesh:
 	var heights := sim.sample_height_grid(dim, ox, oz, span)
 	var step := span / float(dim - 1)
-
-	var verts := PackedVector3Array()
-	verts.resize(dim * dim)
-	var uvs := PackedVector2Array()
-	uvs.resize(dim * dim)
+	var verts := PackedVector3Array(); verts.resize(dim * dim)
+	var uvs := PackedVector2Array(); uvs.resize(dim * dim)
 	for gz in range(dim):
 		for gx in range(dim):
 			var idx := gz * dim + gx
 			verts[idx] = Vector3(ox + gx * step, heights[idx], oz + gz * step)
 			uvs[idx] = Vector2(float(gx) / float(dim - 1), float(gz) / float(dim - 1))
-
-	var indices := PackedInt32Array()
-	indices.resize((dim - 1) * (dim - 1) * 6)
+	var indices := PackedInt32Array(); indices.resize((dim - 1) * (dim - 1) * 6)
 	var w := 0
 	for gz in range(dim - 1):
 		for gx in range(dim - 1):
@@ -93,30 +85,28 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 			indices[w + 0] = i00; indices[w + 1] = i10; indices[w + 2] = i11
 			indices[w + 3] = i00; indices[w + 4] = i11; indices[w + 5] = i01
 			w += 6
-
-	var normals := PackedVector3Array()
-	normals.resize(dim * dim)
+	var normals := PackedVector3Array(); normals.resize(dim * dim)
 	for gz in range(dim):
 		for gx in range(dim):
 			var xl: int = maxi(gx - 1, 0)
 			var xr: int = mini(gx + 1, dim - 1)
 			var zd: int = maxi(gz - 1, 0)
 			var zu: int = mini(gz + 1, dim - 1)
-			var hl := heights[gz * dim + xl]
-			var hr := heights[gz * dim + xr]
-			var hd := heights[zd * dim + gx]
-			var hu := heights[zu * dim + gx]
-			normals[gz * dim + gx] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
-
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
+			normals[gz * dim + gx] = Vector3(heights[gz * dim + xl] - heights[gz * dim + xr], 2.0 * step, heights[zd * dim + gx] - heights[zu * dim + gx]).normalized()
+	var arrays := []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
-
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> MeshInstance3D:
+	var span := 880.0
+	var ox := clampf(plaza_xz.x - span * 0.5, 0.0, 4096.0 - span)
+	var oz := clampf(plaza_xz.y - span * 0.5, 0.0, 4096.0 - span)
+	var mesh := _build_terrain_mesh(sim, 128, ox, oz, span)
 
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = load("res://shaders/terrain_stylized.gdshader")
@@ -131,18 +121,19 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
 
-	# Seamless 4096x4096m horizon skirt sharing _terrain_mat so borders & grass extend seamlessly forever
-	var skirt := MeshInstance3D.new()
-	skirt.name = "HorizonSkirt"
-	var smesh := PlaneMesh.new()
-	smesh.size = Vector2(4096.0, 4096.0)
-	skirt.mesh = smesh
-	skirt.material_override = _terrain_mat
-	skirt.position = Vector3(2048.0, -0.08, 2048.0)
-	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(skirt)
+	# Full 4096x4096m continent overview mesh with lightweight far shader & zero city overdraw!
+	_far_terrain_mat = ShaderMaterial.new()
+	_far_terrain_mat.shader = load("res://shaders/continent_far.gdshader")
+	_far_terrain_mat.set_shader_parameter("u_patch_rect", Vector4(ox, oz, ox + span, oz + span))
+	var world_mi := MeshInstance3D.new()
+	world_mi.name = "ContinentTerrain"
+	world_mi.mesh = _build_terrain_mesh(sim, 80, 0.0, 0.0, 4096.0)
+	world_mi.material_override = _far_terrain_mat
+	world_mi.position.y = -0.35
+	world_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(world_mi)
 
-	# Stylized translucent ocean plane at sea level (y = -0.25m)
+	# Stylized translucent ocean plane at exact sea level (y = 0.0m)
 	var water := MeshInstance3D.new()
 	water.name = "OceanWater"
 	var wmesh := PlaneMesh.new()
@@ -151,7 +142,7 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	var wmat := ShaderMaterial.new()
 	wmat.shader = load("res://shaders/water_stylized.gdshader")
 	water.material_override = wmat
-	water.position = Vector3(2048.0, -0.25, 2048.0)
+	water.position = Vector3(2048.0, 0.0, 2048.0)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(water)
 	return mi
@@ -178,6 +169,8 @@ func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
 		if rem <= 0.0 and kind < 3:
 			continue
 		if claimed != 0 and kind == 3:
+			continue
+		if wy < 0.25:
 			continue
 		seen[i] = true
 		if _res_node_map.has(i):
@@ -221,12 +214,18 @@ func set_territory_texture(tex: Texture2D) -> void:
 		return
 	_terrain_mat.set_shader_parameter("u_territory_border_tex", tex)
 	_terrain_mat.set_shader_parameter("u_has_territory", 1.0)
+	if _far_terrain_mat != null:
+		_far_terrain_mat.set_shader_parameter("u_territory_border_tex", tex)
+		_far_terrain_mat.set_shader_parameter("u_has_territory", 1.0)
 
 func set_fow_texture(tex: Texture2D) -> void:
 	if _terrain_mat == null or tex == null:
 		return
 	_terrain_mat.set_shader_parameter("u_fow_tex", tex)
 	_terrain_mat.set_shader_parameter("u_has_fow", 1.0)
+	if _far_terrain_mat != null:
+		_far_terrain_mat.set_shader_parameter("u_fow_tex", tex)
+		_far_terrain_mat.set_shader_parameter("u_has_fow", 1.0)
 
 func build_fow_texture(fow: PackedByteArray, dim: int) -> ImageTexture:
 	var n := dim * dim
@@ -407,7 +406,7 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 		if _is_on_segment(p2, barracks_xz, clash_xz, 3.4):
 			continue
 		var hy := sim.sample_height(rx, rz)
-		if hy < -0.5:
+		if hy < 4.5:
 			continue
 		if _approx_slope_y(sim, rx, rz) < 0.72:
 			continue
@@ -453,7 +452,7 @@ func build_foliage(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 		if _is_on_segment(p2, plaza_xz, clash_xz, 4.2):
 			continue
 		var hy := sim.sample_height(rx, rz)
-		if hy < -0.5 or _approx_slope_y(sim, rx, rz) < 0.74:
+		if hy < 4.5 or _approx_slope_y(sim, rx, rz) < 0.74:
 			continue
 		var sc := 0.80 + _hash01(fi * 19 + 31) * 0.75
 		var yaw := _hash01(fi * 23 + 41) * TAU
@@ -524,7 +523,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if _is_on_segment(p2, plaza_xz, clash_xz, 11.0):
 			continue
 		var hy := sim.sample_height(rx, rz)
-		if hy < -0.5 or _approx_slope_y(sim, rx, rz) < 0.68:
+		if hy < 3.5 or _approx_slope_y(sim, rx, rz) < 0.68:
 			continue
 		var tp: String = tree_paths[i % tree_paths.size()]
 		var sc := 7.0 + _hash01(i * 13 + 37) * 4.2

@@ -76,7 +76,7 @@ var _end_sub: Label
 
 var _minimap_tex_full: ImageTexture
 var _minimap_tex_tac: ImageTexture
-var _tac_mode: bool = true
+var _tac_mode: bool = false
 var _tac_origin := Vector2(1600.0, 1600.0)
 var _tac_span: float = 960.0
 var _zoom_btn: Button
@@ -261,7 +261,7 @@ func _ready() -> void:
 	mm_title.add_theme_font_size_override("font_size", 11)
 	mm_title.add_theme_color_override("font_color", Color(0.90, 0.80, 0.56))
 	mm_hdr.add_child(mm_title)
-	_zoom_btn = _make_btn("Tac")
+	_zoom_btn = _make_btn("Full")
 	_zoom_btn.custom_minimum_size = Vector2(44, 18)
 	_zoom_btn.add_theme_font_size_override("font_size", 10)
 	_zoom_btn.pressed.connect(_toggle_map_zoom)
@@ -645,14 +645,19 @@ func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_cente
 
 func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: float, gx: int, gz: int) -> Color:
 	var c: Color
-	if h < -0.1:
-		c = Color(0.10, 0.24, 0.42)
-	elif h < 18.0:
-		var t := clampf(h / 18.0, 0.0, 1.0)
-		c = Color(0.17, 0.30, 0.13).lerp(Color(0.28, 0.39, 0.17), t)
+	if h < -4.0:
+		c = Color(0.08, 0.27, 0.50)
+	elif h < -0.1:
+		var t_sea := clampf((h + 4.0) / 3.9, 0.0, 1.0)
+		c = Color(0.09, 0.30, 0.54).lerp(Color(0.16, 0.48, 0.62), t_sea)
+	elif h < 4.5:
+		c = Color(0.68, 0.61, 0.41)
+	elif h < 20.0:
+		var t := clampf((h - 4.5) / 15.5, 0.0, 1.0)
+		c = Color(0.24, 0.44, 0.17).lerp(Color(0.36, 0.50, 0.21), t)
 	else:
-		var t := clampf((h - 18.0) / 60.0, 0.0, 1.0)
-		c = Color(0.28, 0.39, 0.17).lerp(Color(0.52, 0.48, 0.42), t)
+		var t := clampf((h - 20.0) / 55.0, 0.0, 1.0)
+		c = Color(0.36, 0.50, 0.21).lerp(Color(0.60, 0.56, 0.48), t)
 	if td > 4:
 		var tx := clampi(int(wx * float(td) / WORLD_SIZE), 0, td - 1)
 		var tz := clampi(int(wz * float(td) / WORLD_SIZE), 0, td - 1)
@@ -666,19 +671,19 @@ func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: f
 				if terr[nz * td + nx] != own:
 					edge = true
 					break
-			c = c.lerp(tcol, 0.85 if edge else 0.26)
+			c = c.lerp(tcol, 0.90 if edge else 0.30)
 	# Subtle tactical grid lines
 	if (gx % 32) == 0 or (gz % 32) == 0:
-		c = c.lightened(0.08)
-	# Fog of War shading overlay
+		c = c.lightened(0.06)
+	# Cartographic Fog of War shading (continent geography stays readable while enemy units stay hidden!)
 	if _fow_dim > 4 and _fow_bytes.size() == _fow_dim * _fow_dim:
 		var fx := clampi(int(wx * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
 		var fz := clampi(int(wz * float(_fow_dim) / WORLD_SIZE), 0, _fow_dim - 1)
 		var fv := _fow_bytes[fz * _fow_dim + fx]
 		if fv == 0:
-			c = c.lerp(Color(0.04, 0.05, 0.07), 0.84)
+			c = c.lerp(Color(0.08, 0.13, 0.19), 0.52)
 		elif fv == 1:
-			c = c.lerp(Color(0.05, 0.06, 0.08), 0.45)
+			c = c.lerp(Color(0.07, 0.10, 0.14), 0.24)
 	return c
 
 func update_resources(res: PackedInt32Array, rates: PackedInt32Array = PackedInt32Array(), tick: int = 0) -> void:

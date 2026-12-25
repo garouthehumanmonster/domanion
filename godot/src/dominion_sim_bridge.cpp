@@ -206,26 +206,40 @@ void DominionSimBridge::spawn_skirmish_20v20(float cx, float cz) {
         ron::ARCHETYPE_GENERAL,
         ron::ARCHETYPE_SUPPLY_WAGON
     };
-    const ron::fx32 half_sep = ron::fx32::from_int(32);
     const ron::fx32 fx_cx = ron::fx32::from_int(static_cast<ron::i32>(std::clamp(cx, 160.0f, 3930.0f)));
     const ron::fx32 fx_cz = ron::fx32::from_int(static_cast<ron::i32>(std::clamp(cz, 160.0f, 3930.0f)));
     for (ron::u8 pid = 0u; pid < 2u; ++pid) {
         const ron::i32 side = (pid == 0u) ? -1 : 1;
-        const ron::fx32 base_x = ron::fx32::from_raw(fx_cx.raw + side * half_sep.raw);
         for (ron::u32 i = 0u; i < 20u; ++i) {
             const ron::u16 arch = K_SQUAD[i];
             const auto& us = ron::get_unit_train_spec(arch);
-            const ron::i32 row = static_cast<ron::i32>(i / 5u) - 2;
-            const ron::i32 col = static_cast<ron::i32>(i % 5u) - 2;
+            ron::i32 depth = 16;   // Infantry / General frontline
+            ron::i32 lane = (static_cast<ron::i32>(i % 5u) - 2) * 5;
+            if (arch == 1u) {      // Cavalry flanks
+                depth = 18;
+                lane = (i % 2u == 0u ? -18 : 18) + (static_cast<ron::i32>(i % 4u) - 1) * 3;
+            } else if (arch == 3u) { // Archers hold backline volley range
+                depth = 34;
+                lane = (static_cast<ron::i32>(i - 8u) * 6) - 9;
+            } else if (arch == 2u) { // Catapults stay in rear siege battery
+                depth = 46;
+                lane = (i == 16u) ? -9 : 9;
+            } else if (arch == ron::ARCHETYPE_SUPPLY_WAGON) {
+                depth = 42; lane = 0;
+            } else if (arch == ron::ARCHETYPE_GENERAL) {
+                depth = 22; lane = 0;
+            } else {
+                const ron::i32 idx = static_cast<ron::i32>(i);
+                depth = 14 + (idx / 4) * 5;
+                lane = (idx % 4 - 1) * 5 - 2;
+            }
+            const ron::fx32 spawn_x = ron::fx32::from_raw(fx_cx.raw + side * ron::fx32::from_int(depth + 6).raw);
+            const ron::fx32 spawn_z = ron::fx32::from_raw(fx_cz.raw + ron::fx32::from_int(lane).raw);
             ron::SpawnParams sp{};
             sp.archetype_id = arch;
             sp.player_id = pid;
             sp.domain = us.domain;
-            sp.pos = ron::Vec3fx{
-                ron::fx32::from_raw(base_x.raw + side * row * ron::fx32::from_int(4).raw),
-                ron::fx32::zero(),
-                ron::fx32::from_raw(fx_cz.raw + col * ron::fx32::from_int(4).raw)
-            };
+            sp.pos = ron::Vec3fx{ spawn_x, ron::fx32::zero(), spawn_z };
             sp.move_speed = us.move_speed;
             sp.radius = us.radius_m;
             sp.max_hp = us.max_hp;
@@ -235,9 +249,18 @@ void DominionSimBridge::spawn_skirmish_20v20(float cx, float cz) {
             ron::SimCommand cmd{};
             cmd.execute_tick = world_.state().current_tick + 1u;
             cmd.player_id = pid;
-            cmd.type = ron::CommandType::AttackMove;
+            // Ranged/siege hold firing line with Move; melee/cav advance into clash!
+            if (arch == 2u || arch == 3u) {
+                cmd.type = ron::CommandType::Move;
+                cmd.target_xz = ron::Vec2fx{
+                    ron::fx32::from_raw(fx_cx.raw + side * ron::fx32::from_int(depth - 4).raw),
+                    spawn_z
+                };
+            } else {
+                cmd.type = ron::CommandType::AttackMove;
+                cmd.target_xz = ron::Vec2fx{ fx_cx, spawn_z };
+            }
             cmd.subject = res.value;
-            cmd.target_xz = ron::Vec2fx{ fx_cx, ron::fx32::from_raw(fx_cz.raw + col * ron::fx32::from_int(2).raw) };
             (void)world_.command_bus().enqueue(cmd);
         }
     }

@@ -107,7 +107,13 @@ void main() {
     uint l01 = biome_to_layer(b01);
     uint l11 = biome_to_layer(b11);
 
-    vec2 uv_detail = v_world.xz / 12.0;
+    float macro_n  = fbm2(v_world.xz * 0.0048);
+    float mid_n    = fbm2(v_world.xz * 0.021 + vec2(17.3, -9.1));
+    float clover_n = fbm2(v_world.xz * 0.065 + vec2(-23.7, 11.4));
+    float tuft_n   = vnoise(v_world.xz * 0.46);
+    float blade_n  = vnoise(v_world.xz * 1.42);
+
+    vec2 uv_detail = v_world.xz / 12.0 + vec2(mid_n - 0.5, clover_n - 0.5) * 0.22;
     vec2 uv_macro  = v_world.xz / 71.0;
 
     vec3 albedo = vec3(0.0);
@@ -133,14 +139,6 @@ void main() {
         normal_rg = n00 * w00 + n10 * w10 + n01 * w01 + n11 * w11;
     }
 
-    // Sprint 3: Lush AoE IV / Rise of Nations emerald meadow green (2.5..220m),
-    // multi-octave clover/moss/soil variation, damp riverbanks (2.0..6.0m), and stratified cliffs
-    float macro_n  = fbm2(v_world.xz * 0.0048);
-    float mid_n    = fbm2(v_world.xz * 0.021 + vec2(17.3, -9.1));
-    float clover_n = fbm2(v_world.xz * 0.065 + vec2(-23.7, 11.4));
-    float tuft_n   = vnoise(v_world.xz * 0.46);
-    float blade_n  = vnoise(v_world.xz * 1.42);
-
     // Noise-perturbed elevation bands matching continent_2026 (rolling heartland plateaus sit at 120..300m)
     float h_jit       = (macro_n - 0.5) * 28.0 + (mid_n - 0.5) * 12.0;
     float shore_w     = 1.0 - smoothstep(0.0, 2.4, v_world.y);
@@ -157,7 +155,7 @@ void main() {
     vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
     meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);
     meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.30);
-    meadow_col      = mix(meadow_col, vec3(0.18, 0.21, 0.072), smoothstep(0.55, 0.88, macro_n) * smoothstep(0.85, 0.98, Ng.y) * 0.34);
+    meadow_col      = mix(meadow_col, vec3(0.22, 0.23, 0.088), smoothstep(0.50, 0.86, macro_n) * smoothstep(0.82, 0.98, Ng.y) * 0.42);
     meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
     meadow_col     *= mix(0.90, 1.10, tuft_n * 0.58 + blade_n * 0.42);
 
@@ -216,8 +214,8 @@ void main() {
     albedo = ovl_crater_albedo(albedo, v_world.xz);
 #endif
 
-    // Whiteout normal blend (stronger detail relief on stratified cliffs + distance-faded grass micro-bump)
-    float norm_strength = mix(0.58, 0.82, slope_rock_w);
+    // Whiteout normal blend (gentle meadow detail avoids diagonal stripes; stronger relief on cliffs)
+    float norm_strength = mix(0.32, 0.82, slope_rock_w);
     vec2 t_xy = (normal_rg * 2.0 - 1.0) * norm_strength;
     float cam_d = length(v_world - u_cam_pos.xyz);
     float micro_fade = (1.0 - smoothstep(110.0, 240.0, cam_d)) * meadow_w * (1.0 - slope_rock_w);

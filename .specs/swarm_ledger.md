@@ -5,6 +5,18 @@
 
 ## Completed Checkpoints
 
+### [x] Checkpoint 6 (T6.1–T6.3): Zero Boxy Silhouettes, Mediterranean Daylight & Wheeled Onager Catapult
+- **T6.1 (`src/bridge/sim_bridge.cpp`, `tools/bake_glb_vat.py`, `tools/import_glb_mdbin.py`):**
+  - Mapped `case 3u:` `owner_age < 4u` -> `1u` (`inf_bow`, `3.15f`) keeping `17u`/`19u` for Modern/Info; fixed `case 6u:` `21u : 21u` typo -> `9u` (`cav_light` pack-horse, `2.15f`) for `owner_age < 4u`.
+  - Built pure-NumPy multi-part wooden wheeled Roman onager catapult (`bake_onager_catapult`: 4 iron-rimmed wheels, torsion frame, hemp rope skein, bronze bucket + stone boulder, 44-frame throwing-arm VAT, T4.1 LOD1/2 `456/370/126` tris) in slot `11` (`siege_catapult`, preserving `test_gate25_29_game_systems.cpp:1465`).
+  - Added `max_part` clamp in `clamp_model_hardpoints` (`tools/import_glb_mdbin.py`) so `Model_Hardpoints` passes (`hp.part < rec.part_count`).
+  - Zero boxy procedural silhouettes remain in `skirmish_20v20.png`.
+- **T6.2 (`src/app/dominion_main.cpp`, `assets/shaders/entity_draw.frag`):** Lifted daytime `sun_col` `{2.22, 2.00, 1.66}`, `sun_dir[3] = 1.22f`, ambient `g = {0.27, 0.25, 0.20}`, `sky_i = 0.72f`. Lifted unit tunic floor (`mix(luma_a, max(luma_a, 0.25), 0.48)`, clamp `0.68..1.32`) while keeping T5.1 natural limestone/cedar buildings untouched.
+- **T6.3 (`assets/shaders/terrain.frag`):** Reordered `mid_n`/`clover_n` above `uv_detail` for `0.22` meadow domain warp; lowered meadow `norm_strength` `0.58 -> 0.32` (kills diagonal corduroy stripes); added subtle sunlit ochre variation on dry hilltops.
+- **Verified (Windows 11 RTX 3050):** `LINT`, `FILE_RATCHET`, `MANIFEST_SYNC`, `BINDINGS`, `COMPILE_DEBUG`/`RELEASE`, `import_glb_mdbin.py --verify OK`, `TEST_DEBUG` **137/137** (`parity=0xaab314453e2cc3fe`), `RENDER_DEBUG` **95/95** (`Entity_FramePerf: 2.613 ms`), `RENDER_RELEASE` **95/95** (**`Entity_FramePerf: 0.587 ms`**, **`Jfa_Perf: 1.687 ms`**), `ron_soak` **2/2 PASS**. (`TEST_RELEASE` `136/137`: `Determinism_MillionOpHashAndBenchmark` thermal jitter `47.776 ms` vs `40.0 ms`.)
+- **Screenshots:** `inmatch` mean RGB `[106.2, 110.1, 79.5]`, `skirmish_20v20` `[90.4, 106.4, 72.0]`, `skirmish_clash` `[91.6, 107.5, 72.7]`.
+- **Open Notes:** `--capture-screen inmatch` captures immediately on tick 0 (`ARM:12 00:00`) ignoring `--frames 260` (so armies hadn't marched yet in `skirmish_clash.png` — gate capture behind `frame_count >= frames_limit` in CP7 if desired). T5.4/T6.4 interactive 60s human playtest remains pending on RTX 3050.
+
 ### [x] Checkpoint 5 (T5.1–T5.3): Natural Limestone/Cedar Buildings, Warhorse Chariot & Remaining Infantry VATs
 - **T5.1 (`assets/shaders/entity_draw.vert`, `assets/shaders/entity_draw.frag`):** Passed `flat out uint v_is_building` using exact model ID ranges (`36..53 || 71..93` — safer than `sphere.w * scale > 3.5`, which would misclassify scaled generals/cavalry since `scene_submitter.cpp` applies `m.scale` `2.35..3.55f`). Buildings use `team_weight = mix(0.14..0.08, 0.38, smoothstep(0.10, 0.24, chroma))`, restoring warm cream limestone towers and cedar wood roofs while keeping crimson/cobalt roofs and full-body unit heraldry (`mix(0.52, 0.30)`).
 - **T5.2 (`tools/bake_glb_vat.py`, `assets/source/glb/vertical_slice_batch.json`):** Added `trim_overrides` and VAT-baked `cav_chariot` (`98`, preserving `MODEL_ID_CHARIOT` for `test_gate25_29_game_systems.cpp:1460`), `inf_bow` (`1`), `inf_worker` (`7`), `inf_pikeman` (`97`), `inf_patriot` (`95`), `inf_merchant` (`94`) with T4.1 LOD1/2 decimation (`models_2026.mdbin` `11.89 MB`, XXH64 `0xf1ca77a0a21e367b`). Bumped `bld_house` height `7.6 -> 9.6m`. (`veh_apc` `17`, `veh_truck` `21`, `siege_catapult` `11` remain procedural boxes in `skirmish_20v20.png`.)

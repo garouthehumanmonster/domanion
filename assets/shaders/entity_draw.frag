@@ -46,14 +46,17 @@ void main() {
     if (!is_prop) {
         vec3 owner_c = K_OWNER_PALETTE[min(v_owner + 1u, 15u)];
         float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-        float lifted_luma = mix(luma_a, max(luma_a, 0.18), 0.38);
-        vec3 owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.55, 1.28);
         float chroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
-        float team_weight;
+        float lifted_luma, team_weight;
+        vec3 owner_preserved;
         if (v_is_building != 0u) {
+            lifted_luma = mix(luma_a, max(luma_a, 0.18), 0.38);
+            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.55, 1.28);
             float accent_mask = smoothstep(0.10, 0.24, chroma);
             team_weight = mix(mix(0.14, 0.08, smoothstep(0.40, 0.80, luma_a)), 0.38, accent_mask);
         } else {
+            lifted_luma = mix(luma_a, max(luma_a, 0.25), 0.48);
+            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.68, 1.32);
             team_weight = mix(0.52, 0.30, smoothstep(0.45, 0.85, luma_a));
         }
         albedo = mix(albedo, owner_preserved, team_weight);

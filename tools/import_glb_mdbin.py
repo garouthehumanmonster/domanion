@@ -167,11 +167,13 @@ def load_mdbin(path: Path):
 def clamp_model_hardpoints(state, rec) -> None:
     """Keep existing hardpoints inside the replaced mesh's updated [bmin, bmax]."""
     hp_first, hp_count = rec[21], rec[22]
+    max_part = max(0, rec[19] - 1)
     bmin_x, bmin_y, bmin_z = rec[1], rec[2], rec[3]
     bmax_x, bmax_y, bmax_z = rec[4], rec[5], rec[6]
     for h in range(hp_first, hp_first + hp_count):
         off = h * 16
         kind, part, resv, hx, hy, hz = struct.unpack_from("<BBHiii", state["hps"], off)
+        part = min(part, max_part)
         hx = max(bmin_x, min(bmax_x, hx))
         hy = max(bmin_y, min(bmax_y, hy))
         hz = max(bmin_z, min(bmax_z, hz))

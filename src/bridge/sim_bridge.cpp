@@ -36,10 +36,10 @@ VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_va
             if (owner_age >= 4u) return { MODEL_ID_HOWITZER, 1.15f };
             if (owner_age >= 3u) return { 12u, 1.15f };
             return { 11u, 1.15f };
-        case 3u:  return { (owner_age >= 6u) ? 19u : 17u, 1.12f }; // SHORAD: APC -> SAM
+        case 3u:  return (owner_age < 4u) ? VisualModelMapping{ 1u, 3.15f } : VisualModelMapping{ (owner_age >= 6u) ? 19u : 17u, 1.12f }; // Bow -> APC -> SAM
         case 4u:  return { (owner_age >= 7u) ? 28u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.08f }; // UCAV/Helo
         case 5u:  return { 29u, 2.60f }; // FPV Swarm -> air_fpv
-        case 6u:  return { (owner_age >= 5u) ? 21u : 21u, (owner_age >= 5u) ? 1.35f : 1.25f }; // Supply Wagon/Truck
+        case 6u:  return (owner_age < 4u) ? VisualModelMapping{ 9u, 2.15f } : VisualModelMapping{ 21u, 1.35f }; // Pack Horse -> Supply Truck
         case 7u:  return { (owner_age >= 7u) ? 26u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.10f }; // Fighter: Biplane -> Prop -> Jet -> Stealth
         case 8u:  return { 7u,  3.15f }; // Citizen -> inf_worker
         case 9u:  return { (owner_age >= 4u) ? 21u : 9u, (owner_age >= 4u) ? 1.35f : 2.15f }; // Caravan -> Horse / Truck

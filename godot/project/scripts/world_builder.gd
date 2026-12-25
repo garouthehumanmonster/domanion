@@ -174,13 +174,6 @@ func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
 	var np := sim.get_resource_nodes_packed()
 	var n := np.size() / 6
 	var seen := {}
-	var ring_cols := [
-		Color(0.28, 0.72, 0.30, 0.65), # 0 Timber
-		Color(0.76, 0.80, 0.88, 0.75), # 1 Metal
-		Color(0.92, 0.62, 0.18, 0.75), # 2 Oil
-		Color(0.96, 0.84, 0.36, 0.80), # 3 Ancient Ruins
-		Color(0.88, 0.56, 0.94, 0.75), # 4..7 Rare
-	]
 	for i in range(n):
 		var off := i * 6
 		var rem: float = np[off + 4]
@@ -209,22 +202,15 @@ func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
 			3: gpath = "res://assets/kaykit/buildings/wall_straight.gltf"; sc = 5.4
 			_: gpath = "res://assets/kaykit/props/crate_A_big.gltf"; sc = 7.5
 		_spawn_gltf(root, gpath, Vector3.ZERO, float(i) * 0.9, sc, false)
-		# Crisp resource indicator ring
-		var rm := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 4.6
-		tm.outer_radius = 5.1
-		tm.rings = 24
-		rm.mesh = tm
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = ring_cols[mini(kind, 4)]
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rm.material_override = mat
-		rm.position.y = 0.12
-		rm.scale = Vector3(1.0, 0.25, 1.0)
-		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(rm)
+		# Grounded natural cluster + soft contact AO (replaces floating dev-marker torus rings!)
+		root.add_child(make_ao_disc(1.05, 0.04, 0.44))
+		if kind == 1 or kind == 3:
+			_spawn_gltf(root, "res://assets/kaykit/nature/rock_single_B.gltf", Vector3(2.8, -0.15, 1.4), float(i) * 1.3, 5.2, false)
+			_spawn_gltf(root, "res://assets/kaykit/nature/rock_single_C.gltf", Vector3(-2.4, -0.18, -1.6), float(i) * 2.1, 4.4, false)
+		elif kind == 0:
+			_spawn_gltf(root, "res://assets/kaykit/props/resource_lumber.gltf", Vector3(2.6, -0.08, 1.2), float(i) * 0.7, 5.4, false)
+		else:
+			_spawn_gltf(root, "res://assets/kaykit/props/crate_A_small.gltf", Vector3(2.2, -0.06, 1.1), float(i) * 1.1, 5.0, false)
 		parent.add_child(root)
 		_res_node_map[i] = root
 	for k in _res_node_map.keys():
@@ -593,18 +579,27 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if placed >= 115:
 			break
 
-	# Extra surf boulders hugging the y = -0.35..2.0m waterline to break up smooth oval beach!
-	for si in range(95):
+	# Sculpted coastal boulder outcrops along the sweeping beach arc (breaks up compass-smooth shore!)
+	var outcrops_placed := 0
+	for si in range(240):
 		var ang := _hash01(si * 43 + 701) * TAU
-		var rad := 70.0 + _hash01(si * 47 + 719) * 180.0
+		var rad := 70.0 + _hash01(si * 47 + 719) * 195.0
 		var rx := center.x + cos(ang) * rad
 		var rz := center.y + sin(ang) * rad
 		var hy := sim.sample_height(rx, rz)
-		if hy < -0.4 or hy > 2.2:
+		if hy < -0.35 or hy > 2.6:
 			continue
 		var rp: String = rock_paths[si % rock_paths.size()]
-		var sc := 8.5 + _hash01(si * 53) * 7.5
-		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.25, rz), _hash01(si * 59) * TAU, sc, false)
+		var sc := 10.5 + _hash01(si * 53) * 8.0
+		_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.35, rz), _hash01(si * 59) * TAU, sc, false)
+		if outcrops_placed % 2 == 0:
+			var rp2: String = rock_paths[(si + 2) % rock_paths.size()]
+			_spawn_gltf(nat_root, rp2, Vector3(rx + 6.5, sim.sample_height(rx + 6.5, rz + 3.0) - 0.30, rz + 3.0), _hash01(si * 67) * TAU, sc * 0.62, false)
+			var rp3: String = rock_paths[(si + 1) % rock_paths.size()]
+			_spawn_gltf(nat_root, rp3, Vector3(rx - 5.2, sim.sample_height(rx - 5.2, rz + 4.5) - 0.28, rz + 4.5), _hash01(si * 73) * TAU, sc * 0.48, false)
+		outcrops_placed += 1
+		if outcrops_placed >= 10:
+			break
 	for i in range(60):
 		var ang := _hash01(i * 23 + 401) * TAU
 		var rad := 26.0 + _hash01(i * 17 + 419) * 150.0

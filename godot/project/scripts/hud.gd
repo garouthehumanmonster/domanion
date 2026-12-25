@@ -16,6 +16,8 @@ signal advance_age_requested()
 signal research_tech_requested(tech_bit: int)
 signal town_alarm_requested()
 signal group_select_requested(group_idx: int)
+signal stance_requested(stance_id: int)
+signal stop_requested()
 
 const WORLD_SIZE := 4096.0
 const MINIMAP_PX := 204.0
@@ -65,6 +67,9 @@ var _sel_panel: PanelContainer
 var _sel_title: Label
 var _sel_body: Label
 var _sel_hp: ProgressBar
+var _sel_hint: Label
+var _sel_stance_row: HBoxContainer
+var _stance_btns: Dictionary = {} # stance_id -> Button
 
 var _title_overlay: Control
 var _pause_overlay: Control
@@ -315,11 +320,29 @@ func _ready() -> void:
 	_sel_hp.add_theme_stylebox_override("background", hp_bg)
 	_sel_hp.add_theme_stylebox_override("fill", hp_fg)
 	sv.add_child(_sel_hp)
-	var hint := Label.new()
-	hint.text = "RMB: Move/Attack  |  A+LMB: Attack-Move  |  Esc: Clear"
-	hint.add_theme_font_size_override("font_size", 10)
-	hint.add_theme_color_override("font_color", Color(0.68, 0.68, 0.62))
-	sv.add_child(hint)
+	_sel_stance_row = HBoxContainer.new()
+	_sel_stance_row.add_theme_constant_override("separation", 4)
+	for st in [["Aggr [F]", 0, "Pursue and engage all enemies freely"], ["Def [D]", 1, "Engage in range with short leash"], ["Hold [G]", 2, "Hold position; fire without chasing"]]:
+		var sb := _make_btn(String(st[0]))
+		sb.custom_minimum_size = Vector2(72, 20)
+		sb.add_theme_font_size_override("font_size", 10)
+		sb.tooltip_text = String(st[2])
+		var sid: int = int(st[1])
+		sb.pressed.connect(func(): stance_requested.emit(sid))
+		_sel_stance_row.add_child(sb)
+		_stance_btns[sid] = sb
+	var stop_b := _make_btn("Stop [S]")
+	stop_b.custom_minimum_size = Vector2(68, 20)
+	stop_b.add_theme_font_size_override("font_size", 10)
+	stop_b.tooltip_text = "Stop current movement or attack order"
+	stop_b.pressed.connect(func(): stop_requested.emit())
+	_sel_stance_row.add_child(stop_b)
+	sv.add_child(_sel_stance_row)
+	_sel_hint = Label.new()
+	_sel_hint.text = "RMB: Move/Attack  |  A+LMB: Attack-Move  |  Esc: Clear"
+	_sel_hint.add_theme_font_size_override("font_size", 10)
+	_sel_hint.add_theme_color_override("font_color", Color(0.68, 0.68, 0.62))
+	sv.add_child(_sel_hint)
 
 	# Live Production Queue Strip (above command card)
 	_queue_panel = PanelContainer.new()
@@ -756,14 +779,29 @@ func _format_cost_str(cost: PackedInt32Array) -> String:
 
 func refresh_command_tooltips(sim: DominionSimBridge) -> void:
 	var req := {8: "CityCenter", 0: "Barracks", 1: "Barracks", 3: "Barracks", 2: "Barracks"}
+	var uroles := {
+		8: "Gathers resources & constructs buildings",
+		0: "Frontline melee soldier",
+		1: "Fast mounted flanker",
+		3: "Ranged archer volley unit",
+		2: "Long-range siege catapult",
+	}
+	var broles := {
+		1: "Steady Food income & pop",
+		2: "Steady Timber income",
+		3: "Steady Metal income",
+		7: "Trains Infantry, Cavalry, Archers & Catapults",
+		5: "Commerce cap & Wealth income",
+		10: "Defensive fort tower & territory push",
+	}
 	for arch_id in _train_btns.keys():
 		var b: Button = _train_btns[arch_id]
 		var cs := _format_cost_str(sim.get_unit_cost(0, int(arch_id)))
-		b.tooltip_text = "Cost: %s\nTrained at: %s" % [cs, req.get(arch_id, "Barracks")]
+		b.tooltip_text = "%s\nCost: %s  |  Trained at: %s" % [uroles.get(int(arch_id), ""), cs, req.get(arch_id, "Barracks")]
 	for tid in _build_btns.keys():
 		var b: Button = _build_btns[tid]
 		var cs := _format_cost_str(sim.get_building_cost(int(tid)))
-		b.tooltip_text = "Build Cost: %s" % cs
+		b.tooltip_text = "%s\nBuild Cost: %s" % [broles.get(int(tid), ""), cs]
 
 func update_train_queues(qp: PackedInt32Array) -> void:
 	for c in _queue_box.get_children():
@@ -797,7 +835,57 @@ func update_train_queues(qp: PackedInt32Array) -> void:
 		row.add_child(pb)
 		_queue_box.add_child(row)
 
-func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles: PackedInt64Array) -> void:
+const BLDG_NAMES := {
+	0: "City Center", 1: "Farm", 2: "Lumber Camp", 3: "Mine", 4: "Oil Well",
+	5: "Market", 6: "University", 7: "Barracks", 8: "Blacksmith / Armor",
+	9: "Airbase", 10: "Fort Tower", 12: "Senate", 13: "Wonder", 14: "Dock",
+	15: "Granary", 16: "Lumber Mill", 17: "Smelter", 18: "Temple", 19: "Refinery",
+}
+const BLDG_ROLES := {
+	0: "Trains Citizens • Expands national borders • Pop cap",
+	1: "Generates Food income",
+	2: "Generates Timber income",
+	3: "Generates Metal income",
+	5: "Raises Commerce cap • Generates Wealth",
+	6: "Generates Knowledge • Tech center",
+	7: "Trains Infantry, Cavalry, Archers & Catapults",
+	8: "Heavy armor & military production",
+	10: "Defensive garrison tower • Pushes borders",
+	18: "Taxation Wealth • Expands borders",
+}
+
+func update_building_selection(info: PackedFloat32Array, has_rally: bool) -> void:
+	if info.size() < 14:
+		_sel_panel.visible = false
+		return
+	var type_id := int(info[3])
+	var owner_id := int(info[4])
+	var hp_r := clampf(info[5], 0.0, 1.0)
+	var completed := int(info[6]) != 0
+	var prog := clampf(info[7], 0.0, 1.0)
+	var q_cnt := int(info[10])
+	var q_arch := int(info[11])
+	var q_left := int(info[12])
+	var q_tot := maxi(int(info[13]), 1)
+	var bname: String = String(BLDG_NAMES.get(type_id, "Structure"))
+	var owner_s := "Rome (You)" if owner_id == 0 else ("Enemy P%d" % owner_id)
+	_sel_panel.visible = true
+	_sel_stance_row.visible = false
+	_sel_title.text = "%s  —  %s" % [bname.to_upper(), owner_s]
+	var arch_names := {0: "Infantry", 1: "Cavalry", 2: "Catapult", 3: "Archer", 8: "Citizen"}
+	if not completed:
+		_sel_body.text = "Under Construction (%d%%)  •  %s" % [int(round(prog * 100.0)), String(BLDG_ROLES.get(type_id, ""))]
+		_sel_hp.value = prog * 100.0
+	elif q_cnt > 0:
+		var pct := int(round(clampf(1.0 - float(q_left) / float(q_tot), 0.0, 1.0) * 100.0))
+		_sel_body.text = "Training: %s x%d (%d%%)  •  HP: %d%%" % [String(arch_names.get(q_arch, "Unit")), q_cnt, pct, int(round(hp_r * 100.0))]
+		_sel_hp.value = hp_r * 100.0
+	else:
+		_sel_body.text = "%s  •  HP: %d%%" % [String(BLDG_ROLES.get(type_id, "Empire structure")), int(round(hp_r * 100.0))]
+		_sel_hp.value = hp_r * 100.0
+	_sel_hint.text = ("RMB Ground: Set Rally Flag%s  |  Esc: Clear" % (" (Active)" if has_rally else "")) if owner_id == 0 else "Esc: Clear Selection"
+
+func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles: PackedInt64Array, active_stance: int = -1) -> void:
 	if selected.is_empty():
 		_sel_panel.visible = false
 		return
@@ -823,6 +911,10 @@ func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles:
 		_sel_panel.visible = false
 		return
 	_sel_panel.visible = true
+	_sel_stance_row.visible = true
+	for sid in _stance_btns.keys():
+		var sb: Button = _stance_btns[sid]
+		sb.modulate = Color(1.0, 0.90, 0.45) if int(sid) == active_stance else Color(1.0, 1.0, 1.0)
 	_sel_title.text = "SELECTED SQUAD (%d)" % total
 	var parts: Array[String] = []
 	for a in counts.keys():
@@ -830,6 +922,7 @@ func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles:
 		parts.append("%dx %s" % [counts[a], nm])
 	_sel_body.text = "  •  ".join(parts)
 	_sel_hp.value = (hp_sum / float(total)) * 100.0
+	_sel_hint.text = "RMB: Move/Attack  |  A+LMB: Attack-Move  |  F/D/G: Stance  |  Esc: Clear"
 
 func set_debug_visible(vis: bool) -> void:
 	_debug_pill.visible = vis

@@ -28,6 +28,12 @@ var tac_center: Vector2
 
 var bldg_map: Dictionary = {}
 var selected_handles: Dictionary = {}
+var selected_bldg_idx: int = -1
+var selected_bldg_key: String = ""
+var bldg_rally_map: Dictionary = {} # bldg_key -> Vector2
+var sel_ring_bldg: MeshInstance3D = null
+var city_cycle_idx: int = 0
+var active_stance: int = 0
 var drag_active: bool = false
 var drag_start: Vector2 = Vector2.ZERO
 var drag_curr: Vector2 = Vector2.ZERO
@@ -124,6 +130,8 @@ func _ready() -> void:
 	hud.research_tech_requested.connect(_on_research_tech_requested)
 	hud.town_alarm_requested.connect(_on_town_alarm_requested)
 	hud.group_select_requested.connect(func(gi: int): _select_group(gi, false))
+	hud.stance_requested.connect(_on_stance_requested)
+	hud.stop_requested.connect(_on_stop_requested)
 	hud.quit_requested.connect(func(): get_tree().quit(0))
 	hud.set_debug_visible(args.has("--show-fps"))
 	hud.set_title_visible(is_title_mode)
@@ -180,6 +188,14 @@ func _ready() -> void:
 		_refresh_fow(true)
 		_refresh_territory(true)
 
+	if args.has("--select-bldg-demo"):
+		var bpd := sim.get_buildings_packed()
+		for bi in range(bpd.size() / 8):
+			var off := bi * 8
+			if int(bpd[off + 4]) == 0 and int(bpd[off + 3]) == 7:
+				_select_building(bi)
+				break
+
 	if args.has("--select-demo"):
 		var packed := sim.get_entities_packed()
 		var handles := sim.get_entity_handles()
@@ -214,6 +230,11 @@ func _ready() -> void:
 	if args.has("--soak-test"):
 		var s_ok := _run_soak_10min()
 		get_tree().quit(0 if s_ok else 1)
+		return
+
+	if args.has("--m1-test"):
+		var m1_ok := _run_m1_gates()
+		get_tree().quit(0 if m1_ok else 1)
 		return
 
 	if args.has("--gameplay-test"):
@@ -269,12 +290,87 @@ func _refresh_territory(force: bool = false) -> void:
 		hud.bake_minimap(sim, terr_bytes, tac_center, 960.0, fow_bytes, FOW_DIM)
 
 func _on_jump_alert() -> void:
-	if last_alert_tick <= 0:
+	var now_ms := Time.get_ticks_msec()
+	if last_alert_tick > 0 and last_alert_ms > 0 and (now_ms - last_alert_ms) < 12000:
+		focus_x = clampf(last_alert_pos.x, 64.0, 4032.0)
+		focus_z = clampf(last_alert_pos.y, 64.0, 4032.0)
+		_sync_camera()
+		sfx.play_ui("click")
 		return
-	focus_x = clampf(last_alert_pos.x, 64.0, 4032.0)
-	focus_z = clampf(last_alert_pos.y, 64.0, 4032.0)
-	_sync_camera()
+	var bp := sim.get_buildings_packed()
+	var cities: Array[Vector2] = []
+	for bi in range(bp.size() / 8):
+		var off := bi * 8
+		if int(bp[off + 4]) == 0 and int(bp[off + 3]) == 0:
+			cities.append(Vector2(bp[off], bp[off + 2]))
+	if not cities.is_empty():
+		var cp: Vector2 = cities[city_cycle_idx % cities.size()]
+		city_cycle_idx += 1
+		focus_x = cp.x
+		focus_z = cp.y
+		_sync_camera()
+		sfx.play_ui("click")
+
+func _on_stance_requested(stance_id: int) -> void:
+	if selected_handles.is_empty():
+		return
+	var arr := PackedInt64Array()
+	for h in selected_handles.keys():
+		arr.append(h)
+	sim.issue_set_stance(arr, stance_id)
+	active_stance = stance_id
+	var snames := ["Aggressive", "Defensive", "Hold Position"]
+	hud.show_toast("Stance: %s" % snames[clampi(stance_id, 0, 2)], false)
+	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles(), active_stance)
 	sfx.play_ui("click")
+
+func _on_stop_requested() -> void:
+	if selected_handles.is_empty():
+		return
+	var arr := PackedInt64Array()
+	for h in selected_handles.keys():
+		arr.append(h)
+	sim.issue_stop(arr)
+	hud.show_toast("Hold / Stop", false)
+	sfx.play_ui("click")
+
+func _select_building(bi: int) -> void:
+	var info := sim.get_building_info(bi)
+	if info.size() < 14:
+		return
+	selected_handles.clear()
+	selected_bldg_idx = bi
+	selected_bldg_key = "%d_%d_%d_%d" % [int(info[3]), int(info[4]), int(round(info[0])), int(round(info[2]))]
+	if sel_ring_bldg != null:
+		var rsc := 9.2 if int(info[3]) == 0 else 6.8
+		sel_ring_bldg.position = Vector3(info[0], info[1] + 0.16, info[2])
+		sel_ring_bldg.scale = Vector3(rsc, 0.35, rsc)
+		sel_ring_bldg.visible = true
+	if bldg_rally_map.has(selected_bldg_key) and rally_flag_node != null:
+		var rp: Vector2 = bldg_rally_map[selected_bldg_key]
+		rally_flag_node.position = Vector3(rp.x, sim.sample_height(rp.x, rp.y), rp.y)
+		rally_flag_node.visible = true
+	hud.update_building_selection(info, bldg_rally_map.has(selected_bldg_key))
+
+func _clear_building_selection() -> void:
+	selected_bldg_idx = -1
+	selected_bldg_key = ""
+	if sel_ring_bldg != null:
+		sel_ring_bldg.visible = false
+
+func _pick_building(hv: Vector3) -> int:
+	var bp := sim.get_buildings_packed()
+	var best_bi := -1
+	var best_d2 := 130.0 # ~11.4m radius
+	for bi in range(bp.size() / 8):
+		var off := bi * 8
+		var dx: float = bp[off] - hv.x
+		var dz: float = bp[off + 2] - hv.z
+		var d2 := dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_bi = bi
+	return best_bi
 
 func _on_advance_age_requested() -> void:
 	var res := sim.try_issue_advance_age(0)
@@ -439,6 +535,21 @@ func _build_ping_ring() -> void:
 	ping_mesh.visible = false
 	ping_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ping_mesh)
+
+	sel_ring_bldg = MeshInstance3D.new()
+	var btm := TorusMesh.new()
+	btm.inner_radius = 0.92
+	btm.outer_radius = 1.04
+	btm.rings = 32
+	sel_ring_bldg.mesh = btm
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.98, 0.85, 0.30, 0.92)
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sel_ring_bldg.material_override = bmat
+	sel_ring_bldg.visible = false
+	sel_ring_bldg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sel_ring_bldg)
 
 func _sync_buildings() -> void:
 	var bp := sim.get_buildings_packed()
@@ -630,18 +741,32 @@ func _process(delta: float) -> void:
 	hud.update_train_queues(sim.get_train_queues_packed(0))
 	hud.update_alarm_state(cur_rates[16] != 0)
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
-	# Send newly spawned P0 units to active Rally Point
-	if rally_point.x >= 0.0:
+	# Send newly spawned P0 units to nearest per-building Rally Point or global Rally Point
+	if rally_point.x >= 0.0 or not bldg_rally_map.is_empty():
 		var new_arr := PackedInt64Array()
+		var spawn_sum := Vector2.ZERO
 		for i in range(handles.size()):
 			var h := handles[i]
 			var off := i * 10
 			if int(packed[off + 6]) == 0 and int(packed[off + 5]) < 100 and int(packed[off + 5]) != 8:
 				if not prev_p0_handles.has(h):
 					new_arr.append(h)
+					spawn_sum += Vector2(packed[off], packed[off + 2])
 				prev_p0_handles[h] = true
 		if new_arr.size() > 0:
-			sim.issue_move(new_arr, rally_point.x, rally_point.y, true)
+			var sc := spawn_sum / float(new_arr.size())
+			var dst_rp := rally_point
+			var best_bd2 := 1600.0
+			for bk in bldg_rally_map.keys():
+				if not bldg_map.has(bk):
+					continue
+				var br: Node3D = bldg_map[bk]["root"]
+				var d2 := sc.distance_squared_to(Vector2(br.position.x, br.position.z))
+				if d2 < best_bd2:
+					best_bd2 = d2
+					dst_rp = bldg_rally_map[bk]
+			if dst_rp.x >= 0.0:
+				_issue_ranked_move(new_arr, dst_rp.x, dst_rp.y, true)
 	if cur_rates[12] > last_alert_tick:
 		last_alert_tick = cur_rates[12]
 		last_alert_pos = Vector2(float(cur_rates[13]), float(cur_rates[14]))
@@ -678,7 +803,18 @@ func _process(delta: float) -> void:
 				idle_c += 1
 		hud.update_idle_citizens(idle_c)
 		hud.update_tech_drawer(sim, cur_res[8], sim.get_tech_mask(0))
-		hud.update_selection(selected_handles, packed, handles)
+		if selected_bldg_idx >= 0:
+			var binfo := sim.get_building_info(selected_bldg_idx)
+			if binfo.size() >= 14:
+				hud.update_building_selection(binfo, bldg_rally_map.has(selected_bldg_key))
+			else:
+				_clear_building_selection()
+				hud.update_selection(selected_handles, packed, handles, active_stance)
+		else:
+			if not selected_handles.is_empty():
+				var first_h = selected_handles.keys()[0]
+				active_stance = sim.get_entity_stance(int(first_h))
+			hud.update_selection(selected_handles, packed, handles, active_stance)
 		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
 	if frame_num > 0 and frame_num % 20 == 0:
 		world_builder.sync_resource_nodes(self, sim)
@@ -743,11 +879,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if is_title_mode or is_game_over:
 					return
-				if build_ghost_type >= 0 or attack_move_armed or not selected_handles.is_empty():
+				if build_ghost_type >= 0 or attack_move_armed or not selected_handles.is_empty() or selected_bldg_idx >= 0:
 					_cancel_build_ghost()
 					attack_move_armed = false
 					selected_handles.clear()
-					hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
+					_clear_building_selection()
+					hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles(), active_stance)
 				else:
 					is_paused = not is_paused
 					hud.set_pause_visible(is_paused, edge_scroll_enabled, user_audio_on)
@@ -787,12 +924,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not selected_handles.is_empty():
 					attack_move_armed = true
 					hud.show_toast("Attack-Move: LMB target", false)
-			KEY_S:
-				if not selected_handles.is_empty():
-					var arr := PackedInt64Array()
-					for h in selected_handles.keys(): arr.append(h)
-					sim.issue_stop(arr)
-					hud.show_toast("Hold / Stop", false)
+			KEY_S: _on_stop_requested()
+			KEY_F: _on_stance_requested(0)
+			KEY_D: _on_stance_requested(1)
+			KEY_G: _on_stance_requested(2)
 		return
 
 	if is_title_mode or is_paused or is_game_over:
@@ -864,7 +999,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cancel_build_ghost()
 				attack_move_armed = false
 				return
-			if not selected_handles.is_empty():
+			if selected_bldg_idx >= 0:
+				var binfo_r := sim.get_building_info(selected_bldg_idx)
+				if binfo_r.size() >= 14 and int(binfo_r[4]) == 0:
+					var hit_r = _pick_ground(event.position)
+					if hit_r != null:
+						var hv_r: Vector3 = hit_r
+						bldg_rally_map[selected_bldg_key] = Vector2(hv_r.x, hv_r.z)
+						_set_rally_point(hv_r.x, hv_r.z)
+						_spawn_ping(hv_r, Color(0.98, 0.84, 0.30, 0.92))
+						sfx.play_ui("order")
+						hud.show_toast("Building Rally Point set", false)
+						hud.update_building_selection(binfo_r, true)
+			elif not selected_handles.is_empty():
 				var hit = _pick_ground(event.position)
 				if hit != null:
 					var hv: Vector3 = hit
@@ -1002,6 +1149,37 @@ func _pick_enemy_handle(hv: Vector3) -> int:
 		if dx * dx + dz * dz < 144.0:
 			return sim.get_building_handle(bi)
 	return 0
+
+func _run_m1_gates() -> bool:
+	sim.step_ticks(20)
+	var bp := sim.get_buildings_packed()
+	var barr_idx := -1
+	for bi in range(bp.size() / 8):
+		if int(bp[bi * 8 + 4]) == 0 and int(bp[bi * 8 + 3]) == 7:
+			barr_idx = bi
+			break
+	var info := sim.get_building_info(barr_idx)
+	var tr_res := sim.try_issue_train(0, 0)
+	sim.step_ticks(4)
+	var info_q := sim.get_building_info(barr_idx)
+	sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
+	sim.step_ticks(2)
+	var pck := sim.get_entities_packed()
+	var hds := sim.get_entity_handles()
+	var archers := PackedInt64Array()
+	for i in range(hds.size()):
+		if int(pck[i * 10 + 6]) == 0 and int(pck[i * 10 + 5]) == 3:
+			archers.append(hds[i])
+	sim.issue_set_stance(archers, 2)
+	sim.step_ticks(4)
+	var st_ok := archers.size() > 0 and sim.get_entity_stance(int(archers[0])) == 2
+	var diplo := sim.get_diplomacy_packed(0)
+	var mstats := sim.get_match_stats_packed(0)
+	var ok := (barr_idx >= 0) and (info.size() >= 14) and (tr_res == "OK") and (int(info_q[10]) >= 1) and st_ok and (diplo.size() == 8) and (mstats.size() == 8)
+	print("M1_GATES_OK=%s barr=%d info_sz=%d tr='%s' q_cnt=%d archers=%d hold_stance=%s stats_cities=%d" % [
+		str(ok), barr_idx, info.size(), tr_res, int(info_q[10]), archers.size(), str(st_ok), mstats[2]
+	])
+	return ok
 
 func _run_soak_10min() -> bool:
 	var t0 := Time.get_ticks_msec()
@@ -1197,6 +1375,7 @@ func _finish_select(end_pos: Vector2, additive: bool) -> void:
 				best_h = handles[i]
 				best_arch = int(packed[off + 5])
 		if best_h >= 0:
+			_clear_building_selection()
 			var now := Time.get_ticks_msec()
 			if now - last_click_ms < 360 and best_arch == last_click_arch:
 				# Double-click: select all on-screen P0 units of same archetype!
@@ -1212,7 +1391,16 @@ func _finish_select(end_pos: Vector2, additive: bool) -> void:
 			last_click_ms = now
 			last_click_arch = best_arch
 			sfx.play_ui("click")
+		else:
+			var bpick := _pick_building(hv)
+			if bpick >= 0:
+				_select_building(bpick)
+				sfx.play_ui("click")
+				return
+			else:
+				_clear_building_selection()
 	else:
+		_clear_building_selection()
 		var tl := Vector2(minf(drag_start.x, end_pos.x), minf(drag_start.y, end_pos.y))
 		var sz := Vector2(absf(end_pos.x - drag_start.x), absf(end_pos.y - drag_start.y))
 		var box := Rect2(tl, sz)

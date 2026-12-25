@@ -48,6 +48,10 @@ void DominionSimBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_entity_handles"), &DominionSimBridge::get_entity_handles);
     ClassDB::bind_method(D_METHOD("get_buildings_packed"), &DominionSimBridge::get_buildings_packed);
     ClassDB::bind_method(D_METHOD("get_building_handle", "bldg_idx"), &DominionSimBridge::get_building_handle);
+    ClassDB::bind_method(D_METHOD("get_building_info", "bldg_idx"), &DominionSimBridge::get_building_info);
+    ClassDB::bind_method(D_METHOD("get_entity_stance", "handle"), &DominionSimBridge::get_entity_stance);
+    ClassDB::bind_method(D_METHOD("get_diplomacy_packed", "player_id"), &DominionSimBridge::get_diplomacy_packed);
+    ClassDB::bind_method(D_METHOD("get_match_stats_packed", "player_id"), &DominionSimBridge::get_match_stats_packed);
     ClassDB::bind_method(D_METHOD("get_projectiles_packed"), &DominionSimBridge::get_projectiles_packed);
     ClassDB::bind_method(D_METHOD("get_player_resources", "player_id"), &DominionSimBridge::get_player_resources);
     ClassDB::bind_method(D_METHOD("get_player_econ_rates", "player_id"), &DominionSimBridge::get_player_econ_rates);
@@ -69,6 +73,8 @@ void DominionSimBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("issue_train", "player_id", "arch_id"), &DominionSimBridge::issue_train);
     ClassDB::bind_method(D_METHOD("issue_build", "player_id", "type_id", "wx", "wz"), &DominionSimBridge::issue_build);
     ClassDB::bind_method(D_METHOD("issue_town_alarm", "player_id"), &DominionSimBridge::issue_town_alarm);
+    ClassDB::bind_method(D_METHOD("issue_diplomacy", "player_id", "target_player", "status"), &DominionSimBridge::issue_diplomacy);
+    ClassDB::bind_method(D_METHOD("issue_tribute", "player_id", "target_player", "res_type"), &DominionSimBridge::issue_tribute);
 
     ClassDB::bind_method(D_METHOD("try_issue_train", "player_id", "arch_id"), &DominionSimBridge::try_issue_train);
     ClassDB::bind_method(D_METHOD("try_issue_build", "player_id", "type_id", "wx", "wz"), &DominionSimBridge::try_issue_build);
@@ -771,6 +777,112 @@ bool DominionSimBridge::issue_town_alarm(int player_id) {
     cmd.player_id = static_cast<ron::u8>(player_id);
     cmd.type = ron::CommandType::TownAlarm;
     cmd.sub_param = 2u; // toggle
+    return world_.command_bus().enqueue(cmd).is_ok();
+}
+
+PackedFloat32Array DominionSimBridge::get_building_info(int bldg_idx) const {
+    PackedFloat32Array arr;
+    if (!initialized_) return arr;
+    const auto& bs = world_.state().buildings;
+    const auto& snap = sim_bridge_.front();
+    if (bldg_idx < 0 || static_cast<ron::u32>(bldg_idx) >= bs.active_count ||
+        static_cast<ron::u32>(bldg_idx) >= snap.building_count) return arr;
+    const ron::u32 b = static_cast<ron::u32>(bldg_idx);
+    const auto& sb = snap.buildings[b];
+    const float wy = sample_height(sb.x, sb.z);
+    const float hp_r = (sb.max_hp > 0u) ? std::clamp(static_cast<float>(sb.hp) / static_cast<float>(sb.max_hp), 0.0f, 1.0f) : 1.0f;
+    const ron::u16 q_cnt = bs.train_queue_count[b];
+    const ron::u16 front_arch = (q_cnt > 0u) ? bs.train_queue[b][0] : 0u;
+    const auto us = ron::resolve_unit_train_spec(front_arch, world_.game_db());
+    const float tot_t = (us.train_ticks > 0u) ? static_cast<float>(us.train_ticks) : 60.0f;
+    arr.resize(15);
+    arr.set(0, sb.x); arr.set(1, wy); arr.set(2, sb.z);
+    arr.set(3, static_cast<float>(sb.type_id));
+    arr.set(4, static_cast<float>(sb.player_id));
+    arr.set(5, hp_r);
+    arr.set(6, static_cast<float>(sb.completed));
+    arr.set(7, sb.progress);
+    arr.set(8, bs.rally_point_xz[b].x.to_render_f32());
+    arr.set(9, bs.rally_point_xz[b].z.to_render_f32());
+    arr.set(10, static_cast<float>(q_cnt));
+    arr.set(11, static_cast<float>(front_arch));
+    arr.set(12, static_cast<float>(bs.train_ticks_left[b]));
+    arr.set(13, tot_t);
+    arr.set(14, static_cast<float>(bs.mirror_entity[b].raw));
+    return arr;
+}
+
+int DominionSimBridge::get_entity_stance(int64_t handle) const {
+    if (!initialized_ || handle == 0) return 0;
+    ron::EntityHandle h{}; h.raw = static_cast<ron::u32>(handle);
+    const ron::u32 d = world_.entities().resolve_dense(h);
+    if (d == ron::INVALID_DENSE_IDX) return 0;
+    return static_cast<int>(world_.entities().stance[d]);
+}
+
+PackedInt32Array DominionSimBridge::get_diplomacy_packed(int player_id) const {
+    PackedInt32Array arr;
+    arr.resize(8);
+    if (!initialized_ || player_id < 0 || player_id >= static_cast<int>(ron::MAX_PLAYERS)) return arr;
+    for (int other = 0; other < 8; ++other) {
+        arr.set(other, static_cast<int>(world_.state().strategic.get_diplomacy(
+            static_cast<ron::u8>(player_id), static_cast<ron::u8>(other))));
+    }
+    return arr;
+}
+
+PackedInt32Array DominionSimBridge::get_match_stats_packed(int player_id) const {
+    PackedInt32Array arr;
+    arr.resize(8);
+    if (!initialized_ || player_id < 0 || player_id >= static_cast<int>(ron::MAX_PLAYERS)) return arr;
+    const auto& p = world_.state().players[player_id];
+    const auto& ts = world_.state().techs[player_id];
+    const auto& bs = world_.state().buildings;
+    int cities = 0, bldgs = 0;
+    for (ron::u32 b = 0u; b < bs.active_count; ++b) {
+        if (bs.player_id[b] != static_cast<ron::u8>(player_id)) continue;
+        ++bldgs;
+        if (bs.type_id[b] == static_cast<ron::u16>(ron::BuildingType::CityCenter)) ++cities;
+    }
+    int units = 0;
+    const auto& es = world_.entities();
+    for (ron::u32 d = 0u; d < es.active_count; ++d) {
+        if (es.player_id[d] == static_cast<ron::u8>(player_id) && es.archetype_id[d] < 100u) ++units;
+    }
+    int inc_sum = 0;
+    for (int r = 0; r < 6; ++r) inc_sum += static_cast<int>(p.income_per_min.milli[r] / ron::ECON_MILLI_UNIT);
+    arr.set(0, static_cast<int>(p.score_total));
+    arr.set(1, static_cast<int>(ts.current_age));
+    arr.set(2, cities);
+    arr.set(3, bldgs);
+    arr.set(4, units);
+    arr.set(5, static_cast<int>(p.population_used));
+    arr.set(6, static_cast<int>(p.population_cap));
+    arr.set(7, inc_sum);
+    return arr;
+}
+
+bool DominionSimBridge::issue_diplomacy(int player_id, int target_player, int status) {
+    if (!initialized_ || player_id < 0 || player_id >= static_cast<int>(ron::MAX_PLAYERS)) return false;
+    if (target_player < 0 || target_player >= active_players_ || target_player == player_id) return false;
+    ron::SimCommand cmd{};
+    cmd.execute_tick = world_.state().current_tick + 1u;
+    cmd.player_id = static_cast<ron::u8>(player_id);
+    cmd.type = ron::CommandType::DiplomacySet;
+    cmd.param_id = static_cast<ron::u16>(target_player);
+    cmd.sub_param = static_cast<ron::u8>(std::clamp(status, 0, 2));
+    return world_.command_bus().enqueue(cmd).is_ok();
+}
+
+bool DominionSimBridge::issue_tribute(int player_id, int target_player, int res_type) {
+    if (!initialized_ || player_id < 0 || player_id >= static_cast<int>(ron::MAX_PLAYERS)) return false;
+    if (target_player < 0 || target_player >= active_players_ || target_player == player_id) return false;
+    ron::SimCommand cmd{};
+    cmd.execute_tick = world_.state().current_tick + 1u;
+    cmd.player_id = static_cast<ron::u8>(player_id);
+    cmd.type = ron::CommandType::SendTribute;
+    cmd.param_id = static_cast<ron::u16>(target_player);
+    cmd.sub_param = static_cast<ron::u8>(std::clamp(res_type, 0, 5));
     return world_.command_bus().enqueue(cmd).is_ok();
 }
 

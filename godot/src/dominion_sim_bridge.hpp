@@ -47,6 +47,10 @@ public:
     // Flat [x, y, z, type_id, owner, hp_ratio, completed, progress] * N
     PackedFloat32Array get_buildings_packed() const;
     int64_t get_building_handle(int bldg_idx) const;
+    PackedFloat32Array get_building_info(int bldg_idx) const;
+    int get_entity_stance(int64_t handle) const;
+    PackedInt32Array get_diplomacy_packed(int player_id) const;
+    PackedInt32Array get_match_stats_packed(int player_id) const;
     // Flat [px, py, pz, cx, cy, cz, kind, owner] * N
     PackedFloat32Array get_projectiles_packed() const;
     // Flat [food, timber, metal, oil, wealth, knowledge, pop_used, pop_cap, age]
@@ -76,6 +80,8 @@ public:
     bool issue_train(int player_id, int arch_id);
     bool issue_build(int player_id, int type_id, float wx, float wz);
     bool issue_town_alarm(int player_id);
+    bool issue_diplomacy(int player_id, int target_player, int status);
+    bool issue_tribute(int player_id, int target_player, int res_type);
 
     String try_issue_train(int player_id, int arch_id);
     String try_issue_build(int player_id, int type_id, float wx, float wz);

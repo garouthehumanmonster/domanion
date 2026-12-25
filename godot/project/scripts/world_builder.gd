@@ -7,6 +7,7 @@ var _scene_cache: Dictionary = {}
 var _ao_mat: ShaderMaterial
 var _hp_shader: Shader
 var _hp_quad: QuadMesh
+var _terrain_mat: ShaderMaterial
 
 func _init() -> void:
 	_ao_mat = ShaderMaterial.new()
@@ -62,8 +63,8 @@ func _hash01(seed_i: int) -> float:
 	return x - floorf(x)
 
 func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, barracks_xz: Vector2, clash_xz: Vector2) -> MeshInstance3D:
-	var dim := 144
-	var span := 360.0
+	var dim := 160
+	var span := 560.0
 	var ox := (plaza_xz.x + clash_xz.x) * 0.5 - span * 0.5
 	var oz := (plaza_xz.y + clash_xz.y) * 0.5 - span * 0.5
 	var heights := sim.sample_height_grid(dim, ox, oz, span)
@@ -116,19 +117,25 @@ func build_terrain(parent: Node3D, sim: DominionSimBridge, plaza_xz: Vector2, ba
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/terrain_stylized.gdshader")
-	mat.set_shader_parameter("u_plaza_center", plaza_xz)
-	mat.set_shader_parameter("u_barracks_pos", barracks_xz)
-	mat.set_shader_parameter("u_clash_center", clash_xz)
+	_terrain_mat = ShaderMaterial.new()
+	_terrain_mat.shader = load("res://shaders/terrain_stylized.gdshader")
+	_terrain_mat.set_shader_parameter("u_plaza_center", plaza_xz)
+	_terrain_mat.set_shader_parameter("u_barracks_pos", barracks_xz)
+	_terrain_mat.set_shader_parameter("u_clash_center", clash_xz)
 
 	var mi := MeshInstance3D.new()
 	mi.name = "Terrain"
 	mi.mesh = mesh
-	mi.material_override = mat
+	mi.material_override = _terrain_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
 	return mi
+
+func set_territory_texture(tex: Texture2D) -> void:
+	if _terrain_mat == null or tex == null:
+		return
+	_terrain_mat.set_shader_parameter("u_territory_tex", tex)
+	_terrain_mat.set_shader_parameter("u_has_territory", 1.0)
 
 func _make_grass_tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()

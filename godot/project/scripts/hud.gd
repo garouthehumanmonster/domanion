@@ -6,7 +6,7 @@ signal build_requested(type_id: int)
 signal minimap_clicked(world_x: float, world_z: float)
 
 const WORLD_SIZE := 4096.0
-const MINIMAP_PX := 200.0
+const MINIMAP_PX := 204.0
 const TEAM_COLORS := [
 	Color(0.88, 0.24, 0.22),
 	Color(0.26, 0.50, 0.94),
@@ -14,10 +14,22 @@ const TEAM_COLORS := [
 	Color(0.92, 0.74, 0.22),
 ]
 
-var _res_label: Label
+var _res_values: Array[Label] = []
+var _age_label: Label
 var _debug_pill: PanelContainer
 var _debug_label: Label
-var _minimap_tex: ImageTexture
+
+var _sel_panel: PanelContainer
+var _sel_title: Label
+var _sel_body: Label
+var _sel_hp: ProgressBar
+
+var _minimap_tex_full: ImageTexture
+var _minimap_tex_tac: ImageTexture
+var _tac_mode: bool = true
+var _tac_origin := Vector2(1600.0, 1600.0)
+var _tac_span: float = 960.0
+var _zoom_btn: Button
 var _minimap_ctrl: Control
 var _marquee_ctrl: Control
 var _marquee_rect := Rect2()
@@ -34,12 +46,12 @@ var _btn_hover: StyleBoxFlat
 
 func _ready() -> void:
 	_slate_style = StyleBoxFlat.new()
-	_slate_style.bg_color = Color(0.075, 0.088, 0.112, 0.88)
-	_slate_style.border_color = Color(0.68, 0.54, 0.28, 0.88)
+	_slate_style.bg_color = Color(0.075, 0.088, 0.112, 0.90)
+	_slate_style.border_color = Color(0.68, 0.54, 0.28, 0.90)
 	_slate_style.set_border_width_all(2)
 	_slate_style.set_corner_radius_all(6)
-	_slate_style.content_margin_left = 12
-	_slate_style.content_margin_right = 12
+	_slate_style.content_margin_left = 10
+	_slate_style.content_margin_right = 10
 	_slate_style.content_margin_top = 6
 	_slate_style.content_margin_bottom = 6
 
@@ -57,33 +69,60 @@ func _ready() -> void:
 	_btn_hover.bg_color = Color(0.22, 0.20, 0.14, 0.96)
 	_btn_hover.border_color = Color(0.92, 0.76, 0.38, 1.0)
 
-	# Fullscreen marquee overlay (behind panels, mouse-ignore)
+	# Fullscreen marquee overlay
 	_marquee_ctrl = _MarqueeDrawer.new(self)
 	_marquee_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_marquee_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_marquee_ctrl)
 
-	# Top resource strip
+	# Tightened Top Resource Strip (hugs content, color-coded pills)
 	var top_bar := PanelContainer.new()
 	top_bar.add_theme_stylebox_override("panel", _slate_style)
 	top_bar.position = Vector2(14, 12)
-	top_bar.custom_minimum_size = Vector2(740, 36)
 	add_child(top_bar)
 
-	_res_label = Label.new()
-	_res_label.add_theme_font_size_override("font_size", 14)
-	_res_label.add_theme_color_override("font_color", Color(0.95, 0.90, 0.78))
-	_res_label.text = "DOMINION 2026  |  FOOD: 200   TIMBER: 200   METAL: 100   OIL: 0   WEALTH: 150   KNOW: 50   POP: 0/0   AGE I"
-	top_bar.add_child(_res_label)
+	var res_row := HBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 12)
+	top_bar.add_child(res_row)
+	var res_defs := [
+		["FOOD", Color(0.68, 0.88, 0.42)],
+		["TIMBER", Color(0.84, 0.62, 0.38)],
+		["METAL", Color(0.82, 0.86, 0.92)],
+		["OIL", Color(0.76, 0.70, 0.56)],
+		["WEALTH", Color(0.98, 0.82, 0.32)],
+		["KNOW", Color(0.56, 0.82, 0.98)],
+		["POP", Color(0.95, 0.93, 0.88)],
+	]
+	for rd in res_defs:
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", rd[1])
+		l.text = "%s 0" % rd[0]
+		res_row.add_child(l)
+		_res_values.append(l)
+
+	var age_bg := PanelContainer.new()
+	var age_style := _btn_style.duplicate() as StyleBoxFlat
+	age_style.bg_color = Color(0.24, 0.18, 0.08, 0.96)
+	age_style.border_color = Color(0.92, 0.74, 0.32, 0.95)
+	age_style.content_margin_left = 8; age_style.content_margin_right = 8
+	age_style.content_margin_top = 2; age_style.content_margin_bottom = 2
+	age_bg.add_theme_stylebox_override("panel", age_style)
+	res_row.add_child(age_bg)
+	_age_label = Label.new()
+	_age_label.add_theme_font_size_override("font_size", 12)
+	_age_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.42))
+	_age_label.text = "AGE I"
+	age_bg.add_child(_age_label)
 
 	# Toggleable F3 Debug Pill (top-right)
 	_debug_pill = PanelContainer.new()
 	_debug_pill.add_theme_stylebox_override("panel", _slate_style)
 	_debug_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_debug_pill.offset_left = -330
+	_debug_pill.offset_left = -318
 	_debug_pill.offset_right = -14
 	_debug_pill.offset_top = 12
-	_debug_pill.offset_bottom = 48
+	_debug_pill.offset_bottom = 46
 	_debug_pill.visible = false
 	add_child(_debug_pill)
 
@@ -92,7 +131,7 @@ func _ready() -> void:
 	_debug_label.add_theme_color_override("font_color", Color(0.84, 0.90, 0.80))
 	_debug_pill.add_child(_debug_label)
 
-	# Bottom-left 2D Minimap panel (matched 6px padding so texture fills border cleanly)
+	# Bottom-Left Tactical 2D Minimap panel
 	var mm_style := _slate_style.duplicate() as StyleBoxFlat
 	mm_style.content_margin_left = 6
 	mm_style.content_margin_right = 6
@@ -103,24 +142,79 @@ func _ready() -> void:
 	mm_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	mm_panel.offset_left = 14
 	mm_panel.offset_right = 14 + MINIMAP_PX + 12
-	mm_panel.offset_top = -(14 + MINIMAP_PX + 12)
+	mm_panel.offset_top = -(14 + MINIMAP_PX + 34)
 	mm_panel.offset_bottom = -14
 	add_child(mm_panel)
+
+	var mm_vbox := VBoxContainer.new()
+	mm_vbox.add_theme_constant_override("separation", 4)
+	mm_panel.add_child(mm_vbox)
+
+	var mm_hdr := HBoxContainer.new()
+	mm_vbox.add_child(mm_hdr)
+	var mm_title := Label.new()
+	mm_title.text = "TACTICAL MAP"
+	mm_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mm_title.add_theme_font_size_override("font_size", 11)
+	mm_title.add_theme_color_override("font_color", Color(0.90, 0.80, 0.56))
+	mm_hdr.add_child(mm_title)
+	_zoom_btn = _make_btn("Tac")
+	_zoom_btn.custom_minimum_size = Vector2(44, 18)
+	_zoom_btn.add_theme_font_size_override("font_size", 10)
+	_zoom_btn.pressed.connect(_toggle_map_zoom)
+	mm_hdr.add_child(_zoom_btn)
 
 	_minimap_ctrl = _MinimapDrawer.new(self)
 	_minimap_ctrl.custom_minimum_size = Vector2(MINIMAP_PX, MINIMAP_PX)
 	_minimap_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_minimap_ctrl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_minimap_ctrl.gui_input.connect(_on_minimap_input)
-	mm_panel.add_child(_minimap_ctrl)
+	mm_vbox.add_child(_minimap_ctrl)
 
-	# Bottom-right compact Command Card
+	# Bottom-Center Selection Card (cleanly positioned between minimap & command card)
+	_sel_panel = PanelContainer.new()
+	_sel_panel.add_theme_stylebox_override("panel", _slate_style)
+	_sel_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_sel_panel.offset_left = 250
+	_sel_panel.offset_right = 820
+	_sel_panel.offset_top = -108
+	_sel_panel.offset_bottom = -14
+	_sel_panel.visible = false
+	add_child(_sel_panel)
+
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 3)
+	_sel_panel.add_child(sv)
+	_sel_title = Label.new()
+	_sel_title.add_theme_font_size_override("font_size", 13)
+	_sel_title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.46))
+	sv.add_child(_sel_title)
+	_sel_body = Label.new()
+	_sel_body.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_sel_body.add_theme_font_size_override("font_size", 11)
+	_sel_body.add_theme_color_override("font_color", Color(0.90, 0.90, 0.86))
+	sv.add_child(_sel_body)
+	_sel_hp = ProgressBar.new()
+	_sel_hp.custom_minimum_size = Vector2(0, 10)
+	_sel_hp.show_percentage = false
+	var hp_bg := StyleBoxFlat.new(); hp_bg.bg_color = Color(0.14, 0.12, 0.12)
+	var hp_fg := StyleBoxFlat.new(); hp_fg.bg_color = Color(0.32, 0.82, 0.36)
+	_sel_hp.add_theme_stylebox_override("background", hp_bg)
+	_sel_hp.add_theme_stylebox_override("fill", hp_fg)
+	sv.add_child(_sel_hp)
+	var hint := Label.new()
+	hint.text = "RMB: Attack-Move  |  Dbl-Click: Same Type  |  Esc: Clear"
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_color_override("font_color", Color(0.68, 0.68, 0.62))
+	sv.add_child(hint)
+
+	# Bottom-Right Command Card
 	var cmd_panel := PanelContainer.new()
 	cmd_panel.add_theme_stylebox_override("panel", _slate_style)
 	cmd_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	cmd_panel.offset_left = -436
 	cmd_panel.offset_right = -14
-	cmd_panel.offset_top = -106
+	cmd_panel.offset_top = -98
 	cmd_panel.offset_bottom = -14
 	add_child(cmd_panel)
 
@@ -158,34 +252,113 @@ func _make_btn(txt: String) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	return b
 
-func bake_minimap(sim: DominionSimBridge) -> void:
+func _toggle_map_zoom() -> void:
+	_tac_mode = not _tac_mode
+	_zoom_btn.text = "Tac" if _tac_mode else "Full"
+	_minimap_ctrl.queue_redraw()
+
+func bake_minimap(sim: DominionSimBridge, terr_bytes: PackedByteArray, tac_center: Vector2, tac_span: float = 960.0) -> void:
+	_tac_span = tac_span
+	_tac_origin = Vector2(
+		clampf(tac_center.x - tac_span * 0.5, 0.0, WORLD_SIZE - tac_span),
+		clampf(tac_center.y - tac_span * 0.5, 0.0, WORLD_SIZE - tac_span)
+	)
 	var dim := 128
 	var grid := sim.sample_height_grid(dim, 0.0, 0.0, WORLD_SIZE)
-	var img := Image.create(dim, dim, false, Image.FORMAT_RGBA8)
+	var td := int(round(sqrt(float(terr_bytes.size()))))
+	var img_full := Image.create(dim, dim, false, Image.FORMAT_RGBA8)
 	for gz in range(dim):
 		for gx in range(dim):
-			var h: float = grid[gz * dim + gx]
-			var c: Color
-			if h < -0.1:
-				c = Color(0.11, 0.25, 0.42)
-			elif h < 18.0:
-				var t := clampf(h / 18.0, 0.0, 1.0)
-				c = Color(0.20, 0.36, 0.14).lerp(Color(0.32, 0.44, 0.18), t)
-			else:
-				var t := clampf((h - 18.0) / 60.0, 0.0, 1.0)
-				c = Color(0.32, 0.44, 0.18).lerp(Color(0.55, 0.52, 0.46), t)
-			img.set_pixel(gx, gz, c)
-	_minimap_tex = ImageTexture.create_from_image(img)
+			var c := _map_pixel_color(grid[gz * dim + gx], terr_bytes, td, gx * 4096.0 / dim, gz * 4096.0 / dim, gx, gz)
+			img_full.set_pixel(gx, gz, c)
+	_minimap_tex_full = ImageTexture.create_from_image(img_full)
+
+	var grid_t := sim.sample_height_grid(dim, _tac_origin.x, _tac_origin.y, _tac_span)
+	var img_tac := Image.create(dim, dim, false, Image.FORMAT_RGBA8)
+	for gz in range(dim):
+		for gx in range(dim):
+			var wx := _tac_origin.x + gx * _tac_span / float(dim)
+			var wz := _tac_origin.y + gz * _tac_span / float(dim)
+			var c := _map_pixel_color(grid_t[gz * dim + gx], terr_bytes, td, wx, wz, gx, gz)
+			img_tac.set_pixel(gx, gz, c)
+	_minimap_tex_tac = ImageTexture.create_from_image(img_tac)
 	_minimap_ctrl.queue_redraw()
+
+func _map_pixel_color(h: float, terr: PackedByteArray, td: int, wx: float, wz: float, gx: int, gz: int) -> Color:
+	var c: Color
+	if h < -0.1:
+		c = Color(0.10, 0.24, 0.42)
+	elif h < 18.0:
+		var t := clampf(h / 18.0, 0.0, 1.0)
+		c = Color(0.17, 0.30, 0.13).lerp(Color(0.28, 0.39, 0.17), t)
+	else:
+		var t := clampf((h - 18.0) / 60.0, 0.0, 1.0)
+		c = Color(0.28, 0.39, 0.17).lerp(Color(0.52, 0.48, 0.42), t)
+	if td > 4:
+		var tx := clampi(int(wx * float(td) / WORLD_SIZE), 0, td - 1)
+		var tz := clampi(int(wz * float(td) / WORLD_SIZE), 0, td - 1)
+		var own := terr[tz * td + tx]
+		if own > 0:
+			var tcol: Color = TEAM_COLORS[clampi(own - 1, 0, 3)]
+			var edge := false
+			for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+				var nx := clampi(tx + d.x, 0, td - 1)
+				var nz := clampi(tz + d.y, 0, td - 1)
+				if terr[nz * td + nx] != own:
+					edge = true
+					break
+			c = c.lerp(tcol, 0.85 if edge else 0.26)
+	# Subtle tactical grid lines
+	if (gx % 32) == 0 or (gz % 32) == 0:
+		c = c.lightened(0.08)
+	return c
 
 func update_resources(res: PackedInt32Array) -> void:
 	if res.size() < 9:
 		return
+	_res_values[0].text = "FOOD %d" % res[0]
+	_res_values[1].text = "TIMBER %d" % res[1]
+	_res_values[2].text = "METAL %d" % res[2]
+	_res_values[3].text = "OIL %d" % res[3]
+	_res_values[4].text = "WEALTH %d" % res[4]
+	_res_values[5].text = "KNOW %d" % res[5]
+	_res_values[6].text = "POP %d/%d" % [res[6], res[7]]
 	var roman := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
-	var age_s: String = roman[clampi(res[8], 0, 7)]
-	_res_label.text = "FOOD: %d   TIMBER: %d   METAL: %d   OIL: %d   WEALTH: %d   KNOW: %d   POP: %d/%d   AGE %s" % [
-		res[0], res[1], res[2], res[3], res[4], res[5], res[6], res[7], age_s
-	]
+	_age_label.text = "AGE %s" % roman[clampi(res[8], 0, 7)]
+
+func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles: PackedInt64Array) -> void:
+	if selected.is_empty():
+		_sel_panel.visible = false
+		return
+	var counts := {}
+	var total := 0
+	var hp_sum := 0.0
+	var arch_names := {
+		0: "Infantry", 1: "Cavalry", 2: "Catapult", 3: "Archer",
+		6: "Support", 8: "Citizen", 10: "General", 11: "Patriot",
+		13: "Scout", 17: "Elite",
+	}
+	for i in range(handles.size()):
+		if not selected.has(handles[i]):
+			continue
+		var off := i * 10
+		var arch := int(packed[off + 5])
+		if arch >= 100:
+			continue
+		counts[arch] = int(counts.get(arch, 0)) + 1
+		hp_sum += clampf(packed[off + 4], 0.0, 1.0)
+		total += 1
+	if total == 0:
+		_sel_panel.visible = false
+		return
+	_sel_panel.visible = true
+	_sel_title.text = "SELECTED SQUAD (%d)" % total
+	var parts: Array[String] = []
+	for a in counts.keys():
+		var nm: String = String(arch_names.get(a, "Unit"))
+		parts.append("%dx %s" % [counts[a], nm])
+	_sel_body.text = "  •  ".join(parts)
+	_sel_hp.value = (hp_sum / float(total)) * 100.0
 
 func set_debug_visible(vis: bool) -> void:
 	_debug_pill.visible = vis
@@ -219,34 +392,44 @@ func _on_minimap_input(event: InputEvent) -> void:
 func _emit_map_click(local_pos: Vector2) -> void:
 	var u := clampf(local_pos.x / MINIMAP_PX, 0.0, 1.0)
 	var v := clampf(local_pos.y / MINIMAP_PX, 0.0, 1.0)
-	minimap_clicked.emit(u * WORLD_SIZE, v * WORLD_SIZE)
+	if _tac_mode:
+		minimap_clicked.emit(_tac_origin.x + u * _tac_span, _tac_origin.y + v * _tac_span)
+	else:
+		minimap_clicked.emit(u * WORLD_SIZE, v * WORLD_SIZE)
 
 class _MinimapDrawer extends Control:
 	var hud: RtsHud
 	func _init(h: RtsHud) -> void:
 		hud = h
 	func _draw() -> void:
-		if hud._minimap_tex != null:
-			draw_texture_rect(hud._minimap_tex, Rect2(Vector2.ZERO, size), false)
-		var sx := size.x / WORLD_SIZE
-		var sz := size.y / WORLD_SIZE
-		# Buildings (squares)
+		var tex: Texture2D = hud._minimap_tex_tac if hud._tac_mode else hud._minimap_tex_full
+		if tex != null:
+			draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+		var orig := hud._tac_origin if hud._tac_mode else Vector2.ZERO
+		var span := hud._tac_span if hud._tac_mode else WORLD_SIZE
+		var sx := size.x / span
+		var sz := size.y / span
 		var bp := hud._bldg_dots
 		for i in range(bp.size() / 8):
 			var off := i * 8
+			var p := Vector2((bp[off] - orig.x) * sx, (bp[off + 2] - orig.y) * sz)
+			if p.x < -4 or p.x > size.x + 4 or p.y < -4 or p.y > size.y + 4:
+				continue
 			var col: Color = TEAM_COLORS[clampi(int(bp[off + 4]), 0, 3)]
-			var p := Vector2(bp[off] * sx, bp[off + 2] * sz)
 			draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), col)
-		# Units (small dots)
 		var up := hud._unit_dots
 		for i in range(up.size() / 10):
 			var off := i * 10
+			var p := Vector2((up[off] - orig.x) * sx, (up[off + 2] - orig.y) * sz)
+			if p.x < -2 or p.x > size.x + 2 or p.y < -2 or p.y > size.y + 2:
+				continue
 			var col: Color = TEAM_COLORS[clampi(int(up[off + 6]), 0, 3)]
-			var p := Vector2(up[off] * sx, up[off + 2] * sz)
-			draw_circle(p, 2.1, col)
-		# Camera viewport rectangle
+			draw_circle(p, 2.3, col)
 		var r := hud._cam_rect_world
-		draw_rect(Rect2(r.position.x * sx, r.position.y * sz, maxf(8.0, r.size.x * sx), maxf(6.0, r.size.y * sz)), Color(1, 1, 1, 0.92), false, 1.5)
+		draw_rect(
+			Rect2((r.position.x - orig.x) * sx, (r.position.y - orig.y) * sz, maxf(10.0, r.size.x * sx), maxf(8.0, r.size.y * sz)),
+			Color(1, 1, 1, 0.94), false, 1.5
+		)
 
 class _MarqueeDrawer extends Control:
 	var hud: RtsHud

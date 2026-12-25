@@ -4,6 +4,9 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform vec2 u_plaza_center = vec2(2048.0, 2048.0);
 uniform vec2 u_barracks_pos = vec2(2076.0, 2048.0);
 uniform vec2 u_clash_center = vec2(2110.0, 2060.0);
+uniform sampler2D u_territory_tex : filter_nearest, repeat_disable, hint_default_black;
+uniform float u_world_size = 4096.0;
+uniform float u_has_territory = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -104,6 +107,35 @@ void fragment() {
 	// Shoreline sand strictly below sea level (keeps y=0 flat meadows lush green!)
 	float beach = 1.0 - smoothstep(-1.2, -0.2, v_world_pos.y);
 	col = mix(col, vec3(0.62, 0.54, 0.38), beach * 0.85);
+
+	// National territory border ribbons (crisp Rise-of-Nations edge, zero muddy interior wash)
+	if (u_has_territory > 0.5) {
+		vec2 tuv = clamp(xz / u_world_size, vec2(0.0), vec2(1.0));
+		int own = int(round(texture(u_territory_tex, tuv).r * 255.0));
+		if (own > 0) {
+			float r_edge = 0.85 / 512.0;
+			float r_glow = 2.15 / 512.0;
+			bool on_edge = false;
+			bool on_glow = false;
+			for (int k = 0; k < 8; k++) {
+				float ang = float(k) * 0.785398;
+				vec2 d = vec2(cos(ang), sin(ang));
+				int n1 = int(round(texture(u_territory_tex, clamp(tuv + d * r_edge, vec2(0.0), vec2(1.0))).r * 255.0));
+				int n2 = int(round(texture(u_territory_tex, clamp(tuv + d * r_glow, vec2(0.0), vec2(1.0))).r * 255.0));
+				if (n1 != own) on_edge = true;
+				if (n2 != own) on_glow = true;
+			}
+			vec3 tcol = vec3(0.86, 0.16, 0.15); // P0 Crimson
+			if (own == 2) tcol = vec3(0.16, 0.42, 0.88); // P1 Cobalt
+			else if (own == 3) tcol = vec3(0.18, 0.72, 0.30); // P2 Emerald
+			else if (own == 4) tcol = vec3(0.90, 0.70, 0.14); // P3 Gold
+			if (on_edge) {
+				col = mix(col, tcol, 0.78);
+			} else if (on_glow) {
+				col = mix(col, tcol, 0.24);
+			}
+		}
+	}
 
 	ALBEDO = col;
 	ROUGHNESS = 0.94;

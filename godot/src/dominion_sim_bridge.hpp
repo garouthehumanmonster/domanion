@@ -1,6 +1,7 @@
 #pragma once
 
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
@@ -50,6 +51,8 @@ public:
     PackedInt32Array get_player_resources(int player_id) const;
     // Downsampled height grid floats (stride x stride samples covering 0..4096m)
     PackedFloat32Array sample_height_grid(int dim, float origin_x, float origin_z, float span_m) const;
+    // Read-only territory owner grid (0 = neutral, 1..8 = player_id + 1) across 0..4096m
+    PackedByteArray get_territory_grid(int dim) const;
 
     int issue_move(const PackedInt64Array& handles, float tx, float tz, bool attack_move);
     bool issue_train(int player_id, int arch_id);

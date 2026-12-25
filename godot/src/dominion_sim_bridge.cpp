@@ -47,6 +47,7 @@ void DominionSimBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_projectiles_packed"), &DominionSimBridge::get_projectiles_packed);
     ClassDB::bind_method(D_METHOD("get_player_resources", "player_id"), &DominionSimBridge::get_player_resources);
     ClassDB::bind_method(D_METHOD("sample_height_grid", "dim", "origin_x", "origin_z", "span_m"), &DominionSimBridge::sample_height_grid);
+    ClassDB::bind_method(D_METHOD("get_territory_grid", "dim"), &DominionSimBridge::get_territory_grid);
 
     ClassDB::bind_method(D_METHOD("issue_move", "handles", "tx", "tz", "attack_move"), &DominionSimBridge::issue_move);
     ClassDB::bind_method(D_METHOD("issue_train", "player_id", "arch_id"), &DominionSimBridge::issue_train);
@@ -331,6 +332,27 @@ PackedFloat32Array DominionSimBridge::sample_height_grid(int dim, float origin_x
         for (int gx = 0; gx < dim; ++gx) {
             const float wx = origin_x + static_cast<float>(gx) * inv;
             dst[gz * dim + gx] = sample_height(wx, wz);
+        }
+    }
+    return arr;
+}
+
+PackedByteArray DominionSimBridge::get_territory_grid(int dim) const {
+    PackedByteArray arr;
+    if (!initialized_ || dim < 2) return arr;
+    const int d = std::clamp(dim, 2, static_cast<int>(ron::TERRITORY_DIM));
+    arr.resize(static_cast<int64_t>(d) * d);
+    uint8_t* dst = arr.ptrw();
+    const auto& src = world_.state().territory_owner;
+    if (d == static_cast<int>(ron::TERRITORY_DIM)) {
+        std::copy(src, src + ron::TERRITORY_CELLS, dst);
+        return arr;
+    }
+    for (int gz = 0; gz < d; ++gz) {
+        const int sz = (gz * static_cast<int>(ron::TERRITORY_DIM)) / d;
+        for (int gx = 0; gx < d; ++gx) {
+            const int sx = (gx * static_cast<int>(ron::TERRITORY_DIM)) / d;
+            dst[gz * d + gx] = src[sz * static_cast<int>(ron::TERRITORY_DIM) + sx];
         }
     }
     return arr;

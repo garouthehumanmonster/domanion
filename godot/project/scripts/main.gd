@@ -7,6 +7,7 @@ var sim: DominionSimBridge
 var world_builder: WorldBuilder
 var unit_view: UnitView
 var vfx: VfxPool
+var sfx: SfxManager
 var hud: RtsHud
 
 var frame_num: int = 0
@@ -15,6 +16,7 @@ var shot_path: String = ""
 var shot_frame: int = 65
 var scene_mode: String = "city"
 var pre_ticks: int = 0
+var edge_scroll_enabled: bool = true
 var cam_dist: float = 84.0
 var cam_yaw: float = 0.36
 var focus_x: float = 2048.0
@@ -22,18 +24,24 @@ var focus_z: float = 2048.0
 var plaza_xz: Vector2
 var barracks_xz: Vector2
 var clash_xz: Vector2
+var tac_center: Vector2
 
-var bldg_map: Dictionary = {} # key -> Dict{root, mesh, hp_bar, hp_mat, base_scale}
+var bldg_map: Dictionary = {}
 var selected_handles: Dictionary = {}
 var drag_active: bool = false
 var drag_start: Vector2 = Vector2.ZERO
 var drag_curr: Vector2 = Vector2.ZERO
+var mmb_dragging: bool = false
+var mmb_last: Vector2 = Vector2.ZERO
+var last_click_ms: int = 0
+var last_click_arch: int = -1
+
 var ping_mesh: MeshInstance3D
 var ping_timer: float = 0.0
-
 var build_ghost_type: int = -1
 var build_ghost_node: Node3D = null
 var ghost_mat: StandardMaterial3D
+var terr_bytes: PackedByteArray = PackedByteArray()
 
 func _ready() -> void:
 	sim = DominionSimBridge.new()
@@ -59,15 +67,26 @@ func _ready() -> void:
 	clash_xz = Vector2(sx + 88.0, sz + 22.0)
 	sim.spawn_skirmish_20v20(clash_xz.x, clash_xz.y)
 
+	# Compute tactical minimap center across active starts
+	var sum_p := Vector2.ZERO
+	for p in range(4):
+		sum_p += Vector2(sim.get_start_x(p), sim.get_start_z(p))
+	tac_center = sum_p * 0.25
+
+	edge_scroll_enabled = shot_path.is_empty()
+
 	vfx = VfxPool.new()
 	add_child(vfx)
+	sfx = SfxManager.new()
+	sfx.muted = (not shot_path.is_empty()) or args.has("--verify")
+	add_child(sfx)
+
 	hud = RtsHud.new()
 	add_child(hud)
 	hud.train_requested.connect(_on_train_requested)
 	hud.build_requested.connect(_on_build_requested)
 	hud.minimap_clicked.connect(_on_minimap_clicked)
 	hud.set_debug_visible(args.has("--show-fps"))
-	hud.bake_minimap(sim)
 
 	ghost_mat = StandardMaterial3D.new()
 	ghost_mat.albedo_color = Color(0.45, 0.92, 0.48, 0.50)
@@ -81,12 +100,18 @@ func _ready() -> void:
 	world_builder.build_nature_and_courtyard(self, sim, plaza_xz, barracks_xz, clash_xz)
 	_build_ping_ring()
 	_sync_buildings()
+	_refresh_territory()
 
 	if scene_mode == "clash":
 		focus_x = clash_xz.x
 		focus_z = clash_xz.y
 		cam_dist = 52.0
 		cam_yaw = 0.28
+	elif scene_mode == "border":
+		focus_x = (sim.get_start_x(0) + sim.get_start_x(1)) * 0.5
+		focus_z = sim.get_start_z(0)
+		cam_dist = 165.0
+		cam_yaw = 0.12
 	else:
 		focus_x = plaza_xz.x + 8.0
 		focus_z = plaza_xz.y - 6.5
@@ -96,24 +121,47 @@ func _ready() -> void:
 
 	if pre_ticks > 0:
 		sim.step_ticks(pre_ticks)
+		_refresh_territory()
+
+	if args.has("--select-demo"):
+		var packed := sim.get_entities_packed()
+		var handles := sim.get_entity_handles()
+		for i in range(handles.size()):
+			var off := i * 10
+			if int(packed[off + 6]) == 0 and int(packed[off + 5]) < 100:
+				selected_handles[handles[i]] = true
 
 	_sync_camera()
-	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016)
-	unit_view.sync_projectiles(self, sim, vfx, 0.016)
+	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx)
+	unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
 	hud.update_resources(sim.get_player_resources(0))
+	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 	hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
 
 	if args.has("--verify"):
 		var parity_ok := sim.run_parity_check()
 		sim.step_ticks(20)
 		_sync_buildings()
-		unit_view.sync_units(self, sim, selected_handles, vfx, 0.016)
-		unit_view.sync_projectiles(self, sim, vfx, 0.016)
-		print("GODOT_SMOKE_OK parity=%s tick=%d entities=%d buildings=%d hash=%s" % [
-			str(parity_ok), sim.get_tick(), sim.get_entity_count(), sim.get_building_count(), sim.get_state_hash_hex()
+		_refresh_territory()
+		var owned_cells := 0
+		for b in terr_bytes:
+			if b > 0:
+				owned_cells += 1
+		unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx)
+		unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
+		print("GODOT_SMOKE_OK parity=%s tick=%d entities=%d buildings=%d terr_cells=%d hash=%s" % [
+			str(parity_ok), sim.get_tick(), sim.get_entity_count(), sim.get_building_count(), owned_cells, sim.get_state_hash_hex()
 		])
 		if shot_path.is_empty():
 			get_tree().quit(0 if parity_ok else 1)
+
+func _refresh_territory() -> void:
+	terr_bytes = sim.get_territory_grid(512)
+	if terr_bytes.size() == 512 * 512:
+		var img := Image.create_from_data(512, 512, false, Image.FORMAT_R8, terr_bytes)
+		var tex := ImageTexture.create_from_image(img)
+		world_builder.set_territory_texture(tex)
+		hud.bake_minimap(sim, terr_bytes, tac_center, 960.0)
 
 func _build_ping_ring() -> void:
 	ping_mesh = MeshInstance3D.new()
@@ -171,9 +219,11 @@ func _sync_buildings() -> void:
 
 func _on_train_requested(arch_id: int) -> void:
 	sim.issue_train(0, arch_id)
+	sfx.play_ui("train")
 
 func _on_build_requested(type_id: int) -> void:
 	_cancel_build_ghost()
+	sfx.play_ui("click")
 	build_ghost_type = type_id
 	var path := world_builder.get_building_scene_path(type_id, 0)
 	var ps := load(path) as PackedScene
@@ -203,8 +253,10 @@ func _process(delta: float) -> void:
 	_update_camera_input(delta)
 	sim.step(delta)
 	_sync_buildings()
-	unit_view.sync_units(self, sim, selected_handles, vfx, delta)
-	unit_view.sync_projectiles(self, sim, vfx, delta)
+	var packed := sim.get_entities_packed()
+	var handles := sim.get_entity_handles()
+	unit_view.sync_units(self, sim, selected_handles, vfx, delta, sfx)
+	unit_view.sync_projectiles(self, sim, vfx, delta, sfx)
 	vfx.step(delta)
 
 	if build_ghost_node != null:
@@ -228,10 +280,14 @@ func _process(delta: float) -> void:
 		start_msec = Time.get_ticks_msec()
 	var steady_frames := maxi(frame_num - 15, 1) if frame_num > 15 else maxi(frame_num, 1)
 	var real_fps := int(round(1000.0 * float(steady_frames) / float(maxi(Time.get_ticks_msec() - start_msec, 1))))
+
 	hud.update_resources(sim.get_player_resources(0))
 	hud.update_debug(real_fps, sim.get_tick(), sim.get_entity_count(), sim.get_state_hash_hex())
-	if frame_num % 4 == 0:
-		hud.update_minimap_entities(sim.get_entities_packed(), sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+	if frame_num % 6 == 0:
+		hud.update_selection(selected_handles, packed, handles)
+		hud.update_minimap_entities(packed, sim.get_buildings_packed(), Vector2(focus_x, focus_z), cam_dist)
+	if frame_num > 0 and frame_num % 60 == 0:
+		_refresh_territory()
 
 	frame_num += 1
 	if not shot_path.is_empty() and frame_num >= shot_frame:
@@ -252,6 +308,16 @@ func _update_camera_input(delta: float) -> void:
 	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
 	if Input.is_key_pressed(KEY_Z): cam_yaw -= 1.15 * delta
 	if Input.is_key_pressed(KEY_C): cam_yaw += 1.15 * delta
+	# Edge-scroll (auto-disabled during screenshot capture)
+	if edge_scroll_enabled and not mmb_dragging:
+		var vp := get_viewport().get_visible_rect().size
+		var mp := get_viewport().get_mouse_position()
+		var margin := 14.0
+		if mp.x >= 0.0 and mp.y >= 0.0 and mp.x <= vp.x and mp.y <= vp.y:
+			if mp.x < margin: dir.x -= 1.0
+			elif mp.x > vp.x - margin: dir.x += 1.0
+			if mp.y < margin: dir.y -= 1.0
+			elif mp.y > vp.y - margin: dir.y += 1.0
 	if dir != Vector2.ZERO:
 		dir = dir.normalized() * cam_dist * 0.85 * delta
 		focus_x = clampf(focus_x + dir.x * cos(cam_yaw) + dir.y * sin(cam_yaw), 64.0, 4032.0)
@@ -274,7 +340,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F3: hud.toggle_debug()
-			KEY_ESCAPE: _cancel_build_ghost()
+			KEY_SPACE:
+				focus_x = plaza_xz.x + 8.0
+				focus_z = plaza_xz.y - 6.5
+				_sync_camera()
+			KEY_ESCAPE:
+				_cancel_build_ghost()
+				selected_handles.clear()
+				hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
 			KEY_Q: _on_train_requested(8)
 			KEY_W: _on_train_requested(0)
 			KEY_E: _on_train_requested(1)
@@ -286,15 +359,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4: _on_build_requested(10)
 		return
 
-	if event is InputEventMouseMotion and drag_active:
-		drag_curr = event.position
-		if drag_start.distance_to(drag_curr) >= 6.0:
-			var tl := Vector2(minf(drag_start.x, drag_curr.x), minf(drag_start.y, drag_curr.y))
-			var sz := Vector2(absf(drag_curr.x - drag_start.x), absf(drag_curr.y - drag_start.y))
-			hud.set_marquee(Rect2(tl, sz), true)
+	if event is InputEventMouseMotion:
+		if mmb_dragging:
+			var d: Vector2 = event.position - mmb_last
+			mmb_last = event.position
+			var pan_s := cam_dist * 0.0022
+			focus_x = clampf(focus_x - (d.x * cos(cam_yaw) + d.y * sin(cam_yaw)) * pan_s, 64.0, 4032.0)
+			focus_z = clampf(focus_z - (-d.x * sin(cam_yaw) + d.y * cos(cam_yaw)) * pan_s, 64.0, 4032.0)
+			_sync_camera()
+			return
+		if drag_active:
+			drag_curr = event.position
+			if drag_start.distance_to(drag_curr) >= 6.0:
+				var tl := Vector2(minf(drag_start.x, drag_curr.x), minf(drag_start.y, drag_curr.y))
+				var sz := Vector2(absf(drag_curr.x - drag_start.x), absf(drag_curr.y - drag_start.y))
+				hud.set_marquee(Rect2(tl, sz), true)
 		return
 
 	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			mmb_dragging = event.pressed
+			mmb_last = event.position
+			return
 		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam_dist = clampf(cam_dist * 0.88, 22.0, 220.0)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -306,6 +392,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					if hit != null:
 						var hv: Vector3 = hit
 						sim.issue_build(0, build_ghost_type, hv.x, hv.z)
+						sfx.play_ui("build")
 						ping_mesh.position = Vector3(hv.x, hv.y + 0.14, hv.z)
 						ping_timer = 0.45
 					_cancel_build_ghost()
@@ -329,6 +416,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					for h in selected_handles.keys():
 						arr.append(h)
 					sim.issue_move(arr, hv.x, hv.z, true)
+					sfx.play_ui("order")
 					ping_mesh.position = Vector3(hv.x, hv.y + 0.12, hv.z)
 					ping_timer = 0.45
 
@@ -337,16 +425,19 @@ func _finish_select(end_pos: Vector2, additive: bool) -> void:
 		selected_handles.clear()
 	var packed := sim.get_entities_packed()
 	var handles := sim.get_entity_handles()
+	var vp := get_viewport().get_visible_rect()
 	if drag_start.distance_to(end_pos) < 6.0:
 		var hit = _pick_ground(end_pos)
 		if hit == null:
+			hud.update_selection(selected_handles, packed, handles)
 			return
 		var hv: Vector3 = hit
 		var best_h := -1
-		var best_d2 := 12.25 # 3.5m radius
+		var best_arch := -1
+		var best_d2 := 12.25
 		for i in range(handles.size()):
 			var off := i * 10
-			if int(packed[off + 6]) != 0:
+			if int(packed[off + 6]) != 0 or int(packed[off + 5]) >= 100:
 				continue
 			var dx: float = packed[off] - hv.x
 			var dz: float = packed[off + 2] - hv.z
@@ -354,19 +445,37 @@ func _finish_select(end_pos: Vector2, additive: bool) -> void:
 			if d2 < best_d2:
 				best_d2 = d2
 				best_h = handles[i]
+				best_arch = int(packed[off + 5])
 		if best_h >= 0:
-			selected_handles[best_h] = true
+			var now := Time.get_ticks_msec()
+			if now - last_click_ms < 360 and best_arch == last_click_arch:
+				# Double-click: select all on-screen P0 units of same archetype!
+				for i in range(handles.size()):
+					var off := i * 10
+					if int(packed[off + 6]) != 0 or int(packed[off + 5]) != best_arch:
+						continue
+					var wp := Vector3(packed[off], packed[off + 1] + 1.0, packed[off + 2])
+					if not cam.is_position_behind(wp) and vp.has_point(cam.unproject_position(wp)):
+						selected_handles[handles[i]] = true
+			else:
+				selected_handles[best_h] = true
+			last_click_ms = now
+			last_click_arch = best_arch
+			sfx.play_ui("click")
 	else:
 		var tl := Vector2(minf(drag_start.x, end_pos.x), minf(drag_start.y, end_pos.y))
 		var sz := Vector2(absf(end_pos.x - drag_start.x), absf(end_pos.y - drag_start.y))
 		var box := Rect2(tl, sz)
 		for i in range(handles.size()):
 			var off := i * 10
-			if int(packed[off + 6]) != 0:
+			if int(packed[off + 6]) != 0 or int(packed[off + 5]) >= 100:
 				continue
 			var wp := Vector3(packed[off], packed[off + 1] + 1.0, packed[off + 2])
 			if not cam.is_position_behind(wp) and box.has_point(cam.unproject_position(wp)):
 				selected_handles[handles[i]] = true
+		if not selected_handles.is_empty():
+			sfx.play_ui("click")
+	hud.update_selection(selected_handles, packed, handles)
 
 func _sync_camera() -> void:
 	var gy := sim.sample_height(focus_x, focus_z)

@@ -157,59 +157,71 @@ func _find_anim_player(n: Node) -> AnimationPlayer:
 
 func _build_stylized_horse(team_mat: Material) -> Node3D:
 	var h := Node3D.new()
-	# Body torso
+	# Sculpted rounded chestnut torso (CapsuleMesh matching KayKit aesthetic)
 	var body := MeshInstance3D.new()
-	var bbox := BoxMesh.new(); bbox.size = Vector3(1.15, 1.05, 2.75)
-	body.mesh = bbox; body.material_override = _horse_coat_mat
-	body.position = Vector3(0.0, 1.55, 0.0)
+	var bcap := CapsuleMesh.new(); bcap.radius = 0.62; bcap.height = 2.65; bcap.radial_segments = 14
+	body.mesh = bcap; body.material_override = _horse_coat_mat
+	body.position = Vector3(0.0, 1.56, 0.0); body.rotation.x = PI * 0.5
 	h.add_child(body)
-	# Team-colored saddlecloth
+	# Draped rounded team saddlecloth
 	var cloth := MeshInstance3D.new()
-	var cbox := BoxMesh.new(); cbox.size = Vector3(1.24, 0.72, 1.15)
-	cloth.mesh = cbox; cloth.material_override = team_mat
-	cloth.position = Vector3(0.0, 1.66, -0.05)
+	var ccap := CapsuleMesh.new(); ccap.radius = 0.67; ccap.height = 1.60; ccap.radial_segments = 14
+	cloth.mesh = ccap; cloth.material_override = team_mat
+	cloth.position = Vector3(0.0, 1.60, -0.05); cloth.rotation.x = PI * 0.5
 	h.add_child(cloth)
-	# Arched neck
+	# Arched muscular neck
 	var neck := MeshInstance3D.new()
-	var nbox := BoxMesh.new(); nbox.size = Vector3(0.62, 1.15, 0.78)
-	neck.mesh = nbox; neck.material_override = _horse_coat_mat
-	neck.position = Vector3(0.0, 2.22, 1.18); neck.rotation.x = 0.42
+	var ncap := CapsuleMesh.new(); ncap.radius = 0.36; ncap.height = 1.42; ncap.radial_segments = 12
+	neck.mesh = ncap; neck.material_override = _horse_coat_mat
+	neck.position = Vector3(0.0, 2.18, 1.04); neck.rotation.x = 0.46
 	h.add_child(neck)
-	# Head/muzzle
+	# Rounded horse head & snout
 	var head := MeshInstance3D.new()
-	var hbox := BoxMesh.new(); hbox.size = Vector3(0.56, 0.56, 1.05)
-	head.mesh = hbox; head.material_override = _horse_coat_mat
-	head.position = Vector3(0.0, 2.66, 1.72); head.rotation.x = 0.35
+	var hcap := CapsuleMesh.new(); hcap.radius = 0.30; hcap.height = 1.15; hcap.radial_segments = 12
+	head.mesh = hcap; head.material_override = _horse_coat_mat
+	head.position = Vector3(0.0, 2.68, 1.56); head.rotation.x = 1.28
 	h.add_child(head)
-	# Dark mane + tail
+	# Pointed ears
+	var ear_mesh := CylinderMesh.new(); ear_mesh.top_radius = 0.02; ear_mesh.bottom_radius = 0.09; ear_mesh.height = 0.28; ear_mesh.radial_segments = 6
+	for ex in [-0.15, 0.15]:
+		var ear := MeshInstance3D.new()
+		ear.mesh = ear_mesh; ear.material_override = _horse_coat_mat
+		ear.position = Vector3(ex, 3.06, 1.28); ear.rotation.x = 0.2
+		h.add_child(ear)
+	# Flowing dark mane & tail
 	var mane := MeshInstance3D.new()
-	var mbox := BoxMesh.new(); mbox.size = Vector3(0.24, 0.92, 0.35)
-	mane.mesh = mbox; mane.material_override = _horse_mane_mat
-	mane.position = Vector3(0.0, 2.38, 0.85); mane.rotation.x = 0.42
+	var mcap := CapsuleMesh.new(); mcap.radius = 0.16; mcap.height = 1.10; mcap.radial_segments = 8
+	mane.mesh = mcap; mane.material_override = _horse_mane_mat
+	mane.position = Vector3(0.0, 2.40, 0.72); mane.rotation.x = 0.46
 	h.add_child(mane)
 	var tail := MeshInstance3D.new()
-	var tbox := BoxMesh.new(); tbox.size = Vector3(0.26, 0.98, 0.28)
-	tail.mesh = tbox; tail.material_override = _horse_mane_mat
-	tail.position = Vector3(0.0, 1.42, -1.52); tail.rotation.x = -0.28
+	var tcap := CapsuleMesh.new(); tcap.radius = 0.16; tcap.height = 1.18; tcap.radial_segments = 8
+	tail.mesh = tcap; tail.material_override = _horse_mane_mat
+	tail.position = Vector3(0.0, 1.38, -1.38); tail.rotation.x = -0.34
 	h.add_child(tail)
-	# 4 sturdy legs
-	var leg_mesh := BoxMesh.new(); leg_mesh.size = Vector3(0.28, 1.15, 0.30)
-	for lx in [-0.38, 0.38]:
-		for lz in [-0.95, 0.95]:
+	# 4 tapered legs with dark iron/charcoal hooves
+	var leg_mesh := CylinderMesh.new(); leg_mesh.top_radius = 0.16; leg_mesh.bottom_radius = 0.11; leg_mesh.height = 1.18; leg_mesh.radial_segments = 10
+	var hoof_mesh := CylinderMesh.new(); hoof_mesh.top_radius = 0.12; hoof_mesh.bottom_radius = 0.14; hoof_mesh.height = 0.18; hoof_mesh.radial_segments = 10
+	for lx in [-0.36, 0.36]:
+		for lz in [-0.82, 0.82]:
 			var leg := MeshInstance3D.new()
 			leg.mesh = leg_mesh; leg.material_override = _horse_coat_mat
-			leg.position = Vector3(lx, 0.58, lz)
+			leg.position = Vector3(lx, 0.68, lz)
 			h.add_child(leg)
-	# Tall cavalry lance + pennant on right flank
+			var hoof := MeshInstance3D.new()
+			hoof.mesh = hoof_mesh; hoof.material_override = _iron_mat
+			hoof.position = Vector3(lx, 0.09, lz)
+			h.add_child(hoof)
+	# Upright angled cavalry lance + fluttering team pennant in rider's right hand
 	var lance := MeshInstance3D.new()
-	var lc := CylinderMesh.new(); lc.top_radius = 0.04; lc.bottom_radius = 0.08; lc.height = 4.6
+	var lc := CylinderMesh.new(); lc.top_radius = 0.035; lc.bottom_radius = 0.075; lc.height = 4.5; lc.radial_segments = 8
 	lance.mesh = lc; lance.material_override = _wood_mat
-	lance.position = Vector3(0.95, 2.65, 1.35); lance.rotation.x = 1.18
+	lance.position = Vector3(0.92, 3.65, 0.72); lance.rotation.x = 0.42
 	h.add_child(lance)
 	var pen := MeshInstance3D.new()
-	var pb := BoxMesh.new(); pb.size = Vector3(0.06, 0.48, 0.95)
+	var pb := BoxMesh.new(); pb.size = Vector3(0.05, 0.50, 1.05)
 	pen.mesh = pb; pen.material_override = team_mat
-	pen.position = Vector3(0.95, 3.22, 2.75); pen.rotation.x = -0.35
+	pen.position = Vector3(0.92, 5.20, 0.92); pen.rotation.x = -0.18
 	h.add_child(pen)
 	return h
 
@@ -246,6 +258,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	root.add_child(sel_ring)
 
 	var model: Node3D
+	var horse_node: Node3D = null
 	var ap: AnimationPlayer = null
 	var cat_arm: Node3D = null
 	var body_meshes: Array[MeshInstance3D] = []
@@ -305,9 +318,9 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 						["2H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
 						["Knight_Cape", "Badge_Shield"],
 						team_mat)
-					var horse := _build_stylized_horse(team_mat)
-					root.add_child(horse)
-					model.position = Vector3(0.0, 1.62, -0.05)
+					horse_node = _build_stylized_horse(team_mat)
+					root.add_child(horse_node)
+					model.position = Vector3(0.0, 1.68, -0.05)
 					ring.scale = Vector3(1.58, 0.35, 1.58)
 					ao.scale = Vector3(1.75, 1.0, 1.75)
 				elif arch == 10:
@@ -410,6 +423,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"arch": arch,
 		"owner": o,
 		"cat_arm": cat_arm,
+		"horse": horse_node,
 		"body_meshes": body_meshes,
 		"prev_hp": 1.0,
 		"flash_t": 0.0,
@@ -433,7 +447,7 @@ func _pick_anim(arch: int, clip: int) -> String:
 		_:
 			return "Idle"
 
-func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float) -> void:
+func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vfx: VfxPool, delta: float, sfx: SfxManager = null) -> void:
 	var packed := sim.get_entities_packed()
 	var handles := sim.get_entity_handles()
 	var count := handles.size()
@@ -468,6 +482,8 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			entry["flash_t"] = 0.14
 			if vfx != null:
 				vfx.emit_sparks(pos + Vector3(0.0, 1.6, 0.0), 8)
+			if sfx != null:
+				sfx.play_world("clang", pos, 110)
 		entry["prev_hp"] = hp
 
 		var flash_t: float = float(entry["flash_t"])
@@ -492,6 +508,20 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		if cat_arm != null:
 			var arm_n: Node3D = cat_arm
 			arm_n.rotation.x = sin(Time.get_ticks_msec() * 0.008 + float(h)) * 0.55 if clip == 2 else -0.22
+
+		var horse = entry["horse"]
+		if horse != null:
+			var hn: Node3D = horse
+			var mn: Node3D = entry["model"]
+			if clip == 1:
+				var bob := sin(Time.get_ticks_msec() * 0.012 + float(h))
+				hn.rotation.x = bob * 0.08
+				hn.position.y = absf(bob) * 0.22
+				mn.position.y = 1.68 + absf(bob) * 0.22
+			else:
+				hn.rotation.x = 0.0
+				hn.position.y = 0.0
+				mn.position.y = 1.68
 
 		var ap: AnimationPlayer = entry["ap"]
 		if ap != null:
@@ -531,7 +561,7 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			_dying.remove_at(di)
 		di -= 1
 
-func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delta: float) -> void:
+func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delta: float, sfx: SfxManager = null) -> void:
 	var pp := sim.get_projectiles_packed()
 	var n := pp.size() / 8
 	var arrow_idx := 0
@@ -577,6 +607,8 @@ func sync_projectiles(parent: Node3D, sim: DominionSimBridge, vfx: VfxPool, delt
 		for bi in range(curr_boulder_pos.size(), _prev_boulder_pos.size()):
 			vfx.emit_dust(_prev_boulder_pos[bi], 6, 1.45)
 			vfx.emit_sparks(_prev_boulder_pos[bi], 6)
+			if sfx != null:
+				sfx.play_world("thud", _prev_boulder_pos[bi], 160)
 	_prev_boulder_pos = curr_boulder_pos
 
 	for i in range(arrow_idx, _proj_arrows.size()):

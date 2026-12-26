@@ -17,8 +17,10 @@ var shot_frame: int = 65
 var scene_mode: String = "city"
 var pre_ticks: int = 0
 var edge_scroll_enabled: bool = true
+const ISO_CAM_YAW: float = 0.28
 var cam_dist: float = 84.0
-var cam_yaw: float = 0.36
+var cam_yaw: float = ISO_CAM_YAW
+var _title_pan_t: float = 0.0
 var focus_x: float = 2048.0
 var focus_z: float = 2048.0
 var plaza_xz: Vector2
@@ -177,12 +179,12 @@ func _ready() -> void:
 		focus_x = (sim.get_start_x(0) + sim.get_start_x(1)) * 0.5
 		focus_z = sim.get_start_z(0)
 		cam_dist = 165.0
-		cam_yaw = 0.12
+		cam_yaw = ISO_CAM_YAW
 	else:
 		focus_x = plaza_xz.x + 6.0
 		focus_z = plaza_xz.y - 12.0
 		cam_dist = 96.0
-		cam_yaw = 0.30
+		cam_yaw = ISO_CAM_YAW
 	start_msec = Time.get_ticks_msec()
 
 	# Pre-seed gentle chimney smoke wisps so city feels alive on frame 1
@@ -487,7 +489,7 @@ func _on_play_requested(players: int, difficulty: int, seed_val: int) -> void:
 	tac_center = plaza_xz
 	focus_x = plaza_xz.x + 8.0
 	focus_z = plaza_xz.y - 6.5
-	cam_yaw = 0.36
+	cam_yaw = ISO_CAM_YAW
 	selected_handles.clear()
 	_clear_building_selection()
 	bldg_rally_map.clear()
@@ -708,7 +710,9 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	if is_title_mode:
-		cam_yaw += 0.14 * delta
+		_title_pan_t += delta
+		focus_x = plaza_xz.x + 6.0 + sin(_title_pan_t * 0.24) * 14.0
+		focus_z = plaza_xz.y - 12.0 + cos(_title_pan_t * 0.18) * 6.0
 		_sync_camera()
 		vfx.step(delta)
 		smoke_timer += delta
@@ -879,8 +883,7 @@ func _update_camera_input(delta: float) -> void:
 	if Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
 	if Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
 	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-	if Input.is_key_pressed(KEY_BRACKETLEFT): cam_yaw -= 1.15 * delta
-	if Input.is_key_pressed(KEY_BRACKETRIGHT): cam_yaw += 1.15 * delta
+	# Fixed 2.5D isometric yaw locked to ISO_CAM_YAW so painted sprites never shear
 	# Edge-scroll (auto-disabled during screenshot capture)
 	if edge_scroll_enabled and not mmb_dragging:
 		var vp := get_viewport().get_visible_rect().size
@@ -985,12 +988,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mmb_dragging:
 			var d: Vector2 = event.position - mmb_last
 			mmb_last = event.position
-			if event.alt_pressed:
-				cam_yaw += d.x * 0.006
-			else:
-				var pan_s := cam_dist * 0.0022
-				focus_x = clampf(focus_x - (d.x * cos(cam_yaw) + d.y * sin(cam_yaw)) * pan_s, 64.0, 4032.0)
-				focus_z = clampf(focus_z - (-d.x * sin(cam_yaw) + d.y * cos(cam_yaw)) * pan_s, 64.0, 4032.0)
+			var pan_s := cam_dist * 0.0022
+			focus_x = clampf(focus_x - (d.x * cos(cam_yaw) + d.y * sin(cam_yaw)) * pan_s, 64.0, 4032.0)
+			focus_z = clampf(focus_z - (-d.x * sin(cam_yaw) + d.y * cos(cam_yaw)) * pan_s, 64.0, 4032.0)
 			_sync_camera()
 			return
 		if drag_active:
@@ -1591,5 +1591,5 @@ func _sync_camera() -> void:
 	var gy := sim.sample_height(focus_x, focus_z)
 	cam_pivot.position = Vector3(focus_x, gy, focus_z)
 	cam_pivot.rotation.y = cam_yaw
-	cam.position = Vector3(0.0, cam_dist * 0.68, cam_dist * 0.74)
+	cam.position = Vector3(0.0, cam_dist * 0.90, cam_dist * 0.98)
 	cam.look_at(cam_pivot.position, Vector3.UP)

@@ -60,11 +60,18 @@ var _archer_team_mats: Array[StandardMaterial3D] = []
 var _worker_tunic_mat: StandardMaterial3D
 var _gold_trim_mat: StandardMaterial3D
 var _anim_frame_idx: int = 0
+var _iso_mode: bool = false
+var _iso_unit_tex: Dictionary = {}
 
 func _init() -> void:
+	_iso_mode = OS.get_cmdline_user_args().has("--iso-proof")
 	_scenes["knight"] = load(REAL_KNIGHT_PATH) as PackedScene
 	_scenes["horse"] = load(REAL_HORSE_PATH) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
+	if _iso_mode:
+		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen",
+			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue"]:
+			_iso_unit_tex[nm] = load("res://assets/iso_sprites/%s.png" % nm)
 
 	_skin_mat = StandardMaterial3D.new()
 	_skin_mat.albedo_color = Color(0.80, 0.64, 0.50); _skin_mat.roughness = 0.78
@@ -347,10 +354,41 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var horse_ap: AnimationPlayer = null
 	var ap: AnimationPlayer = null
 	var cat_arm: Node3D = null
+	var iso_sp: Sprite3D = null
 	var body_meshes: Array[MeshInstance3D] = []
 	var sc := 0.72
 
-	if arch == 2:
+	if _iso_mode and arch != 2:
+		var base_n := "unit_legionary"
+		var uh := 4.4
+		if arch == 1:
+			base_n = "unit_cavalry"; uh = 5.9
+			ring.scale = Vector3(1.55, 0.35, 1.55); ao.scale = Vector3(1.75, 1.0, 1.75)
+		elif arch == 3 or arch == 13:
+			base_n = "unit_archer"; uh = 4.2
+		elif arch == 8:
+			base_n = "unit_citizen"; uh = 4.1
+		elif arch == 10:
+			base_n = "unit_legionary"; uh = 5.2
+			ring.scale = Vector3(1.30, 0.35, 1.30)
+		var key := base_n + ("_blue" if o == 1 else "")
+		var tex: Texture2D = _iso_unit_tex.get(key, _iso_unit_tex.get(base_n, null))
+		iso_sp = Sprite3D.new()
+		iso_sp.texture = tex
+		if tex != null:
+			iso_sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
+			iso_sp.offset = Vector2(0.0, float(tex.get_height()) * 0.45)
+		iso_sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		iso_sp.shaded = false
+		iso_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+		iso_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if o == 2:
+			iso_sp.modulate = Color(0.84, 1.0, 0.84)
+		elif o == 3:
+			iso_sp.modulate = Color(1.0, 0.95, 0.74)
+		root.add_child(iso_sp)
+		model = iso_sp
+	elif arch == 2:
 		var cat_ps := load("res://assets/kaykit/buildings/%s/building_tower_catapult_%s.gltf" % [tdir, tdir]) as PackedScene
 		model = cat_ps.instantiate() as Node3D
 		sc = 4.6
@@ -505,7 +543,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var hp_bar := MeshInstance3D.new()
 	hp_bar.mesh = _hp_quad
 	hp_bar.material_override = hp_mat
-	var bar_y := 4.3 if arch == 2 else (5.6 if arch == 1 else (sc * 5.8 + 0.55))
+	var bar_y := 4.3 if arch == 2 else ((6.3 if arch == 1 else 4.9) if _iso_mode else (5.6 if arch == 1 else (sc * 5.8 + 0.55)))
 	hp_bar.position = Vector3(0.0, bar_y, 0.0)
 	hp_bar.visible = false
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -514,6 +552,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	return {
 		"root": root,
 		"model": model,
+		"iso_sp": iso_sp,
 		"ap": ap,
 		"cur_anim": "HumanArmature|Idle_swordRight",
 		"hp_bar": hp_bar,
@@ -599,12 +638,28 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		entry["prev_hp"] = hp
 
 		var flash_t: float = float(entry["flash_t"])
+		var iso_sp: Sprite3D = entry.get("iso_sp", null)
 		if flash_t > 0.0:
 			flash_t = maxf(0.0, flash_t - delta)
 			entry["flash_t"] = flash_t
-			var overlay: Material = _flash_mat if flash_t > 0.0 else null
-			for mi in entry["body_meshes"]:
-				(mi as MeshInstance3D).material_overlay = overlay
+			if iso_sp != null:
+				iso_sp.modulate = Color(2.0, 1.85, 1.45) if flash_t > 0.0 else Color.WHITE
+			else:
+				var overlay: Material = _flash_mat if flash_t > 0.0 else null
+				for mi in entry["body_meshes"]:
+					(mi as MeshInstance3D).material_overlay = overlay
+		if iso_sp != null:
+			iso_sp.flip_h = (sin(yaw - 0.28) < 0.0)
+			var tm := Time.get_ticks_msec() * 0.011 + float(h)
+			if clip == 1:
+				iso_sp.position.y = absf(sin(tm)) * 0.28
+				iso_sp.rotation.z = sin(tm) * 0.05
+			elif clip == 2:
+				iso_sp.position.y = absf(sin(tm * 1.4)) * 0.14
+				iso_sp.rotation.z = (-0.16 if not iso_sp.flip_h else 0.16) * maxf(0.0, sin(tm * 1.8))
+			else:
+				iso_sp.position.y = 0.0
+				iso_sp.rotation.z = 0.0
 
 		var sel_ring: MeshInstance3D = entry["sel_ring"]
 		sel_ring.visible = selected.has(h)

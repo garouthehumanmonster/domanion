@@ -68,25 +68,37 @@ void fragment() {
 	float macro_var = pwave(xz * 0.011 + vec2(4.2, 8.7));
 
 	// Fast gated PBR splatting (~5-7 fetches/px instead of 28 -> +15-20 FPS!)
-	vec3 alb = sample_pbr_dual(u_grass_alb, uv_near, uv_far, blend_m * 0.55) * mix(vec3(0.76, 0.86, 0.68), vec3(1.06, 1.02, 0.74), macro_var);
+	float meadow_patch = pwave(xz * 0.029 + vec2(11.4, -6.2));
+	vec3 meadow_tint = mix(vec3(0.70, 0.82, 0.62), vec3(1.08, 1.01, 0.70), macro_var);
+	meadow_tint = mix(meadow_tint, vec3(0.84, 0.80, 0.54), smoothstep(0.55, 0.88, meadow_patch) * 0.36);
+	vec3 alb = sample_pbr_dual(u_grass_alb, uv_near, uv_far, blend_m * 0.55) * meadow_tint;
 	vec3 nrm = texture(u_grass_nrm, uv_near).rgb;
 	float rgh = texture(u_grass_rgh, uv_near).r;
 
-	// Town plaza & feathered dirt road masks
-	float n_edge = (pwave(xz * 0.095) - 0.5) * 4.4;
+	// Town plaza & organic winding Via Romana road network (Citadel -> Market/Harbor + Barracks -> Clash)
+	float n_edge = (pwave(xz * 0.095) - 0.5) * 4.2;
 	float d_plaza = length(xz - u_plaza_center) + n_edge;
-	float d_barr  = length(xz - u_barracks_pos) + n_edge * 0.8;
-	float d_road1 = sd_segment(xz, u_plaza_center, u_barracks_pos) + n_edge * 0.55;
+	float d_barr  = length(xz - u_barracks_pos) + n_edge * 0.75;
+	vec2 road_warp = vec2((pwave(xz * 0.032) - 0.5) * 6.8, (pwave(xz * 0.032 + vec2(7.3, 3.1)) - 0.5) * 6.8);
+	vec2 wxz = xz + road_warp;
+	float d_road1 = sd_segment(wxz, u_plaza_center, u_barracks_pos) + n_edge * 0.40;
 	vec2 rb_ba = u_clash_center - u_barracks_pos;
 	float rb_t = clamp(dot(xz - u_barracks_pos, rb_ba) / max(dot(rb_ba, rb_ba), 0.0001), 0.0, 1.0);
-	float road2_fade = 1.0 - smoothstep(0.45, 0.95, rb_t + n_edge * 0.065);
-	float d_road2 = sd_segment(xz, u_barracks_pos, u_clash_center) + n_edge * 0.7;
+	float road2_fade = 1.0 - smoothstep(0.58, 0.96, rb_t + n_edge * 0.05);
+	float d_road2 = sd_segment(wxz, u_barracks_pos, u_clash_center) + n_edge * 0.50;
+	// Market -> NW coast harbor spur road
+	vec2 harbor_pt = u_plaza_center + vec2(-16.0, -44.0);
+	float d_road_harbor = sd_segment(wxz, u_plaza_center + vec2(4.0, -10.0), harbor_pt) + n_edge * 0.45;
+	// Southern farm lane
+	float d_road_farm = sd_segment(wxz, u_plaza_center + vec2(-8.0, 4.0), u_plaza_center + vec2(-28.0, 2.0)) + n_edge * 0.40;
 
 	float plaza_mask = 1.0 - smoothstep(13.5, 22.0, d_plaza);
-	float barr_mask  = 1.0 - smoothstep(8.5, 14.5, d_barr);
-	float road1_mask = (1.0 - smoothstep(2.4, 5.4, d_road1)) * 0.85;
-	float road2_mask = (1.0 - smoothstep(2.2, 5.2, d_road2)) * 0.72 * road2_fade;
-	float road_mask  = max(road1_mask, road2_mask);
+	float barr_mask  = 1.0 - smoothstep(7.5, 13.0, d_barr);
+	float road1_mask = (1.0 - smoothstep(1.9, 4.4, d_road1)) * 0.86;
+	float road2_mask = (1.0 - smoothstep(1.7, 4.2, d_road2)) * 0.76 * road2_fade;
+	float roadh_mask = (1.0 - smoothstep(1.6, 3.9, d_road_harbor)) * 0.74;
+	float roadf_mask = (1.0 - smoothstep(1.4, 3.4, d_road_farm)) * 0.68;
+	float road_mask  = max(max(road1_mask, road2_mask), max(roadh_mask, roadf_mask));
 
 	float dirt_w = clamp(max(barr_mask * 0.82, road_mask) + (1.0 - smoothstep(0.28, 0.66, pwave(xz * 0.035))) * 0.06, 0.0, 1.0);
 	float d_clash = length(xz - u_clash_center) + n_edge * 1.4;

@@ -72,6 +72,9 @@ var _queue_panel: PanelContainer
 var _queue_box: VBoxContainer
 var _train_btns: Dictionary = {} # arch_id -> Button
 var _build_btns: Dictionary = {} # type_id -> Button
+var _cmd_tab_btns: Array[Button] = []
+var _cmd_grids: Array[GridContainer] = []
+var _cmd_active_tab: int = 1
 
 var _sel_panel: PanelContainer
 var _sel_title: Label
@@ -406,58 +409,85 @@ func _ready() -> void:
 	_queue_box.add_theme_constant_override("separation", 3)
 	_queue_panel.add_child(_queue_box)
 
-	# Bottom-Right Command Card
+	# Bottom-Right Contextual RTS Command Card (compact 2x3 grid + context tabs)
 	var cmd_panel := PanelContainer.new()
 	cmd_panel.add_theme_stylebox_override("panel", _slate_style)
 	cmd_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cmd_panel.offset_left = -536
+	cmd_panel.offset_left = -318
 	cmd_panel.offset_right = -14
-	cmd_panel.offset_top = -142
+	cmd_panel.offset_top = -124
 	cmd_panel.offset_bottom = -14
 	add_child(cmd_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
 	cmd_panel.add_child(vbox)
 
-	var train_row := HBoxContainer.new()
-	train_row.add_theme_constant_override("separation", 5)
-	vbox.add_child(train_row)
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 4)
+	vbox.add_child(tab_row)
+	for ti in range(3):
+		var tlabel: String = ["TRAIN", "BUILD", "EMPIRE"][ti]
+		var tb := _make_btn(tlabel, [Color(0.84, 0.28, 0.24), Color(0.86, 0.68, 0.28), Color(0.32, 0.72, 0.86)][ti])
+		tb.custom_minimum_size = Vector2(0, 22)
+		tb.add_theme_font_size_override("font_size", 11)
+		var idx := ti
+		tb.pressed.connect(func(): _set_cmd_tab(idx))
+		tab_row.add_child(tb)
+		_cmd_tab_btns.append(tb)
+
+	var train_grid := GridContainer.new()
+	train_grid.columns = 3
+	train_grid.add_theme_constant_override("h_separation", 5)
+	train_grid.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(train_grid)
 	for entry in [["[Q] Cit", 8, "food"], ["[W] Inf", 0, "swords"], ["[E] Cav", 1, "helmet"], ["[R] Bow", 3, "swords"], ["[T] Cat", 2, "pyramid"]]:
 		var b := _make_btn(String(entry[0]), Color(0.84, 0.28, 0.24), String(entry[2]))
 		var arch_id: int = int(entry[1])
 		b.pressed.connect(func(): train_requested.emit(arch_id))
-		train_row.add_child(b)
+		train_grid.add_child(b)
 		_train_btns[arch_id] = b
 	_alarm_btn = _make_btn("[L] Alarm", Color(0.90, 0.56, 0.20), "helmet")
 	_alarm_btn.pressed.connect(func(): town_alarm_requested.emit())
-	train_row.add_child(_alarm_btn)
+	train_grid.add_child(_alarm_btn)
 
-	var build_row := HBoxContainer.new()
-	build_row.add_theme_constant_override("separation", 5)
-	vbox.add_child(build_row)
+	var build_grid := GridContainer.new()
+	build_grid.columns = 3
+	build_grid.add_theme_constant_override("h_separation", 5)
+	build_grid.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(build_grid)
 	for entry in [["[Z] Farm", 1, "food"], ["[X] Lumbr", 2, "timber"], ["[C] Mine", 3, "metal"], ["[V] Barr", 7, "barracks"], ["[B] Mkt", 5, "market"], ["[N] Towr", 10, "helmet"]]:
 		var b := _make_btn(String(entry[0]), Color(0.86, 0.68, 0.28), String(entry[2]))
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
-		build_row.add_child(b)
+		build_grid.add_child(b)
 		_build_btns[tid] = b
 
-	var empire_row := HBoxContainer.new()
-	empire_row.add_theme_constant_override("separation", 5)
-	vbox.add_child(empire_row)
+	var empire_grid := GridContainer.new()
+	empire_grid.columns = 3
+	empire_grid.add_theme_constant_override("h_separation", 5)
+	empire_grid.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(empire_grid)
 	for entry in [["[M] City", 0, "temple"], ["[U] Univ", 6, "university"], ["[J] Tmpl", 18, "taj"], ["[K] Smth", 8, "metal"], ["[O] Dock", 14, "galleon"], ["[P] Sen", 12, "know"]]:
 		var b := _make_btn(String(entry[0]), Color(0.32, 0.72, 0.86), String(entry[2]))
-		b.custom_minimum_size = Vector2(0, 24)
-		b.add_theme_font_size_override("font_size", 11)
 		var tid: int = int(entry[1])
 		b.pressed.connect(func(): build_requested.emit(tid))
-		empire_row.add_child(b)
+		empire_grid.add_child(b)
 		_build_btns[tid] = b
+
+	_cmd_grids = [train_grid, build_grid, empire_grid]
+	_set_cmd_tab(1)
 
 	_build_tech_drawer()
 	_build_diplo_panel()
 	_build_overlays()
+
+func _set_cmd_tab(tab_idx: int) -> void:
+	_cmd_active_tab = clampi(tab_idx, 0, _cmd_grids.size() - 1)
+	for i in range(_cmd_grids.size()):
+		_cmd_grids[i].visible = (i == _cmd_active_tab)
+		if i < _cmd_tab_btns.size():
+			_cmd_tab_btns[i].modulate = Color(1.0, 0.92, 0.55) if i == _cmd_active_tab else Color(0.72, 0.72, 0.75)
 
 func _build_diplo_panel() -> void:
 	_diplo_btn = _make_btn("[I] Diplo")
@@ -1123,6 +1153,8 @@ func update_building_selection(info: PackedFloat32Array, has_rally: bool) -> voi
 	var owner_s := "Rome (You)" if owner_id == 0 else ("Enemy P%d" % owner_id)
 	_sel_panel.visible = true
 	_sel_stance_row.visible = false
+	if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 14):
+		_set_cmd_tab(0)
 	_sel_title.text = "%s  —  %s" % [bname.to_upper(), owner_s]
 	var arch_names := {0: "Infantry", 1: "Cavalry", 2: "Catapult", 3: "Archer", 8: "Citizen"}
 	if not completed:
@@ -1168,6 +1200,8 @@ func update_selection(selected: Dictionary, packed: PackedFloat32Array, handles:
 		var sb: Button = _stance_btns[sid]
 		sb.modulate = Color(1.0, 0.90, 0.45) if int(sid) == active_stance else Color(1.0, 1.0, 1.0)
 	_sel_title.text = "SELECTED SQUAD (%d)" % total
+	if counts.has(8) and counts.size() == 1:
+		_set_cmd_tab(1)
 	var parts: Array[String] = []
 	for a in counts.keys():
 		var nm: String = String(arch_names.get(a, "Unit"))

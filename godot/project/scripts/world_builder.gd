@@ -8,6 +8,44 @@ var _hp_quad: QuadMesh
 var _terrain_mat: ShaderMaterial
 var _far_terrain_mat: ShaderMaterial
 var _res_node_map: Dictionary = {}
+var _iso_mode: bool = false
+var _iso_tex_cache: Dictionary = {}
+
+var _iso_shadow_mat: ShaderMaterial
+
+func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE) -> Sprite3D:
+	if not _iso_tex_cache.has(sprite_name):
+		_iso_tex_cache[sprite_name] = load("res://assets/iso_sprites/%s.png" % sprite_name)
+	var tex: Texture2D = _iso_tex_cache[sprite_name]
+	if tex == null:
+		return null
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.pixel_size = world_height / maxf(float(tex.get_height()), 1.0)
+	sp.centered = true
+	sp.offset = Vector2(0.0, float(tex.get_height()) * 0.44)
+	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sp.shaded = false
+	sp.modulate = tint
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.flip_h = flip_h
+	sp.position = world_pos
+	sp.render_priority = 0
+	parent.add_child(sp)
+	if shadow_r > 0.0:
+		if _iso_shadow_mat == null:
+			_iso_shadow_mat = ShaderMaterial.new()
+			_iso_shadow_mat.shader = load("res://shaders/iso_ground_shadow.gdshader")
+		var sh := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(shadow_r * 2.8, shadow_r * 2.1)
+		sh.mesh = pm
+		sh.material_override = _iso_shadow_mat
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sh.position = Vector3(world_pos.x + shadow_r * 0.30, world_pos.y + 0.05, world_pos.z + shadow_r * 0.22)
+		parent.add_child(sh)
+	return sp
 
 var _pbr_reg: Dictionary = {}
 var _pbr_team_roof: Array[StandardMaterial3D] = []
@@ -98,6 +136,7 @@ func apply_real_pbr_materials(root: Node, owner_id: int = 0, wood_as_stone: bool
 				mi.set_surface_override_material(si, _pbr_reg[nm])
 
 func _init() -> void:
+	_iso_mode = OS.get_cmdline_user_args().has("--iso-proof")
 	_ao_mat = ShaderMaterial.new()
 	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
 	_ao_mat.set_shader_parameter("u_color", Color(0.05, 0.07, 0.03, 0.46))
@@ -707,32 +746,76 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var b := Basis(Vector3.UP, _hash01(int(wx + wz)) * TAU).scaled(Vector3.ONE * 1.28)
 		(sp_xforms[2] as Array).append(Transform3D(b, Vector3(wx, sim.sample_height(wx, wz) - 0.12, wz)))
 
-	# Instantiate all 3 real tree species via MultiMesh (6 total draw calls for 140+ real trees!)
-	for sp_i in range(3):
-		var list: Array = sp_xforms[sp_i]
-		if list.is_empty():
-			continue
-		var tm := _make_branching_tree_meshes(sp_i)
-		for part in [["wood", bark_mat, true], ["leaf", leaf_mats[sp_i], true]]:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = tm[part[0]]
-			mm.instance_count = list.size()
-			for i in range(list.size()):
-				mm.set_instance_transform(i, list[i])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "RealTree_%d_%s" % [sp_i, part[0]]
-			mmi.multimesh = mm
-			mmi.material_override = part[1]
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			nat_root.add_child(mmi)
+	# Diverse hand-painted 2.5D Mediterranean forest belts (pine/olive/cypress/scrub) in --iso-proof!
+	if _iso_mode:
+		var sp_names := ["olive_tree", "pine_single", "cypress_pair"]
+		var sp_heights := [11.5, 14.5, 15.0]
+		var tints := [
+			Color(1.0, 0.99, 0.95),
+			Color(0.95, 0.98, 0.93),
+			Color(1.02, 0.97, 0.90),
+			Color(0.92, 0.95, 0.92),
+		]
+		for sp_i in range(3):
+			var list: Array = sp_xforms[sp_i]
+			for ti in range(list.size()):
+				var t3: Transform3D = list[ti]
+				var h: float = sp_heights[sp_i] + (_hash01(ti * 17 + sp_i * 7) - 0.5) * 3.6
+				var tn: Color = tints[(ti + sp_i) % tints.size()]
+				_spawn_iso_sprite(nat_root, sp_names[sp_i], t3.origin, h, 3.2, (ti & 1) == 1, tn)
+				if ti % 3 == 0:
+					var bpos := t3.origin + Vector3((_hash01(ti * 11) - 0.5) * 8.0, 0.0, (_hash01(ti * 13) - 0.5) * 7.0)
+					bpos.y = sim.sample_height(bpos.x, bpos.z)
+					if bpos.y > 3.0:
+						_spawn_iso_sprite(nat_root, "med_scrub_bush", bpos, 3.4 + _hash01(ti * 5) * 1.6, 1.4, (ti & 2) == 0, tn)
+		# Harbor dock + moored trireme on the NW golden shoreline!
+		var best_dock := Vector3.ZERO
+		var best_d := 1e9
+		for si in range(90):
+			var ang := float(si) * (TAU / 90.0)
+			for rad_step in range(8, 30):
+				var rr := float(rad_step) * 8.0
+				var tx := plaza_xz.x + cos(ang) * rr
+				var tz := plaza_xz.y + sin(ang) * rr
+				var h_shore := sim.sample_height(tx, tz)
+				if h_shore > -0.4 and h_shore < 0.8 and tz < plaza_xz.y + 10.0:
+					var dd := Vector2(tx, tz).distance_to(plaza_xz)
+					if dd < best_d:
+						best_d = dd
+						best_dock = Vector3(tx, 0.15, tz)
+		if best_d < 1e8:
+			_spawn_iso_sprite(nat_root, "dock_roman", best_dock, 16.5, 7.0)
+			_spawn_iso_sprite(nat_root, "trireme_moored", best_dock + Vector3(-16.0, 0.35, -14.0), 14.5, 0.0)
+			_spawn_iso_sprite(nat_root, "trireme_moored", best_dock + Vector3(14.0, 0.35, -18.0), 11.5, 0.0, true, Color(0.95, 0.96, 1.0))
+	else:
+		for sp_i in range(3):
+			var list: Array = sp_xforms[sp_i]
+			if list.is_empty():
+				continue
+			var tm := _make_branching_tree_meshes(sp_i)
+			for part in [["wood", bark_mat, true], ["leaf", leaf_mats[sp_i], true]]:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = tm[part[0]]
+				mm.instance_count = list.size()
+				for i in range(list.size()):
+					mm.set_instance_transform(i, list[i])
+				var mmi := MultiMeshInstance3D.new()
+				mmi.name = "RealTree_%d_%s" % [sp_i, part[0]]
+				mmi.multimesh = mm
+				mmi.material_override = part[1]
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				nat_root.add_child(mmi)
 
-	# Real sculpted golden wheat farm plot (Quaternius farm_s2.glb + plowed soil bed!)
+	# Real sculpted golden wheat farm plot (or hand-painted 2.5D Roman farmstead in --iso-proof!)
 	var farm_soil := _make_triplanar_pbr("dirt", Color(0.92, 0.78, 0.58), 0.38, 0.95, 0.0, 1.10)
 	for fp in [[-28.0, -6.0], [-28.0, 8.0]]:
 		var fwx: float = plaza_xz.x + float(fp[0])
 		var fwz: float = plaza_xz.y + float(fp[1])
 		var fhy := sim.sample_height(fwx, fwz)
+		if _iso_mode:
+			_spawn_iso_sprite(nat_root, "farmstead_wheat", Vector3(fwx, fhy, fwz), 13.5, 6.2, float(fp[1]) > 0.0)
+			continue
 		var bed := MeshInstance3D.new()
 		var bm := BoxMesh.new(); bm.size = Vector3(16.2, 0.28, 11.8)
 		bed.mesh = bm; bed.material_override = farm_soil
@@ -812,6 +895,22 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var hy := sim.sample_height(wx, wz)
 		var sc: float = float(item[4])
 		var bpath := String(item[0])
+		if _iso_mode:
+			if bpath.contains("house_s2"):
+				_spawn_iso_sprite(nat_root, "house", Vector3(wx, hy, wz), 11.5, 4.8, wx < plaza_xz.x - 10.0)
+				continue
+			elif bpath.contains("market_s2"):
+				_spawn_iso_sprite(nat_root, "market", Vector3(wx, hy, wz), 12.2, 6.2)
+				continue
+			elif bpath.contains("tower_bell"):
+				_spawn_iso_sprite(nat_root, "tower", Vector3(wx, hy, wz), 21.0, 4.2)
+				continue
+			elif bpath.contains("blacksmith"):
+				_spawn_iso_sprite(nat_root, "blacksmith", Vector3(wx, hy, wz), 13.8, 6.2)
+				continue
+			elif bpath.contains("library_s2"):
+				_spawn_iso_sprite(nat_root, "temple_roman", Vector3(wx, hy, wz), 16.5, 7.2)
+				continue
 		var is_real := bpath.contains("/real_models/")
 		var is_bldg := is_real or bpath.contains("/buildings/")
 		var n := _spawn_gltf(nat_root, bpath, Vector3(wx, hy - 0.04, wz), float(item[3]), sc, is_bldg)
@@ -869,11 +968,28 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	root.position = Vector3(pos.x, pos.y - 0.05, pos.z)
 	parent.add_child(root)
 
-	var path := get_building_scene_path(type_id, owner_id)
-	var mesh_node := _spawn_gltf(root, path, Vector3.ZERO, 0.25 if type_id == 0 else 0.0, sc, true)
-	if mesh_node != null:
-		apply_real_pbr_materials(mesh_node, owner_id, type_id == 0)
-		mesh_node.add_child(make_ao_disc(ao_r, 0.02, 0.48))
+	var mesh_node: Node3D = null
+	if _iso_mode:
+		var sname := "house"
+		var sh := 11.5
+		var sr := 4.8
+		match type_id:
+			0: sname = "citadel"; sh = 23.0; sr = 11.2
+			5: sname = "market"; sh = 12.8; sr = 6.5
+			6, 18: sname = "temple_roman"; sh = 16.5; sr = 7.4
+			7: sname = "barracks"; sh = 16.0; sr = 8.2
+			8: sname = "blacksmith"; sh = 13.8; sr = 6.2
+			10: sname = "tower"; sh = 19.5; sr = 4.0
+			12, 13: sname = "citadel"; sh = 22.0; sr = 10.6
+			14: sname = "dock_roman"; sh = 16.0; sr = 7.0
+			15: sname = "farmstead_wheat"; sh = 13.2; sr = 6.0
+		mesh_node = _spawn_iso_sprite(root, sname, Vector3.ZERO, sh, sr)
+	else:
+		var path := get_building_scene_path(type_id, owner_id)
+		mesh_node = _spawn_gltf(root, path, Vector3.ZERO, 0.25 if type_id == 0 else 0.0, sc, true)
+		if mesh_node != null:
+			apply_real_pbr_materials(mesh_node, owner_id, type_id == 0)
+			mesh_node.add_child(make_ao_disc(ao_r, 0.02, 0.48))
 
 	var hp_mat := ShaderMaterial.new()
 	hp_mat.shader = _hp_shader
@@ -888,4 +1004,4 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hp_bar)
 
-	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": sc}
+	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc}

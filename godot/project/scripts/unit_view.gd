@@ -60,18 +60,20 @@ var _archer_team_mats: Array[StandardMaterial3D] = []
 var _worker_tunic_mat: StandardMaterial3D
 var _gold_trim_mat: StandardMaterial3D
 var _anim_frame_idx: int = 0
-var _iso_mode: bool = false
+var _iso_mode: bool = true
 var _iso_unit_tex: Dictionary = {}
 
 func _init() -> void:
-	_iso_mode = OS.get_cmdline_user_args().has("--iso-proof")
+	_iso_mode = not OS.get_cmdline_user_args().has("--legacy-3d")
 	_scenes["knight"] = load(REAL_KNIGHT_PATH) as PackedScene
 	_scenes["horse"] = load(REAL_HORSE_PATH) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
 	if _iso_mode:
-		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen",
-			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue"]:
-			_iso_unit_tex[nm] = load("res://assets/iso_sprites/%s.png" % nm)
+		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult",
+			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue"]:
+			var p := "res://assets/iso_sprites/%s.png" % nm
+			if ResourceLoader.exists(p):
+				_iso_unit_tex[nm] = load(p)
 
 	_skin_mat = StandardMaterial3D.new()
 	_skin_mat.albedo_color = Color(0.80, 0.64, 0.50); _skin_mat.roughness = 0.78
@@ -358,10 +360,14 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var body_meshes: Array[MeshInstance3D] = []
 	var sc := 0.72
 
-	if _iso_mode and arch != 2:
+	var base_tint := Color.WHITE
+	if _iso_mode and (arch != 2 or _iso_unit_tex.has("unit_catapult")):
 		var base_n := "unit_legionary"
 		var uh := 4.4
-		if arch == 1:
+		if arch == 2:
+			base_n = "unit_catapult"; uh = 5.6
+			ring.scale = Vector3(1.95, 0.35, 1.95); ao.scale = Vector3(2.15, 1.0, 2.15)
+		elif arch == 1:
 			base_n = "unit_cavalry"; uh = 5.9
 			ring.scale = Vector3(1.55, 0.35, 1.55); ao.scale = Vector3(1.75, 1.0, 1.75)
 		elif arch == 3 or arch == 13:
@@ -377,15 +383,17 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		iso_sp.texture = tex
 		if tex != null:
 			iso_sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
-			iso_sp.offset = Vector2(0.0, float(tex.get_height()) * 0.45)
+			iso_sp.offset = Vector2(0.0, float(tex.get_height()) * 0.44)
 		iso_sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		iso_sp.shaded = false
-		iso_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+		iso_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		iso_sp.alpha_scissor_threshold = 0.42
 		iso_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if o == 2:
-			iso_sp.modulate = Color(0.84, 1.0, 0.84)
+			base_tint = Color(0.84, 1.0, 0.84)
 		elif o == 3:
-			iso_sp.modulate = Color(1.0, 0.95, 0.74)
+			base_tint = Color(1.0, 0.95, 0.74)
+		iso_sp.modulate = base_tint
 		root.add_child(iso_sp)
 		model = iso_sp
 	elif arch == 2:
@@ -553,6 +561,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"root": root,
 		"model": model,
 		"iso_sp": iso_sp,
+		"base_tint": base_tint,
 		"ap": ap,
 		"cur_anim": "HumanArmature|Idle_swordRight",
 		"hp_bar": hp_bar,
@@ -643,7 +652,8 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			flash_t = maxf(0.0, flash_t - delta)
 			entry["flash_t"] = flash_t
 			if iso_sp != null:
-				iso_sp.modulate = Color(2.0, 1.85, 1.45) if flash_t > 0.0 else Color.WHITE
+				var bt: Color = entry.get("base_tint", Color.WHITE)
+				iso_sp.modulate = Color(2.0, 1.85, 1.45) if flash_t > 0.0 else bt
 			else:
 				var overlay: Material = _flash_mat if flash_t > 0.0 else null
 				for mi in entry["body_meshes"]:
@@ -716,7 +726,11 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 				hap.play("AnimalArmature|Death", 0.08)
 			if vfx != null:
 				vfx.emit_dust(e["last_pos"], 4, 0.85)
-			_dying.append({"root": e["root"], "timer": 0.0, "base_y": (e["root"] as Node3D).position.y})
+			var die_sp: Sprite3D = e.get("iso_sp", null)
+			var fall_dir := -1.0 if (die_sp != null and die_sp.flip_h) else 1.0
+			if die_sp != null:
+				die_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+			_dying.append({"root": e["root"], "iso_sp": die_sp, "base_tint": e.get("base_tint", Color.WHITE), "fall_dir": fall_dir, "timer": 0.0, "base_y": (e["root"] as Node3D).position.y})
 
 	var di := _dying.size() - 1
 	while di >= 0:
@@ -724,12 +738,24 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		var t: float = float(d["timer"]) + delta
 		d["timer"] = t
 		var r: Node3D = d["root"]
-		if t > 0.8:
-			var sink_p := clampf((t - 0.8) / 0.6, 0.0, 1.0)
-			r.position.y = float(d["base_y"]) - sink_p * 2.2
-		if t >= 1.4:
-			r.queue_free()
-			_dying.remove_at(di)
+		var dsp: Sprite3D = d.get("iso_sp", null)
+		if dsp != null:
+			var fall_p := clampf(t / 0.30, 0.0, 1.0)
+			dsp.rotation.z = float(d.get("fall_dir", 1.0)) * 1.28 * (fall_p * fall_p)
+			dsp.position.y = -0.35 * fall_p
+			var fade_p := clampf((t - 0.45) / 0.75, 0.0, 1.0)
+			var bt: Color = d.get("base_tint", Color.WHITE)
+			dsp.modulate = Color(bt.r * 0.75, bt.g * 0.72, bt.b * 0.72, 1.0 - fade_p)
+			if t >= 1.25:
+				r.queue_free()
+				_dying.remove_at(di)
+		else:
+			if t > 0.8:
+				var sink_p := clampf((t - 0.8) / 0.6, 0.0, 1.0)
+				r.position.y = float(d["base_y"]) - sink_p * 2.2
+			if t >= 1.4:
+				r.queue_free()
+				_dying.remove_at(di)
 		di -= 1
 	return hidden_enemies
 

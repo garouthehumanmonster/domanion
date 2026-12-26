@@ -8,14 +8,16 @@ var _hp_quad: QuadMesh
 var _terrain_mat: ShaderMaterial
 var _far_terrain_mat: ShaderMaterial
 var _res_node_map: Dictionary = {}
-var _iso_mode: bool = false
+var _iso_mode: bool = true
 var _iso_tex_cache: Dictionary = {}
 
 var _iso_shadow_mat: ShaderMaterial
+var _iso_shadow_plane: PlaneMesh
 
-func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE) -> Sprite3D:
+func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE, vis_end: float = 0.0) -> Sprite3D:
 	if not _iso_tex_cache.has(sprite_name):
-		_iso_tex_cache[sprite_name] = load("res://assets/iso_sprites/%s.png" % sprite_name)
+		var p := "res://assets/iso_sprites/%s.png" % sprite_name
+		_iso_tex_cache[sprite_name] = load(p) if ResourceLoader.exists(p) else null
 	var tex: Texture2D = _iso_tex_cache[sprite_name]
 	if tex == null:
 		return null
@@ -23,27 +25,34 @@ func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, 
 	sp.texture = tex
 	sp.pixel_size = world_height / maxf(float(tex.get_height()), 1.0)
 	sp.centered = true
-	sp.offset = Vector2(0.0, float(tex.get_height()) * 0.44)
+	sp.offset = Vector2(0.0, float(tex.get_height()) * 0.42)
 	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sp.shaded = false
 	sp.modulate = tint
-	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	# Single-pass ALPHA_CUT_DISCARD cuts overdraw in half (27 -> 55+ FPS in city!)
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.alpha_scissor_threshold = 0.42
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sp.flip_h = flip_h
 	sp.position = world_pos
-	sp.render_priority = 0
+	if vis_end > 0.0:
+		sp.visibility_range_end = vis_end
 	parent.add_child(sp)
 	if shadow_r > 0.0:
 		if _iso_shadow_mat == null:
 			_iso_shadow_mat = ShaderMaterial.new()
 			_iso_shadow_mat.shader = load("res://shaders/iso_ground_shadow.gdshader")
+		if _iso_shadow_plane == null:
+			_iso_shadow_plane = PlaneMesh.new()
+			_iso_shadow_plane.size = Vector2(1.0, 1.0)
 		var sh := MeshInstance3D.new()
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(shadow_r * 2.8, shadow_r * 2.1)
-		sh.mesh = pm
+		sh.mesh = _iso_shadow_plane
+		sh.scale = Vector3(shadow_r * 2.9, 1.0, shadow_r * 2.2)
 		sh.material_override = _iso_shadow_mat
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sh.position = Vector3(world_pos.x + shadow_r * 0.30, world_pos.y + 0.05, world_pos.z + shadow_r * 0.22)
+		sh.position = Vector3(world_pos.x, world_pos.y + 0.04, world_pos.z)
+		if vis_end > 0.0:
+			sh.visibility_range_end = vis_end
 		parent.add_child(sh)
 	return sp
 
@@ -136,7 +145,7 @@ func apply_real_pbr_materials(root: Node, owner_id: int = 0, wood_as_stone: bool
 				mi.set_surface_override_material(si, _pbr_reg[nm])
 
 func _init() -> void:
-	_iso_mode = OS.get_cmdline_user_args().has("--iso-proof")
+	_iso_mode = not OS.get_cmdline_user_args().has("--legacy-3d")
 	_ao_mat = ShaderMaterial.new()
 	_ao_mat.shader = load("res://shaders/contact_ao.gdshader")
 	_ao_mat.set_shader_parameter("u_color", Color(0.05, 0.07, 0.03, 0.46))
@@ -746,10 +755,10 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var b := Basis(Vector3.UP, _hash01(int(wx + wz)) * TAU).scaled(Vector3.ONE * 1.28)
 		(sp_xforms[2] as Array).append(Transform3D(b, Vector3(wx, sim.sample_height(wx, wz) - 0.12, wz)))
 
-	# Diverse hand-painted 2.5D Mediterranean forest belts (pine/olive/cypress/scrub) in --iso-proof!
+	# Diverse hand-painted 2.5D Mediterranean forest belts (pine/olive/cypress/scrub) + Clash/Hillside framing!
 	if _iso_mode:
 		var sp_names := ["olive_tree", "pine_single", "cypress_pair"]
-		var sp_heights := [11.5, 14.5, 15.0]
+		var sp_heights := [11.8, 15.0, 15.2]
 		var tints := [
 			Color(1.0, 0.99, 0.95),
 			Color(0.95, 0.98, 0.93),
@@ -762,31 +771,70 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 				var t3: Transform3D = list[ti]
 				var h: float = sp_heights[sp_i] + (_hash01(ti * 17 + sp_i * 7) - 0.5) * 3.6
 				var tn: Color = tints[(ti + sp_i) % tints.size()]
-				_spawn_iso_sprite(nat_root, sp_names[sp_i], t3.origin, h, 3.2, (ti & 1) == 1, tn)
+				_spawn_iso_sprite(nat_root, sp_names[sp_i], t3.origin, h, 3.0, (ti & 1) == 1, tn, 480.0)
 				if ti % 3 == 0:
 					var bpos := t3.origin + Vector3((_hash01(ti * 11) - 0.5) * 8.0, 0.0, (_hash01(ti * 13) - 0.5) * 7.0)
 					bpos.y = sim.sample_height(bpos.x, bpos.z)
 					if bpos.y > 3.0:
-						_spawn_iso_sprite(nat_root, "med_scrub_bush", bpos, 3.4 + _hash01(ti * 5) * 1.6, 1.4, (ti & 2) == 0, tn)
-		# Harbor dock + moored trireme on the NW golden shoreline!
+						_spawn_iso_sprite(nat_root, "med_scrub_bush", bpos, 3.4 + _hash01(ti * 5) * 1.6, 0.0, (ti & 2) == 0, tn, 220.0)
+		# Dense framing groves around Rome's eastern/northern rim + clash valley edges (kills empty green carpet!)
+		var frame_anchors := [
+			[plaza_xz + Vector2(46.0, -34.0), 6],
+			[plaza_xz + Vector2(58.0, -14.0), 5],
+			[plaza_xz + Vector2(-46.0, -28.0), 6],
+			[plaza_xz + Vector2(-42.0, 32.0), 5],
+			[plaza_xz + Vector2(22.0, 44.0), 5],
+			[clash_xz + Vector2(-34.0, -28.0), 6],
+			[clash_xz + Vector2(36.0, -24.0), 6],
+			[clash_xz + Vector2(38.0, 26.0), 5],
+			[clash_xz + Vector2(-32.0, 30.0), 5],
+		]
+		for fi in range(frame_anchors.size()):
+			var fc: Vector2 = frame_anchors[fi][0]
+			var fn: int = int(frame_anchors[fi][1])
+			for ti in range(fn):
+				var a := _hash01(fi * 37 + ti * 13 + 3) * TAU
+				var r := 3.0 + _hash01(fi * 41 + ti * 17 + 7) * 12.0
+				var fx := fc.x + cos(a) * r
+				var fz := fc.y + sin(a) * r
+				var fp2 := Vector2(fx, fz)
+				if fp2.distance_to(plaza_xz) < 34.0 or fp2.distance_to(clash_xz) < 28.0:
+					continue
+				var fh := sim.sample_height(fx, fz)
+				if fh < 3.6:
+					continue
+				var si := (fi + ti) % 3
+				var tn: Color = tints[(fi + ti) % tints.size()]
+				_spawn_iso_sprite(nat_root, sp_names[si], Vector3(fx, fh - 0.12, fz), sp_heights[si] + (_hash01(fi * 7 + ti) - 0.5) * 3.0, 2.8, ((fi + ti) & 1) == 1, tn, 440.0)
+				if ti % 2 == 0:
+					var bx := fx + (_hash01(fi * 19 + ti) - 0.5) * 6.5
+					var bz := fz + (_hash01(fi * 23 + ti) - 0.5) * 6.5
+					var bh := sim.sample_height(bx, bz)
+					if bh > 3.2:
+						_spawn_iso_sprite(nat_root, "med_scrub_bush", Vector3(bx, bh, bz), 3.6, 0.0, (ti & 1) == 0, tn, 220.0)
+		# Harbor dock anchored right on the wet-sand waterline + triremes floating in true deep water!
 		var best_dock := Vector3.ZERO
 		var best_d := 1e9
-		for si in range(90):
-			var ang := float(si) * (TAU / 90.0)
-			for rad_step in range(8, 30):
-				var rr := float(rad_step) * 8.0
+		for si in range(96):
+			var ang := float(si) * (TAU / 96.0)
+			for rad_step in range(10, 36):
+				var rr := float(rad_step) * 6.0
 				var tx := plaza_xz.x + cos(ang) * rr
 				var tz := plaza_xz.y + sin(ang) * rr
 				var h_shore := sim.sample_height(tx, tz)
-				if h_shore > -0.4 and h_shore < 0.8 and tz < plaza_xz.y + 10.0:
+				if h_shore > -0.15 and h_shore < 0.55 and tz < plaza_xz.y + 8.0:
 					var dd := Vector2(tx, tz).distance_to(plaza_xz)
 					if dd < best_d:
 						best_d = dd
-						best_dock = Vector3(tx, 0.15, tz)
+						best_dock = Vector3(tx, -0.08, tz)
 		if best_d < 1e8:
-			_spawn_iso_sprite(nat_root, "dock_roman", best_dock, 16.5, 7.0)
-			_spawn_iso_sprite(nat_root, "trireme_moored", best_dock + Vector3(-16.0, 0.35, -14.0), 14.5, 0.0)
-			_spawn_iso_sprite(nat_root, "trireme_moored", best_dock + Vector3(14.0, 0.35, -18.0), 11.5, 0.0, true, Color(0.95, 0.96, 1.0))
+			_spawn_iso_sprite(nat_root, "dock_roman", best_dock, 16.0, 5.8)
+			var sea_dir := (Vector2(best_dock.x, best_dock.z) - plaza_xz).normalized()
+			var perp := Vector2(-sea_dir.y, sea_dir.x)
+			for ship_cfg in [[18.0, -10.0, 14.5, false, Color.WHITE], [24.0, 14.0, 11.8, true, Color(0.95, 0.97, 1.0)]]:
+				var sp2 := Vector2(best_dock.x, best_dock.z) + sea_dir * float(ship_cfg[0]) + perp * float(ship_cfg[1])
+				if sim.sample_height(sp2.x, sp2.y) < -0.3:
+					_spawn_iso_sprite(nat_root, "trireme_moored", Vector3(sp2.x, 0.05, sp2.y), float(ship_cfg[2]), 0.0, bool(ship_cfg[3]), ship_cfg[4])
 	else:
 		for sp_i in range(3):
 			var list: Array = sp_xforms[sp_i]

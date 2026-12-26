@@ -94,7 +94,7 @@ void fragment() {
 	float d_road_farm = sd_segment(wxz, u_plaza_center + vec2(-8.0, 4.0), u_plaza_center + vec2(-28.0, 2.0)) + n_edge * 0.40;
 
 	float plaza_mask = 1.0 - smoothstep(13.5, 22.0, d_plaza);
-	float barr_mask  = 1.0 - smoothstep(7.5, 13.0, d_barr);
+	float barr_mask  = (1.0 - smoothstep(4.2, 7.6, d_barr)) * 0.42;
 	float road1_mask = (1.0 - smoothstep(1.9, 4.4, d_road1)) * 0.86;
 	float road2_mask = (1.0 - smoothstep(1.7, 4.2, d_road2)) * 0.76 * road2_fade;
 	float roadh_mask = (1.0 - smoothstep(1.6, 3.9, d_road_harbor)) * 0.74;

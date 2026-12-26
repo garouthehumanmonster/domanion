@@ -70,10 +70,10 @@ func _init() -> void:
 	_scenes["horse"] = load(REAL_HORSE_PATH) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
 	if _iso_mode:
-		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult", "unit_musketeer",
-			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue", "unit_musketeer_blue",
-			"unit_legionary_atk", "unit_legionary_walk", "unit_archer_atk", "unit_cavalry_atk", "unit_cavalry_gallop", "unit_catapult_fire",
-			"unit_legionary_atk_blue", "unit_legionary_walk_blue", "unit_archer_atk_blue", "unit_cavalry_atk_blue", "unit_cavalry_gallop_blue", "unit_catapult_fire_blue"]:
+		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult", "unit_musketeer", "unit_cannon",
+			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue", "unit_musketeer_blue", "unit_cannon_blue",
+			"unit_legionary_atk", "unit_legionary_walk", "unit_archer_atk", "unit_cavalry_atk", "unit_cavalry_gallop", "unit_catapult_fire", "unit_musketeer_atk",
+			"unit_legionary_atk_blue", "unit_legionary_walk_blue", "unit_archer_atk_blue", "unit_cavalry_atk_blue", "unit_cavalry_gallop_blue", "unit_catapult_fire_blue", "unit_musketeer_atk_blue"]:
 			var p := "res://assets/iso_sprites/%s.png" % nm
 			if ResourceLoader.exists(p):
 				_iso_unit_tex[nm] = load(p)
@@ -371,7 +371,8 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		var base_n := "unit_legionary"
 		var uh := 4.4
 		if arch == 2:
-			base_n = "unit_catapult"; uh = 5.6
+			base_n = "unit_cannon" if (_visual_age >= 2 and _iso_unit_tex.has("unit_cannon")) else "unit_catapult"
+			uh = 5.6
 			ring.scale = Vector3(1.95, 0.35, 1.95); ao.scale = Vector3(2.15, 1.0, 2.15)
 		elif arch == 1:
 			base_n = "unit_cavalry"; uh = 5.9
@@ -388,13 +389,16 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			base_n = "unit_musketeer"; uh = 4.5
 		var key := base_n + ("_blue" if o == 1 else "")
 		var tex: Texture2D = _iso_unit_tex.get(key, _iso_unit_tex.get(base_n, null))
-		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_archer_atk" if (arch == 3 or arch == 13) and base_n != "unit_musketeer" else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) and base_n != "unit_musketeer" else "")))
+		var atk_base := "unit_musketeer_atk" if base_n == "unit_musketeer" else ("unit_catapult_fire" if (arch == 2 and base_n != "unit_cannon") else ("unit_cavalry_atk" if arch == 1 else ("unit_archer_atk" if (arch == 3 or arch == 13) else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) else ""))))
 		var atk_key := (atk_base + ("_blue" if o == 1 else "")) if not atk_base.is_empty() else ""
 		var atk_tex: Texture2D = _iso_unit_tex.get(atk_key, _iso_unit_tex.get(atk_base, null)) if not atk_base.is_empty() else null
 		var walk_base := "unit_cavalry_gallop" if arch == 1 else ("unit_legionary_walk" if (arch == 0 or arch == 10 or arch == 11) and base_n != "unit_musketeer" else "")
 		var walk_key := (walk_base + ("_blue" if o == 1 else "")) if not walk_base.is_empty() else ""
 		var walk_tex: Texture2D = _iso_unit_tex.get(walk_key, _iso_unit_tex.get(walk_base, null)) if not walk_base.is_empty() else null
-		if o == 2:
+		if o == 1:
+			# Ground electric cobalt P1 into painterly steel-navy matching crimson ochre
+			base_tint = Color(0.84, 0.87, 0.92)
+		elif o == 2:
 			base_tint = Color(0.84, 1.0, 0.84)
 		elif o == 3:
 			base_tint = Color(1.0, 0.95, 0.74)
@@ -616,17 +620,30 @@ func _make_iso_pose_sprite(tex: Texture2D, uh: float, tint: Color, vis: bool) ->
 
 func set_visual_age(age: int) -> void:
 	_visual_age = age
-	if not _iso_mode or age < 2 or not _iso_unit_tex.has("unit_musketeer"):
+	if not _iso_mode or age < 2:
 		return
 	for h in _units:
 		var entry: Dictionary = _units[h]
 		var arch := int(entry.get("arch", -1))
-		if arch != 0 and arch != 3 and arch != 13:
-			continue
 		var sp: Sprite3D = entry.get("iso_sp", null)
 		if sp == null:
 			continue
 		var o := int(entry.get("owner", 0))
+		if arch == 2 and _iso_unit_tex.has("unit_cannon"):
+			var ck := "unit_cannon_blue" if o == 1 else "unit_cannon"
+			var ctex: Texture2D = _iso_unit_tex.get(ck, _iso_unit_tex.get("unit_cannon", null))
+			if ctex != null:
+				sp.texture = ctex
+				sp.pixel_size = 5.6 / maxf(float(ctex.get_height()), 1.0)
+				sp.offset = Vector2(0.0, float(ctex.get_height()) * 0.44)
+				sp.visible = true
+				var casp: Sprite3D = entry.get("iso_atk_sp", null)
+				if casp != null: casp.visible = false
+				entry["iso_atk_sp"] = null
+				entry["iso_pose"] = 0
+			continue
+		if (arch != 0 and arch != 3 and arch != 13) or not _iso_unit_tex.has("unit_musketeer"):
+			continue
 		var mk := "unit_musketeer_blue" if o == 1 else "unit_musketeer"
 		var mtex: Texture2D = _iso_unit_tex.get(mk, _iso_unit_tex.get("unit_musketeer", null))
 		if mtex == null:
@@ -635,8 +652,15 @@ func set_visual_age(age: int) -> void:
 		sp.pixel_size = 4.5 / maxf(float(mtex.get_height()), 1.0)
 		sp.offset = Vector2(0.0, float(mtex.get_height()) * 0.44)
 		sp.visible = true
+		var mak := "unit_musketeer_atk_blue" if o == 1 else "unit_musketeer_atk"
+		var matex: Texture2D = _iso_unit_tex.get(mak, _iso_unit_tex.get("unit_musketeer_atk", null))
 		var asp: Sprite3D = entry.get("iso_atk_sp", null)
-		if asp != null:
+		if matex != null and asp != null:
+			asp.texture = matex
+			asp.pixel_size = 4.5 / maxf(float(matex.get_height()), 1.0)
+			asp.offset = Vector2(0.0, float(matex.get_height()) * 0.44)
+			asp.visible = false
+		elif asp != null:
 			asp.visible = false
 			entry["iso_atk_sp"] = null
 		var wsp: Sprite3D = entry.get("iso_walk_sp", null)
@@ -743,8 +767,11 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 				if iso_atk_sp != null and is_lunge:
 					want_pose = 2
 				if is_lunge and not bool(entry.get("was_lunge", false)):
-					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.28:
-						vfx.emit_slash(pos, flip)
+					if vfx != null:
+						if _visual_age >= 2 and (arch == 0 or arch == 2 or arch == 3 or arch == 13) and randf() < 0.35:
+							vfx.emit_dust(pos + Vector3(0.0, 2.1, 0.0), 1, 0.42)
+						elif (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.28:
+							vfx.emit_slash(pos, flip)
 				entry["was_lunge"] = is_lunge
 				if arch == 2:
 					holder.position.y = 0.16 if is_lunge else 0.0

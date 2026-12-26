@@ -15,7 +15,11 @@ var _iso_shadow_mat: ShaderMaterial
 var _iso_shadow_plane: PlaneMesh
 var _water_ripple_mat: ShaderMaterial
 var _iso_courtyard_houses: Array[Sprite3D] = []
-var _courtyard_aged: bool = false
+var _iso_courtyard_tower: Sprite3D = null
+var _iso_courtyard_gate: Sprite3D = null
+var _iso_courtyard_temple: Sprite3D = null
+var _iso_courtyard_walls: Array[Sprite3D] = []
+var _courtyard_age: int = 0
 var _harbor_gulls: Array[Dictionary] = []
 
 func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE, vis_end: float = 0.0) -> Sprite3D:
@@ -802,8 +806,8 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			[plaza_xz + Vector2(22.0, 44.0), 5],
 			[clash_xz + Vector2(-34.0, -28.0), 6],
 			[clash_xz + Vector2(36.0, -24.0), 6],
-			[clash_xz + Vector2(38.0, 26.0), 5],
-			[clash_xz + Vector2(-32.0, 30.0), 5],
+			[clash_xz + Vector2(44.0, 42.0), 5],
+			[clash_xz + Vector2(-38.0, 44.0), 5],
 			[plaza_xz + Vector2(14.0, -56.0), 6],
 			[plaza_xz + Vector2(48.0, -58.0), 6],
 			[plaza_xz + Vector2(78.0, -34.0), 6],
@@ -1010,7 +1014,7 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		["res://assets/real_models/house_s2.glb", -19.5, 6.0, 1.35, 7.4, 1.0],
 		["res://assets/real_models/house_s2.glb", -6.0, 18.5, 2.85, 7.2, 0.9],
 		["res://assets/real_models/market_s2.glb", 13.0, -17.0, -0.35, 6.8, 1.2],
-		["res://assets/real_models/tower_bell.glb", -13.5, -24.5, 0.15, 3.3, 0.7],
+		["res://assets/real_models/tower_bell.glb", -15.5, -26.5, 0.15, 3.3, 0.7],
 		["res://assets/real_models/blacksmith.glb", 15.0, 22.0, 2.15, 3.1, 1.0],
 		["res://assets/real_models/library_s2.glb", 32.5, -17.5, -0.25, 4.2, 1.15],
 		["res://assets/kaykit/props/tent.gltf", 39.0, 11.5, -0.9, 6.2, 0.45],
@@ -1041,13 +1045,13 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 				_spawn_iso_sprite(nat_root, "market", Vector3(wx, hy, wz), 12.2, 6.2)
 				continue
 			elif bpath.contains("tower_bell"):
-				_spawn_iso_sprite(nat_root, "tower", Vector3(wx, hy, wz), 21.0, 4.2)
+				_iso_courtyard_tower = _spawn_iso_sprite(nat_root, "tower", Vector3(wx, hy, wz), 21.0, 4.2)
 				continue
 			elif bpath.contains("blacksmith"):
 				_spawn_iso_sprite(nat_root, "blacksmith", Vector3(wx, hy, wz), 13.8, 6.2)
 				continue
 			elif bpath.contains("library_s2"):
-				_spawn_iso_sprite(nat_root, "temple_roman", Vector3(wx, hy, wz), 16.5, 7.2)
+				_iso_courtyard_temple = _spawn_iso_sprite(nat_root, "temple_roman", Vector3(wx, hy, wz), 16.5, 7.2)
 				continue
 			else:
 				# Skip leftover 3D KayKit flags/tents/barrels so 2.5D art stays 100% cohesive!
@@ -1061,14 +1065,16 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
 
 	if _iso_mode:
-		# Fortified Roman stone wall perimeter + eastern gatehouse framing Rome's road approach
+		# Flush fortified Roman stone gatehouse + twin flanking curtain wall wings (limestone-matched tint)
 		var gx := plaza_xz.x + 21.5
 		var gz := plaza_xz.y - 6.5
-		_spawn_iso_sprite(nat_root, "roman_wall_gate", Vector3(gx, sim.sample_height(gx, gz), gz), 14.2, 5.4)
-		for woff in [Vector2(15.2, -10.4), Vector2(27.8, -2.6), Vector2(3.5, -18.0)]:
+		_iso_courtyard_gate = _spawn_iso_sprite(nat_root, "roman_wall_gate", Vector3(gx, sim.sample_height(gx, gz), gz), 14.2, 5.2)
+		for woff in [Vector2(16.6, -9.8), Vector2(26.4, -3.2)]:
 			var wx_w: float = plaza_xz.x + woff.x
 			var wz_w: float = plaza_xz.y + woff.y
-			_spawn_iso_sprite(nat_root, "roman_wall_seg", Vector3(wx_w, sim.sample_height(wx_w, wz_w), wz_w), 12.4, 4.4, true)
+			var wsp := _spawn_iso_sprite(nat_root, "roman_wall_seg", Vector3(wx_w, sim.sample_height(wx_w, wz_w), wz_w), 11.8, 3.6, true, Color(0.88, 0.90, 0.94))
+			if wsp != null:
+				_iso_courtyard_walls.append(wsp)
 	else:
 		# Small banner posts flanking the clash meadow approach for legacy 3D mode
 		for side_v in [-1.0, 1.0]:
@@ -1182,11 +1188,13 @@ func upgrade_building_sprite(entry: Dictionary, type_id: int, target_age: int = 
 	var ok := false
 	if want_lvl >= 2:
 		if type_id == 0:
-			ok = _swap_iso_tex(sp as Sprite3D, "age3_citadel", 27.5)
+			ok = _swap_iso_tex(sp as Sprite3D, "age3_citadel", 27.2)
 		elif type_id == 7:
 			ok = _swap_iso_tex(sp as Sprite3D, "age3_barracks", 18.0)
 		elif type_id == 4:
-			ok = _swap_iso_tex(sp as Sprite3D, "medieval_house", 12.4)
+			ok = _swap_iso_tex(sp as Sprite3D, "age3_house", 12.6)
+		elif type_id == 10:
+			ok = _swap_iso_tex(sp as Sprite3D, "age3_tower", 19.0)
 	else:
 		if type_id == 0:
 			ok = _swap_iso_tex(sp as Sprite3D, "medieval_citadel", 25.5)
@@ -1197,13 +1205,26 @@ func upgrade_building_sprite(entry: Dictionary, type_id: int, target_age: int = 
 	if ok:
 		entry["aged_level"] = want_lvl
 
-func upgrade_courtyard_age2() -> void:
-	if not _iso_mode or _courtyard_aged:
+func upgrade_courtyard_age(target_age: int) -> void:
+	var want_age := clampi(target_age, 0, 2)
+	if not _iso_mode or want_age <= _courtyard_age:
 		return
+	var house_sp_name := "age3_house" if want_age >= 2 else "medieval_house"
+	var house_h := 12.6 if want_age >= 2 else 12.4
 	for hsp in _iso_courtyard_houses:
 		if is_instance_valid(hsp):
-			_swap_iso_tex(hsp, "medieval_house", 12.4)
-	_courtyard_aged = true
+			_swap_iso_tex(hsp, house_sp_name, house_h)
+	if want_age >= 2:
+		if is_instance_valid(_iso_courtyard_tower):
+			_swap_iso_tex(_iso_courtyard_tower, "age3_tower", 21.5)
+		if is_instance_valid(_iso_courtyard_gate):
+			_swap_iso_tex(_iso_courtyard_gate, "age3_gate", 14.8)
+		for wsp in _iso_courtyard_walls:
+			if is_instance_valid(wsp):
+				wsp.modulate = Color(1.0, 0.97, 0.92)
+		if is_instance_valid(_iso_courtyard_temple):
+			_iso_courtyard_temple.modulate = Color(0.95, 0.91, 0.84)
+	_courtyard_age = want_age
 
 func step_ambient(delta: float) -> void:
 	for g in _harbor_gulls:

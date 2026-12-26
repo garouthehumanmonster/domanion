@@ -152,6 +152,13 @@ func _ready() -> void:
 	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
+	if not args.has("--legacy-3d"):
+		# 2.5D sprites cast zero 3D shadows & use pre-antialiased art + FXAA; disable unused 2048px CSM + 2x MSAA for clash 55+ FPS
+		var sun_n := get_node_or_null("Sun") as DirectionalLight3D
+		if sun_n != null:
+			sun_n.shadow_enabled = false
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+
 	world_builder = WorldBuilder.new()
 	unit_view = UnitView.new()
 	world_builder.build_terrain(self, sim, plaza_xz, barracks_xz, clash_xz)
@@ -224,7 +231,7 @@ func _ready() -> void:
 	if last_known_age >= 1:
 		init_res[8] = last_known_age
 		unit_view.set_visual_age(last_known_age)
-		world_builder.upgrade_courtyard_age2()
+		world_builder.upgrade_courtyard_age(last_known_age)
 		_sync_buildings()
 	hud.update_resources(init_res, sim.get_player_econ_rates(0), int(sim.get_tick()))
 	hud.update_tech_drawer(sim, init_res[8], sim.get_tech_mask(0))
@@ -624,7 +631,7 @@ func _sync_buildings() -> void:
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
 			var age_mul := 1.0
-			if owner_id == 0 and last_known_age >= 1 and (type_id == 0 or type_id == 4 or type_id == 7) and int(entry.get("aged_level", 0)) < mini(last_known_age, 2):
+			if owner_id == 0 and last_known_age >= 1 and (type_id == 0 or type_id == 4 or type_id == 7 or type_id == 10) and int(entry.get("aged_level", 0)) < mini(last_known_age, 2):
 				world_builder.upgrade_building_sprite(entry, type_id, last_known_age)
 			if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 10):
 				age_mul = 1.0 + float(mini(last_known_age, 3)) * 0.06
@@ -799,7 +806,7 @@ func _process(delta: float) -> void:
 		last_known_age = cur_res[8]
 		if last_known_age >= 1:
 			unit_view.set_visual_age(last_known_age)
-			world_builder.upgrade_courtyard_age2()
+			world_builder.upgrade_courtyard_age(last_known_age)
 		sfx.play_fanfare()
 		hud.show_toast("Reached Age %d!" % (last_known_age + 1), false)
 	if (scene_mode == "age2" or scene_mode == "age3") and cur_res[8] < last_known_age:

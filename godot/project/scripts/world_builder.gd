@@ -13,6 +13,7 @@ var _iso_tex_cache: Dictionary = {}
 
 var _iso_shadow_mat: ShaderMaterial
 var _iso_shadow_plane: PlaneMesh
+var _water_ripple_mat: ShaderMaterial
 
 func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE, vis_end: float = 0.0) -> Sprite3D:
 	if not _iso_tex_cache.has(sprite_name):
@@ -335,6 +336,18 @@ func sync_resource_nodes(parent: Node3D, sim: DominionSimBridge) -> void:
 			continue
 		var root := Node3D.new()
 		root.position = Vector3(wx, wy, wz)
+		if _iso_mode:
+			var rname := "olive_tree"
+			var rh := 11.2
+			var rsh := 3.6
+			match kind:
+				0: rname = "lumber_camp"; rh = 11.5; rsh = 5.0
+				1, 3: rname = "rock_outcrop"; rh = 8.8; rsh = 4.2
+				_: rname = "stone_mine"; rh = 11.0; rsh = 5.2
+			_spawn_iso_sprite(root, rname, Vector3.ZERO, rh, rsh, (i & 1) == 1, Color.WHITE, 460.0)
+			parent.add_child(root)
+			_res_node_map[i] = root
+			continue
 		var gpath := "res://assets/kaykit/nature/trees_A_large.gltf"
 		var sc := 7.2
 		match kind:
@@ -788,6 +801,12 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			[clash_xz + Vector2(36.0, -24.0), 6],
 			[clash_xz + Vector2(38.0, 26.0), 5],
 			[clash_xz + Vector2(-32.0, 30.0), 5],
+			[plaza_xz + Vector2(14.0, -56.0), 6],
+			[plaza_xz + Vector2(48.0, -58.0), 6],
+			[plaza_xz + Vector2(78.0, -34.0), 6],
+			[plaza_xz + Vector2(-68.0, 6.0), 5],
+			[plaza_xz + Vector2(-58.0, 48.0), 5],
+			[plaza_xz + Vector2(64.0, 32.0), 5],
 		]
 		for fi in range(frame_anchors.size()):
 			var fc: Vector2 = frame_anchors[fi][0]
@@ -828,13 +847,31 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 						best_d = dd
 						best_dock = Vector3(tx, -0.08, tz)
 		if best_d < 1e8:
+			if _terrain_mat != null:
+				_terrain_mat.set_shader_parameter("u_harbor_pos", Vector2(best_dock.x, best_dock.z))
+			if _water_ripple_mat == null:
+				_water_ripple_mat = ShaderMaterial.new()
+				_water_ripple_mat.shader = load("res://shaders/water_ripple.gdshader")
+			if _iso_shadow_plane == null:
+				_iso_shadow_plane = PlaneMesh.new()
+				_iso_shadow_plane.size = Vector2(1.0, 1.0)
 			_spawn_iso_sprite(nat_root, "dock_roman", best_dock, 16.0, 5.8)
+			var dr := MeshInstance3D.new()
+			dr.mesh = _iso_shadow_plane; dr.scale = Vector3(22.0, 1.0, 17.0)
+			dr.material_override = _water_ripple_mat; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			dr.position = Vector3(best_dock.x, 0.08, best_dock.z)
+			nat_root.add_child(dr)
 			var sea_dir := (Vector2(best_dock.x, best_dock.z) - plaza_xz).normalized()
 			var perp := Vector2(-sea_dir.y, sea_dir.x)
 			for ship_cfg in [[18.0, -10.0, 14.5, false, Color.WHITE], [24.0, 14.0, 11.8, true, Color(0.95, 0.97, 1.0)]]:
 				var sp2 := Vector2(best_dock.x, best_dock.z) + sea_dir * float(ship_cfg[0]) + perp * float(ship_cfg[1])
 				if sim.sample_height(sp2.x, sp2.y) < -0.3:
 					_spawn_iso_sprite(nat_root, "trireme_moored", Vector3(sp2.x, 0.05, sp2.y), float(ship_cfg[2]), 0.0, bool(ship_cfg[3]), ship_cfg[4])
+					var sr := MeshInstance3D.new()
+					sr.mesh = _iso_shadow_plane; sr.scale = Vector3(17.0, 1.0, 13.0)
+					sr.material_override = _water_ripple_mat; sr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					sr.position = Vector3(sp2.x, 0.08, sp2.y)
+					nat_root.add_child(sr)
 	else:
 		for sp_i in range(3):
 			var list: Array = sp_xforms[sp_i]
@@ -890,6 +927,12 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var hy := sim.sample_height(rx, rz)
 		if hy < -0.35 or hy > 2.6:
 			continue
+		if _iso_mode:
+			_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.15, rz), 7.5 + _hash01(si * 53) * 4.5, 3.8, (si & 1) == 1, Color(0.96, 0.94, 0.90), 420.0)
+			outcrops_placed += 1
+			if outcrops_placed >= 10:
+				break
+			continue
 		var rp: String = rock_paths[si % rock_paths.size()]
 		var sc := 10.5 + _hash01(si * 53) * 8.0
 		apply_rock_mat.call(_spawn_gltf(nat_root, rp, Vector3(rx, hy - 0.35, rz), _hash01(si * 59) * TAU, sc, false))
@@ -911,6 +954,10 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			continue
 		var hy := sim.sample_height(rx, rz)
 		if hy < -0.2:
+			continue
+		if _iso_mode:
+			if i % 3 == 0:
+				_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.10, rz), 5.2 + _hash01(i * 31) * 3.2, 2.4, (i & 1) == 0, Color(0.95, 0.94, 0.89), 340.0)
 			continue
 		var rp: String = rock_paths[i % rock_paths.size()]
 		var sc := (7.0 + _hash01(i * 31) * 5.8) if hy < 5.5 else (4.2 + _hash01(i * 31 + 433) * 3.6)
@@ -955,9 +1002,18 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 				continue
 			elif bpath.contains("blacksmith"):
 				_spawn_iso_sprite(nat_root, "blacksmith", Vector3(wx, hy, wz), 13.8, 6.2)
+				var hearth := OmniLight3D.new()
+				hearth.light_color = Color(1.0, 0.56, 0.18)
+				hearth.light_energy = 2.6
+				hearth.omni_range = 14.0
+				hearth.position = Vector3(wx - 1.5, hy + 2.8, wz + 1.5)
+				nat_root.add_child(hearth)
 				continue
 			elif bpath.contains("library_s2"):
 				_spawn_iso_sprite(nat_root, "temple_roman", Vector3(wx, hy, wz), 16.5, 7.2)
+				continue
+			else:
+				# Skip leftover 3D KayKit flags/tents/barrels so 2.5D art stays 100% cohesive!
 				continue
 		var is_real := bpath.contains("/real_models/")
 		var is_bldg := is_real or bpath.contains("/buildings/")
@@ -1023,6 +1079,9 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 		var sr := 4.8
 		match type_id:
 			0: sname = "citadel"; sh = 23.0; sr = 11.2
+			1: sname = "farmstead_wheat"; sh = 13.2; sr = 6.0
+			2, 16: sname = "lumber_camp"; sh = 12.5; sr = 5.6
+			3, 17: sname = "stone_mine"; sh = 12.8; sr = 5.8
 			5: sname = "market"; sh = 12.8; sr = 6.5
 			6, 18: sname = "temple_roman"; sh = 16.5; sr = 7.4
 			7: sname = "barracks"; sh = 16.0; sr = 8.2
@@ -1052,4 +1111,22 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hp_bar)
 
-	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc}
+	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc, "aged_up": false}
+
+func upgrade_citadel_sprite(entry: Dictionary) -> void:
+	if not _iso_mode or bool(entry.get("aged_up", false)):
+		return
+	var sp = entry.get("mesh", null)
+	if not (sp is Sprite3D):
+		return
+	if not _iso_tex_cache.has("medieval_citadel"):
+		var p := "res://assets/iso_sprites/medieval_citadel.png"
+		_iso_tex_cache["medieval_citadel"] = load(p) if ResourceLoader.exists(p) else null
+	var tex: Texture2D = _iso_tex_cache["medieval_citadel"]
+	if tex == null:
+		return
+	var s3: Sprite3D = sp
+	s3.texture = tex
+	s3.pixel_size = 25.5 / maxf(float(tex.get_height()), 1.0)
+	s3.offset = Vector2(0.0, float(tex.get_height()) * 0.42)
+	entry["aged_up"] = true

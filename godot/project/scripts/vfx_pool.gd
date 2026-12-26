@@ -9,6 +9,9 @@ var _dust_mat: StandardMaterial3D
 var _active: Array[Dictionary] = []
 var _free_sparks: Array[MeshInstance3D] = []
 var _free_dust: Array[MeshInstance3D] = []
+var _free_slashes: Array[MeshInstance3D] = []
+var _slash_mesh: TorusMesh
+var _slash_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_spark_mesh = BoxMesh.new()
@@ -46,6 +49,26 @@ func _ready() -> void:
 		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(d)
 		_free_dust.append(d)
+	_slash_mesh = TorusMesh.new()
+	_slash_mesh.inner_radius = 1.05
+	_slash_mesh.outer_radius = 1.38
+	_slash_mesh.rings = 10
+	_slash_mesh.ring_segments = 6
+	_slash_mat = StandardMaterial3D.new()
+	_slash_mat.albedo_color = Color(1.0, 0.96, 0.82, 0.82)
+	_slash_mat.emission_enabled = true
+	_slash_mat.emission = Color(1.0, 0.90, 0.62)
+	_slash_mat.emission_energy_multiplier = 2.2
+	_slash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_slash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in range(16):
+		var sl := MeshInstance3D.new()
+		sl.mesh = _slash_mesh
+		sl.material_override = _slash_mat.duplicate() as StandardMaterial3D
+		sl.visible = false
+		sl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sl)
+		_free_slashes.append(sl)
 
 func emit_sparks(pos: Vector3, count: int = 8) -> void:
 	for i in range(count):
@@ -90,6 +113,19 @@ func emit_smoke(pos: Vector3) -> void:
 		mat.albedo_color = Color(0.84, 0.82, 0.78, 0.34)
 	_active.append({"node": mi, "kind": 2, "vel": vel, "life": 3.4, "max_life": 3.4, "s_mul": 2.2, "base_a": 0.34})
 
+func emit_slash(pos: Vector3, flip_h: bool = false) -> void:
+	if _free_slashes.is_empty():
+		return
+	var mi: MeshInstance3D = _free_slashes.pop_back()
+	mi.visible = true
+	mi.position = pos + Vector3(-0.9 if flip_h else 0.9, 2.0, 0.3)
+	mi.rotation = Vector3(0.45, 0.28, -0.55 if not flip_h else 0.55)
+	mi.scale = Vector3(0.75, 0.35, 0.75)
+	var mat := mi.material_override as StandardMaterial3D
+	if mat != null:
+		mat.albedo_color.a = 0.82
+	_active.append({"node": mi, "kind": 3, "vel": Vector3.ZERO, "life": 0.18, "max_life": 0.18, "flip": -1.0 if flip_h else 1.0})
+
 func step(delta: float) -> void:
 	var i := _active.size() - 1
 	while i >= 0:
@@ -98,8 +134,11 @@ func step(delta: float) -> void:
 		var mi: MeshInstance3D = p["node"]
 		if life <= 0.0:
 			mi.visible = false
-			if int(p["kind"]) == 0:
+			var pk := int(p["kind"])
+			if pk == 0:
 				_free_sparks.append(mi)
+			elif pk == 3:
+				_free_slashes.append(mi)
 			else:
 				_free_dust.append(mi)
 			_active.remove_at(i)
@@ -112,6 +151,13 @@ func step(delta: float) -> void:
 				vel.y -= 13.5 * delta
 				mi.position += vel * delta
 				mi.scale = Vector3.ONE * maxf(0.12, (1.0 - t) * 1.15)
+			elif kind == 3:
+				var sc_s := lerpf(0.75, 1.35, t)
+				mi.scale = Vector3(sc_s, 0.25, sc_s)
+				mi.rotation.y += float(p.get("flip", 1.0)) * 7.5 * delta
+				var smat := mi.material_override as StandardMaterial3D
+				if smat != null:
+					smat.albedo_color.a = (1.0 - t) * 0.80
 			elif kind == 2:
 				mi.position += vel * delta
 				mi.scale = Vector3.ONE * lerpf(0.85, 2.8, t)

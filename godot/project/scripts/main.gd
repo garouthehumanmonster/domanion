@@ -616,6 +616,8 @@ func _sync_buildings() -> void:
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
 			var age_mul := 1.0
+			if owner_id == 0 and type_id == 0 and last_known_age >= 1 and not bool(entry.get("aged_up", false)):
+				world_builder.upgrade_citadel_sprite(entry)
 			if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 10):
 				age_mul = 1.0 + float(mini(last_known_age, 3)) * 0.06
 			var sy := (base_sc * age_mul) if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))

@@ -4,6 +4,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform vec2 u_plaza_center = vec2(2048.0, 2048.0);
 uniform vec2 u_barracks_pos = vec2(2076.0, 2048.0);
 uniform vec2 u_clash_center = vec2(2110.0, 2060.0);
+uniform vec2 u_harbor_pos = vec2(2032.0, 2004.0);
 uniform float u_world_size = 4096.0;
 uniform float u_has_territory = 0.0;
 uniform float u_has_fow = 0.0;
@@ -86,9 +87,9 @@ void fragment() {
 	float rb_t = clamp(dot(xz - u_barracks_pos, rb_ba) / max(dot(rb_ba, rb_ba), 0.0001), 0.0, 1.0);
 	float road2_fade = 1.0 - smoothstep(0.58, 0.96, rb_t + n_edge * 0.05);
 	float d_road2 = sd_segment(wxz, u_barracks_pos, u_clash_center) + n_edge * 0.50;
-	// Market -> NW coast harbor spur road
-	vec2 harbor_pt = u_plaza_center + vec2(-16.0, -44.0);
-	float d_road_harbor = sd_segment(wxz, u_plaza_center + vec2(4.0, -10.0), harbor_pt) + n_edge * 0.45;
+	// Market -> exact NW coast harbor dock road
+	vec2 market_pt = u_plaza_center + vec2(10.0, -14.0);
+	float d_road_harbor = sd_segment(wxz, market_pt, u_harbor_pos) + n_edge * 0.45;
 	// Southern farm lane
 	float d_road_farm = sd_segment(wxz, u_plaza_center + vec2(-8.0, 4.0), u_plaza_center + vec2(-28.0, 2.0)) + n_edge * 0.40;
 
@@ -100,7 +101,9 @@ void fragment() {
 	float roadf_mask = (1.0 - smoothstep(1.4, 3.4, d_road_farm)) * 0.68;
 	float road_mask  = max(max(road1_mask, road2_mask), max(roadh_mask, roadf_mask));
 
-	float dirt_w = clamp(max(barr_mask * 0.82, road_mask) + (1.0 - smoothstep(0.28, 0.66, pwave(xz * 0.035))) * 0.06, 0.0, 1.0);
+	// Warm trampled-earth curb collar softening cobblestone plaza edge into grass
+	float plaza_collar = (1.0 - smoothstep(17.0, 26.5, d_plaza)) * 0.68;
+	float dirt_w = clamp(max(max(barr_mask * 0.82, plaza_collar), road_mask) + (1.0 - smoothstep(0.28, 0.66, pwave(xz * 0.035))) * 0.06, 0.0, 1.0);
 	float d_clash = length(xz - u_clash_center) + n_edge * 1.4;
 	float clash_dirt = (1.0 - smoothstep(8.0, 24.0, d_clash)) * smoothstep(0.32, 0.76, pwave(xz * 0.048)) * 0.52;
 	dirt_w = max(dirt_w, clash_dirt);

@@ -70,7 +70,9 @@ func _init() -> void:
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
 	if _iso_mode:
 		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult",
-			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue"]:
+			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue",
+			"unit_legionary_atk", "unit_cavalry_atk", "unit_catapult_fire",
+			"unit_legionary_atk_blue", "unit_cavalry_atk_blue", "unit_catapult_fire_blue"]:
 			var p := "res://assets/iso_sprites/%s.png" % nm
 			if ResourceLoader.exists(p):
 				_iso_unit_tex[nm] = load(p)
@@ -361,6 +363,8 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var sc := 0.72
 
 	var base_tint := Color.WHITE
+	var idle_tex: Texture2D = null
+	var atk_tex_out: Texture2D = null
 	if _iso_mode and (arch != 2 or _iso_unit_tex.has("unit_catapult")):
 		var base_n := "unit_legionary"
 		var uh := 4.4
@@ -379,7 +383,12 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			ring.scale = Vector3(1.30, 0.35, 1.30)
 		var key := base_n + ("_blue" if o == 1 else "")
 		var tex: Texture2D = _iso_unit_tex.get(key, _iso_unit_tex.get(base_n, null))
+		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) else ""))
+		var atk_key := (atk_base + ("_blue" if o == 1 else "")) if not atk_base.is_empty() else ""
+		var atk_tex: Texture2D = _iso_unit_tex.get(atk_key, _iso_unit_tex.get(atk_base, null)) if not atk_base.is_empty() else null
 		iso_sp = Sprite3D.new()
+		idle_tex = tex
+		atk_tex_out = atk_tex
 		iso_sp.texture = tex
 		if tex != null:
 			iso_sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
@@ -562,6 +571,9 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"model": model,
 		"iso_sp": iso_sp,
 		"base_tint": base_tint,
+		"idle_tex": idle_tex,
+		"atk_tex": atk_tex_out,
+		"was_lunge": false,
 		"ap": ap,
 		"cur_anim": "HumanArmature|Idle_swordRight",
 		"hp_bar": hp_bar,
@@ -665,9 +677,29 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 				iso_sp.position.y = absf(sin(tm)) * 0.28
 				iso_sp.rotation.z = sin(tm) * 0.05
 			elif clip == 2:
-				iso_sp.position.y = absf(sin(tm * 1.4)) * 0.14
-				iso_sp.rotation.z = (-0.16 if not iso_sp.flip_h else 0.16) * maxf(0.0, sin(tm * 1.8))
+				var lunge_v := sin(tm * 1.75)
+				var is_lunge := lunge_v > 0.12
+				var atex: Texture2D = entry.get("atk_tex", null)
+				var itex: Texture2D = entry.get("idle_tex", null)
+				if atex != null and itex != null:
+					var want_t := atex if is_lunge else itex
+					if iso_sp.texture != want_t:
+						iso_sp.texture = want_t
+				if is_lunge and not bool(entry.get("was_lunge", false)):
+					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.45:
+						vfx.emit_slash(pos, iso_sp.flip_h)
+				entry["was_lunge"] = is_lunge
+				if arch == 2:
+					iso_sp.position.y = 0.16 if is_lunge else 0.0
+					iso_sp.rotation.z = (0.09 if not iso_sp.flip_h else -0.09) if is_lunge else 0.0
+				else:
+					iso_sp.position.y = absf(lunge_v) * 0.14
+					iso_sp.rotation.z = (-0.14 if not iso_sp.flip_h else 0.14) * maxf(0.0, lunge_v)
 			else:
+				var itex2: Texture2D = entry.get("idle_tex", null)
+				if itex2 != null and iso_sp.texture != itex2:
+					iso_sp.texture = itex2
+				entry["was_lunge"] = false
 				iso_sp.position.y = 0.0
 				iso_sp.rotation.z = 0.0
 

@@ -71,8 +71,8 @@ func _init() -> void:
 	if _iso_mode:
 		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult",
 			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue",
-			"unit_legionary_atk", "unit_cavalry_atk", "unit_catapult_fire",
-			"unit_legionary_atk_blue", "unit_cavalry_atk_blue", "unit_catapult_fire_blue"]:
+			"unit_legionary_atk", "unit_legionary_walk", "unit_archer_atk", "unit_cavalry_atk", "unit_catapult_fire",
+			"unit_legionary_atk_blue", "unit_legionary_walk_blue", "unit_archer_atk_blue", "unit_cavalry_atk_blue", "unit_catapult_fire_blue"]:
 			var p := "res://assets/iso_sprites/%s.png" % nm
 			if ResourceLoader.exists(p):
 				_iso_unit_tex[nm] = load(p)
@@ -365,6 +365,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var base_tint := Color.WHITE
 	var idle_tex: Texture2D = null
 	var atk_tex_out: Texture2D = null
+	var walk_tex_out: Texture2D = null
 	if _iso_mode and (arch != 2 or _iso_unit_tex.has("unit_catapult")):
 		var base_n := "unit_legionary"
 		var uh := 4.4
@@ -383,12 +384,16 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			ring.scale = Vector3(1.30, 0.35, 1.30)
 		var key := base_n + ("_blue" if o == 1 else "")
 		var tex: Texture2D = _iso_unit_tex.get(key, _iso_unit_tex.get(base_n, null))
-		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) else ""))
+		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_archer_atk" if (arch == 3 or arch == 13) else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) else "")))
 		var atk_key := (atk_base + ("_blue" if o == 1 else "")) if not atk_base.is_empty() else ""
 		var atk_tex: Texture2D = _iso_unit_tex.get(atk_key, _iso_unit_tex.get(atk_base, null)) if not atk_base.is_empty() else null
+		var walk_base := "unit_legionary_walk" if (arch == 0 or arch == 10 or arch == 11) else ""
+		var walk_key := (walk_base + ("_blue" if o == 1 else "")) if not walk_base.is_empty() else ""
+		var walk_tex: Texture2D = _iso_unit_tex.get(walk_key, _iso_unit_tex.get(walk_base, null)) if not walk_base.is_empty() else null
 		iso_sp = Sprite3D.new()
 		idle_tex = tex
 		atk_tex_out = atk_tex
+		walk_tex_out = walk_tex
 		iso_sp.texture = tex
 		if tex != null:
 			iso_sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
@@ -573,6 +578,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"base_tint": base_tint,
 		"idle_tex": idle_tex,
 		"atk_tex": atk_tex_out,
+		"walk_tex": walk_tex_out,
 		"was_lunge": false,
 		"ap": ap,
 		"cur_anim": "HumanArmature|Idle_swordRight",
@@ -674,8 +680,14 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			iso_sp.flip_h = (sin(yaw - 0.28) < 0.0)
 			var tm := Time.get_ticks_msec() * 0.011 + float(h)
 			if clip == 1:
-				iso_sp.position.y = absf(sin(tm)) * 0.28
-				iso_sp.rotation.z = sin(tm) * 0.05
+				var wtex: Texture2D = entry.get("walk_tex", null)
+				var itex_w: Texture2D = entry.get("idle_tex", null)
+				if wtex != null and itex_w != null:
+					var want_w := wtex if sin(tm) > 0.0 else itex_w
+					if iso_sp.texture != want_w:
+						iso_sp.texture = want_w
+				iso_sp.position.y = absf(sin(tm)) * 0.26
+				iso_sp.rotation.z = sin(tm) * 0.045
 			elif clip == 2:
 				var lunge_v := sin(tm * 1.75)
 				var is_lunge := lunge_v > 0.12
@@ -686,7 +698,7 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 					if iso_sp.texture != want_t:
 						iso_sp.texture = want_t
 				if is_lunge and not bool(entry.get("was_lunge", false)):
-					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.45:
+					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.30:
 						vfx.emit_slash(pos, iso_sp.flip_h)
 				entry["was_lunge"] = is_lunge
 				if arch == 2:

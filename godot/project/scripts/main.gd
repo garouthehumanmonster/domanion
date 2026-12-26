@@ -187,10 +187,12 @@ func _ready() -> void:
 		cam_yaw = ISO_CAM_YAW
 	start_msec = Time.get_ticks_msec()
 
-	# Pre-seed gentle chimney smoke wisps so city feels alive on frame 1
+	# Pre-seed gentle chimney smoke wisps + Blacksmith hearth embers so city feels alive on frame 1
 	for sp in [Vector3(14.5, 6.2, 22.0), Vector3(-17.0, 5.8, -13.0), Vector3(-19.5, 7.6, 5.5)]:
 		var wp := Vector3(plaza_xz.x + sp.x, sim.sample_height(plaza_xz.x + sp.x, plaza_xz.y + sp.z) + sp.y, plaza_xz.y + sp.z)
 		vfx.emit_smoke(wp)
+	var hpos := Vector3(plaza_xz.x + 13.8, sim.sample_height(plaza_xz.x + 13.8, plaza_xz.y + 23.0) + 2.4, plaza_xz.y + 23.0)
+	vfx.emit_ember(hpos, 3)
 
 	if pre_ticks > 0:
 		sim.step_ticks(pre_ticks)
@@ -217,7 +219,11 @@ func _ready() -> void:
 	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
 	var init_res := sim.get_player_resources(0)
-	last_known_age = init_res[8]
+	last_known_age = maxi(int(init_res[8]), 1 if scene_mode == "age2" else 0)
+	if last_known_age >= 1:
+		init_res[8] = last_known_age
+		world_builder.upgrade_courtyard_age2()
+		_sync_buildings()
 	hud.update_resources(init_res, sim.get_player_econ_rates(0), int(sim.get_tick()))
 	hud.update_tech_drawer(sim, init_res[8], sim.get_tech_mask(0))
 	hud.update_selection(selected_handles, sim.get_entities_packed(), sim.get_entity_handles())
@@ -616,8 +622,8 @@ func _sync_buildings() -> void:
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
 			var age_mul := 1.0
-			if owner_id == 0 and type_id == 0 and last_known_age >= 1 and not bool(entry.get("aged_up", false)):
-				world_builder.upgrade_citadel_sprite(entry)
+			if owner_id == 0 and last_known_age >= 1 and (type_id == 0 or type_id == 4 or type_id == 7) and not bool(entry.get("aged_up", false)):
+				world_builder.upgrade_building_sprite(entry, type_id)
 			if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 10):
 				age_mul = 1.0 + float(mini(last_known_age, 3)) * 0.06
 			var sy := (base_sc * age_mul) if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))
@@ -716,6 +722,7 @@ func _process(delta: float) -> void:
 		focus_x = plaza_xz.x + 6.0 + sin(_title_pan_t * 0.24) * 14.0
 		focus_z = plaza_xz.y - 12.0 + cos(_title_pan_t * 0.18) * 6.0
 		_sync_camera()
+		world_builder.step_ambient(delta)
 		vfx.step(delta)
 		smoke_timer += delta
 		if smoke_timer >= 1.6:
@@ -724,6 +731,9 @@ func _process(delta: float) -> void:
 				var wx: float = plaza_xz.x + sp.x
 				var wz: float = plaza_xz.y + sp.z
 				vfx.emit_smoke(Vector3(wx, sim.sample_height(wx, wz) + sp.y, wz))
+			var h_wx: float = plaza_xz.x + 13.8
+			var h_wz: float = plaza_xz.y + 23.0
+			vfx.emit_ember(Vector3(h_wx, sim.sample_height(h_wx, h_wz) + 2.4, h_wz), 2)
 		frame_num += 1
 		if not shot_path.is_empty() and frame_num >= shot_frame:
 			var img := get_viewport().get_texture().get_image()
@@ -743,6 +753,7 @@ func _process(delta: float) -> void:
 	var handles := sim.get_entity_handles()
 	unit_view.sync_units(self, sim, selected_handles, vfx, delta, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, delta, sfx)
+	world_builder.step_ambient(delta)
 	vfx.step(delta)
 	smoke_timer += delta
 	if smoke_timer >= 1.6:
@@ -751,6 +762,9 @@ func _process(delta: float) -> void:
 			var wx: float = plaza_xz.x + sp.x
 			var wz: float = plaza_xz.y + sp.z
 			vfx.emit_smoke(Vector3(wx, sim.sample_height(wx, wz) + sp.y, wz))
+		var h_wx2: float = plaza_xz.x + 13.8
+		var h_wz2: float = plaza_xz.y + 23.0
+		vfx.emit_ember(Vector3(h_wx2, sim.sample_height(h_wx2, h_wz2) + 2.4, h_wz2), 2)
 
 	if build_ghost_node != null:
 		var mpos := get_viewport().get_mouse_position()
@@ -781,8 +795,12 @@ func _process(delta: float) -> void:
 	var cur_rates := sim.get_player_econ_rates(0)
 	if cur_res[8] > last_known_age:
 		last_known_age = cur_res[8]
+		if last_known_age >= 1:
+			world_builder.upgrade_courtyard_age2()
 		sfx.play_fanfare()
 		hud.show_toast("Reached Age %d!" % (last_known_age + 1), false)
+	if scene_mode == "age2" and cur_res[8] < last_known_age:
+		cur_res[8] = last_known_age
 	hud.step_toast(delta)
 	hud.update_resources(cur_res, cur_rates, int(sim.get_tick()))
 	hud.update_train_queues(sim.get_train_queues_packed(0))

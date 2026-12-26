@@ -166,6 +166,10 @@ void fragment() {
 		alb = mix(vec3(0.04, 0.06, 0.09), alb, vis_gain);
 	}
 
+	// Subtle drifting warm Mediterranean cloud shadows
+	float cloud_s = smoothstep(0.30, 0.78, pwave(xz * 0.0085 + vec2(TIME * 0.032, TIME * 0.018)));
+	alb *= mix(0.88, 1.04, cloud_s);
+
 	ALBEDO = alb;
 	NORMAL_MAP = nrm;
 	NORMAL_MAP_DEPTH = mix(0.85, 1.30, max(cob_w, slope_rock));

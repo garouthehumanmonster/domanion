@@ -14,6 +14,9 @@ var _iso_tex_cache: Dictionary = {}
 var _iso_shadow_mat: ShaderMaterial
 var _iso_shadow_plane: PlaneMesh
 var _water_ripple_mat: ShaderMaterial
+var _iso_courtyard_houses: Array[Sprite3D] = []
+var _courtyard_aged: bool = false
+var _harbor_gulls: Array[Dictionary] = []
 
 func _spawn_iso_sprite(parent: Node3D, sprite_name: String, world_pos: Vector3, world_height: float, shadow_r: float = 0.0, flip_h: bool = false, tint: Color = Color.WHITE, vis_end: float = 0.0) -> Sprite3D:
 	if not _iso_tex_cache.has(sprite_name):
@@ -872,6 +875,30 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 					sr.material_override = _water_ripple_mat; sr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					sr.position = Vector3(sp2.x, 0.08, sp2.y)
 					nat_root.add_child(sr)
+			# 5 subtle soaring white sea-gull V-silhouettes circling gently over harbor & coast
+			var gull_mesh := BoxMesh.new()
+			gull_mesh.size = Vector3(1.15, 0.08, 0.24)
+			var gull_mat := StandardMaterial3D.new()
+			gull_mat.albedo_color = Color(0.98, 0.97, 0.94)
+			gull_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			for gi in range(5):
+				var gr := Node3D.new()
+				var wl := MeshInstance3D.new()
+				wl.mesh = gull_mesh; wl.material_override = gull_mat
+				wl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				wl.position = Vector3(-0.48, 0.0, 0.0); wl.rotation = Vector3(0.0, 0.26, 0.18)
+				var wr := MeshInstance3D.new()
+				wr.mesh = gull_mesh; wr.material_override = gull_mat
+				wr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				wr.position = Vector3(0.48, 0.0, 0.0); wr.rotation = Vector3(0.0, -0.26, -0.18)
+				gr.add_child(wl); gr.add_child(wr)
+				var g_ang := float(gi) * (TAU / 5.0)
+				var g_rad := 14.0 + float(gi % 3) * 8.5
+				var g_h := 13.5 + float(gi) * 2.2
+				var g_cen := Vector2(best_dock.x, best_dock.z) + sea_dir * 6.0
+				gr.position = Vector3(g_cen.x + cos(g_ang) * g_rad, g_h, g_cen.y + sin(g_ang) * g_rad)
+				nat_root.add_child(gr)
+				_harbor_gulls.append({"node": gr, "wl": wl, "wr": wr, "center": g_cen, "rad": g_rad, "h": g_h, "ang": g_ang, "spd": 0.22 + float(gi) * 0.04, "phase": float(gi) * 1.4})
 	else:
 		for sp_i in range(3):
 			var list: Array = sp_xforms[sp_i]
@@ -928,7 +955,14 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if hy < -0.35 or hy > 2.6:
 			continue
 		if _iso_mode:
-			_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.15, rz), 7.5 + _hash01(si * 53) * 4.5, 3.8, (si & 1) == 1, Color(0.96, 0.94, 0.90), 420.0)
+			var in_water := hy < 0.35
+			_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.15, rz), 7.5 + _hash01(si * 53) * 4.5, 0.0 if in_water else 3.8, (si & 1) == 1, Color(0.96, 0.94, 0.90), 420.0)
+			if in_water and _water_ripple_mat != null and _iso_shadow_plane != null:
+				var rr := MeshInstance3D.new()
+				rr.mesh = _iso_shadow_plane; rr.scale = Vector3(11.5, 1.0, 9.0)
+				rr.material_override = _water_ripple_mat; rr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				rr.position = Vector3(rx, 0.08, rz)
+				nat_root.add_child(rr)
 			outcrops_placed += 1
 			if outcrops_placed >= 10:
 				break
@@ -957,7 +991,14 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			continue
 		if _iso_mode:
 			if i % 3 == 0:
-				_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.10, rz), 5.2 + _hash01(i * 31) * 3.2, 2.4, (i & 1) == 0, Color(0.95, 0.94, 0.89), 340.0)
+				var in_w2 := hy < 0.35
+				_spawn_iso_sprite(nat_root, "rock_outcrop", Vector3(rx, hy - 0.10, rz), 5.2 + _hash01(i * 31) * 3.2, 0.0 if in_w2 else 2.4, (i & 1) == 0, Color(0.95, 0.94, 0.89), 340.0)
+				if in_w2 and _water_ripple_mat != null and _iso_shadow_plane != null:
+					var rr2 := MeshInstance3D.new()
+					rr2.mesh = _iso_shadow_plane; rr2.scale = Vector3(8.5, 1.0, 6.8)
+					rr2.material_override = _water_ripple_mat; rr2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					rr2.position = Vector3(rx, 0.08, rz)
+					nat_root.add_child(rr2)
 			continue
 		var rp: String = rock_paths[i % rock_paths.size()]
 		var sc := (7.0 + _hash01(i * 31) * 5.8) if hy < 5.5 else (4.2 + _hash01(i * 31 + 433) * 3.6)
@@ -992,7 +1033,9 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		var bpath := String(item[0])
 		if _iso_mode:
 			if bpath.contains("house_s2"):
-				_spawn_iso_sprite(nat_root, "house", Vector3(wx, hy, wz), 11.5, 4.8, wx < plaza_xz.x - 10.0)
+				var hsp := _spawn_iso_sprite(nat_root, "house", Vector3(wx, hy, wz), 11.5, 4.8, wx < plaza_xz.x - 10.0)
+				if hsp != null:
+					_iso_courtyard_houses.append(hsp)
 				continue
 			elif bpath.contains("market_s2"):
 				_spawn_iso_sprite(nat_root, "market", Vector3(wx, hy, wz), 12.2, 6.2)
@@ -1002,12 +1045,6 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 				continue
 			elif bpath.contains("blacksmith"):
 				_spawn_iso_sprite(nat_root, "blacksmith", Vector3(wx, hy, wz), 13.8, 6.2)
-				var hearth := OmniLight3D.new()
-				hearth.light_color = Color(1.0, 0.56, 0.18)
-				hearth.light_energy = 2.6
-				hearth.omni_range = 14.0
-				hearth.position = Vector3(wx - 1.5, hy + 2.8, wz + 1.5)
-				nat_root.add_child(hearth)
 				continue
 			elif bpath.contains("library_s2"):
 				_spawn_iso_sprite(nat_root, "temple_roman", Vector3(wx, hy, wz), 16.5, 7.2)
@@ -1023,13 +1060,19 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 		if n != null and float(item[5]) > 0.0 and is_bldg:
 			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
 
-	# Small banner posts flanking the clash meadow approach for instant visual framing
-	for side_v in [-1.0, 1.0]:
-		var side: float = side_v
-		var fx: float = clash_xz.x + side * 34.0
-		var fz: float = clash_xz.y - 16.0
-		var col := "red" if side < 0.0 else "blue"
-		_spawn_gltf(nat_root, "res://assets/kaykit/props/flag_%s.gltf" % col, Vector3(fx, sim.sample_height(fx, fz), fz), 0.0 if side < 0.0 else PI, 11.0, true)
+	if _iso_mode:
+		# Roman stone gate framing Rome's eastern road approach
+		var gx := plaza_xz.x + 21.5
+		var gz := plaza_xz.y - 6.5
+		_spawn_iso_sprite(nat_root, "roman_wall_gate", Vector3(gx, sim.sample_height(gx, gz), gz), 14.2, 5.4)
+	else:
+		# Small banner posts flanking the clash meadow approach for legacy 3D mode
+		for side_v in [-1.0, 1.0]:
+			var side: float = side_v
+			var fx: float = clash_xz.x + side * 34.0
+			var fz: float = clash_xz.y - 16.0
+			var col := "red" if side < 0.0 else "blue"
+			_spawn_gltf(nat_root, "res://assets/kaykit/props/flag_%s.gltf" % col, Vector3(fx, sim.sample_height(fx, fz), fz), 0.0 if side < 0.0 else PI, 11.0, true)
 
 	# Town courtyard trees already added as real branching Italian Cypresses above!
 
@@ -1113,20 +1156,52 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 
 	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc, "aged_up": false}
 
-func upgrade_citadel_sprite(entry: Dictionary) -> void:
+func _swap_iso_tex(s3: Sprite3D, sprite_name: String, target_h: float) -> bool:
+	if not _iso_tex_cache.has(sprite_name):
+		var p := "res://assets/iso_sprites/%s.png" % sprite_name
+		_iso_tex_cache[sprite_name] = load(p) if ResourceLoader.exists(p) else null
+	var tex: Texture2D = _iso_tex_cache[sprite_name]
+	if tex == null:
+		return false
+	s3.texture = tex
+	s3.pixel_size = target_h / maxf(float(tex.get_height()), 1.0)
+	s3.offset = Vector2(0.0, float(tex.get_height()) * 0.42)
+	return true
+
+func upgrade_building_sprite(entry: Dictionary, type_id: int) -> void:
 	if not _iso_mode or bool(entry.get("aged_up", false)):
 		return
 	var sp = entry.get("mesh", null)
 	if not (sp is Sprite3D):
 		return
-	if not _iso_tex_cache.has("medieval_citadel"):
-		var p := "res://assets/iso_sprites/medieval_citadel.png"
-		_iso_tex_cache["medieval_citadel"] = load(p) if ResourceLoader.exists(p) else null
-	var tex: Texture2D = _iso_tex_cache["medieval_citadel"]
-	if tex == null:
+	var ok := false
+	if type_id == 0:
+		ok = _swap_iso_tex(sp as Sprite3D, "medieval_citadel", 25.5)
+	elif type_id == 7:
+		ok = _swap_iso_tex(sp as Sprite3D, "medieval_barracks", 17.2)
+	elif type_id == 4:
+		ok = _swap_iso_tex(sp as Sprite3D, "medieval_house", 12.2)
+	if ok:
+		entry["aged_up"] = true
+
+func upgrade_courtyard_age2() -> void:
+	if not _iso_mode or _courtyard_aged:
 		return
-	var s3: Sprite3D = sp
-	s3.texture = tex
-	s3.pixel_size = 25.5 / maxf(float(tex.get_height()), 1.0)
-	s3.offset = Vector2(0.0, float(tex.get_height()) * 0.42)
-	entry["aged_up"] = true
+	for hsp in _iso_courtyard_houses:
+		if is_instance_valid(hsp):
+			_swap_iso_tex(hsp, "medieval_house", 12.4)
+	_courtyard_aged = true
+
+func step_ambient(delta: float) -> void:
+	for g in _harbor_gulls:
+		var gr: Node3D = g["node"]
+		var ang: float = float(g["ang"]) + float(g["spd"]) * delta
+		g["ang"] = ang
+		var cen: Vector2 = g["center"]
+		var rad: float = float(g["rad"])
+		var ph: float = float(g["phase"]) + ang * 9.0
+		gr.position = Vector3(cen.x + cos(ang) * rad, float(g["h"]) + sin(ph * 0.4) * 0.65, cen.y + sin(ang) * rad)
+		gr.rotation.y = -ang
+		var flap := sin(ph) * 0.32
+		(g["wl"] as MeshInstance3D).rotation.z = 0.14 + flap
+		(g["wr"] as MeshInstance3D).rotation.z = -0.14 - flap

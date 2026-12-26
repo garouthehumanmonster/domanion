@@ -1061,10 +1061,14 @@ func build_nature_and_courtyard(parent: Node3D, sim: DominionSimBridge, plaza_xz
 			n.add_child(make_ao_disc(float(item[5]), 0.02, 0.44))
 
 	if _iso_mode:
-		# Roman stone gate framing Rome's eastern road approach
+		# Fortified Roman stone wall perimeter + eastern gatehouse framing Rome's road approach
 		var gx := plaza_xz.x + 21.5
 		var gz := plaza_xz.y - 6.5
 		_spawn_iso_sprite(nat_root, "roman_wall_gate", Vector3(gx, sim.sample_height(gx, gz), gz), 14.2, 5.4)
+		for woff in [Vector2(15.2, -10.4), Vector2(27.8, -2.6), Vector2(3.5, -18.0)]:
+			var wx_w: float = plaza_xz.x + woff.x
+			var wz_w: float = plaza_xz.y + woff.y
+			_spawn_iso_sprite(nat_root, "roman_wall_seg", Vector3(wx_w, sim.sample_height(wx_w, wz_w), wz_w), 12.4, 4.4, true)
 	else:
 		# Small banner posts flanking the clash meadow approach for legacy 3D mode
 		for side_v in [-1.0, 1.0]:
@@ -1154,7 +1158,7 @@ func build_sim_building(parent: Node3D, type_id: int, owner_id: int, pos: Vector
 	hp_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hp_bar)
 
-	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc, "aged_up": false}
+	return {"root": root, "mesh": mesh_node, "hp_bar": hp_bar, "hp_mat": hp_mat, "base_scale": 1.0 if _iso_mode else sc, "aged_level": 0}
 
 func _swap_iso_tex(s3: Sprite3D, sprite_name: String, target_h: float) -> bool:
 	if not _iso_tex_cache.has(sprite_name):
@@ -1168,21 +1172,30 @@ func _swap_iso_tex(s3: Sprite3D, sprite_name: String, target_h: float) -> bool:
 	s3.offset = Vector2(0.0, float(tex.get_height()) * 0.42)
 	return true
 
-func upgrade_building_sprite(entry: Dictionary, type_id: int) -> void:
-	if not _iso_mode or bool(entry.get("aged_up", false)):
+func upgrade_building_sprite(entry: Dictionary, type_id: int, target_age: int = 1) -> void:
+	var want_lvl := clampi(target_age, 0, 2)
+	if not _iso_mode or want_lvl <= int(entry.get("aged_level", 0)):
 		return
 	var sp = entry.get("mesh", null)
 	if not (sp is Sprite3D):
 		return
 	var ok := false
-	if type_id == 0:
-		ok = _swap_iso_tex(sp as Sprite3D, "medieval_citadel", 25.5)
-	elif type_id == 7:
-		ok = _swap_iso_tex(sp as Sprite3D, "medieval_barracks", 17.2)
-	elif type_id == 4:
-		ok = _swap_iso_tex(sp as Sprite3D, "medieval_house", 12.2)
+	if want_lvl >= 2:
+		if type_id == 0:
+			ok = _swap_iso_tex(sp as Sprite3D, "age3_citadel", 27.5)
+		elif type_id == 7:
+			ok = _swap_iso_tex(sp as Sprite3D, "age3_barracks", 18.0)
+		elif type_id == 4:
+			ok = _swap_iso_tex(sp as Sprite3D, "medieval_house", 12.4)
+	else:
+		if type_id == 0:
+			ok = _swap_iso_tex(sp as Sprite3D, "medieval_citadel", 25.5)
+		elif type_id == 7:
+			ok = _swap_iso_tex(sp as Sprite3D, "medieval_barracks", 17.2)
+		elif type_id == 4:
+			ok = _swap_iso_tex(sp as Sprite3D, "medieval_house", 12.2)
 	if ok:
-		entry["aged_up"] = true
+		entry["aged_level"] = want_lvl
 
 func upgrade_courtyard_age2() -> void:
 	if not _iso_mode or _courtyard_aged:

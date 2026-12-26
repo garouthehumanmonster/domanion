@@ -219,9 +219,11 @@ func _ready() -> void:
 	unit_view.sync_units(self, sim, selected_handles, vfx, 0.016, sfx, fow_bytes, FOW_DIM)
 	unit_view.sync_projectiles(self, sim, vfx, 0.016, sfx)
 	var init_res := sim.get_player_resources(0)
-	last_known_age = maxi(int(init_res[8]), 1 if scene_mode == "age2" else 0)
+	var forced_age := 2 if scene_mode == "age3" else (1 if scene_mode == "age2" else 0)
+	last_known_age = maxi(int(init_res[8]), forced_age)
 	if last_known_age >= 1:
 		init_res[8] = last_known_age
+		unit_view.set_visual_age(last_known_age)
 		world_builder.upgrade_courtyard_age2()
 		_sync_buildings()
 	hud.update_resources(init_res, sim.get_player_econ_rates(0), int(sim.get_tick()))
@@ -622,8 +624,8 @@ func _sync_buildings() -> void:
 		if mnode != null:
 			var base_sc: float = float(entry["base_scale"])
 			var age_mul := 1.0
-			if owner_id == 0 and last_known_age >= 1 and (type_id == 0 or type_id == 4 or type_id == 7) and not bool(entry.get("aged_up", false)):
-				world_builder.upgrade_building_sprite(entry, type_id)
+			if owner_id == 0 and last_known_age >= 1 and (type_id == 0 or type_id == 4 or type_id == 7) and int(entry.get("aged_level", 0)) < mini(last_known_age, 2):
+				world_builder.upgrade_building_sprite(entry, type_id, last_known_age)
 			if owner_id == 0 and (type_id == 0 or type_id == 7 or type_id == 10):
 				age_mul = 1.0 + float(mini(last_known_age, 3)) * 0.06
 			var sy := (base_sc * age_mul) if completed != 0 else (base_sc * lerpf(0.25, 1.0, progress))
@@ -796,10 +798,11 @@ func _process(delta: float) -> void:
 	if cur_res[8] > last_known_age:
 		last_known_age = cur_res[8]
 		if last_known_age >= 1:
+			unit_view.set_visual_age(last_known_age)
 			world_builder.upgrade_courtyard_age2()
 		sfx.play_fanfare()
 		hud.show_toast("Reached Age %d!" % (last_known_age + 1), false)
-	if scene_mode == "age2" and cur_res[8] < last_known_age:
+	if (scene_mode == "age2" or scene_mode == "age3") and cur_res[8] < last_known_age:
 		cur_res[8] = last_known_age
 	hud.step_toast(delta)
 	hud.update_resources(cur_res, cur_rates, int(sim.get_tick()))

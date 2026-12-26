@@ -62,6 +62,7 @@ var _gold_trim_mat: StandardMaterial3D
 var _anim_frame_idx: int = 0
 var _iso_mode: bool = true
 var _iso_unit_tex: Dictionary = {}
+var _visual_age: int = 0
 
 func _init() -> void:
 	_iso_mode = not OS.get_cmdline_user_args().has("--legacy-3d")
@@ -69,10 +70,10 @@ func _init() -> void:
 	_scenes["horse"] = load(REAL_HORSE_PATH) as PackedScene
 	_boulder_scene = load("res://assets/kaykit/buildings/projectile_catapult.gltf") as PackedScene
 	if _iso_mode:
-		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult",
-			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue",
-			"unit_legionary_atk", "unit_legionary_walk", "unit_archer_atk", "unit_cavalry_atk", "unit_catapult_fire",
-			"unit_legionary_atk_blue", "unit_legionary_walk_blue", "unit_archer_atk_blue", "unit_cavalry_atk_blue", "unit_catapult_fire_blue"]:
+		for nm in ["unit_legionary", "unit_archer", "unit_cavalry", "unit_citizen", "unit_catapult", "unit_musketeer",
+			"unit_legionary_blue", "unit_archer_blue", "unit_cavalry_blue", "unit_citizen_blue", "unit_catapult_blue", "unit_musketeer_blue",
+			"unit_legionary_atk", "unit_legionary_walk", "unit_archer_atk", "unit_cavalry_atk", "unit_cavalry_gallop", "unit_catapult_fire",
+			"unit_legionary_atk_blue", "unit_legionary_walk_blue", "unit_archer_atk_blue", "unit_cavalry_atk_blue", "unit_cavalry_gallop_blue", "unit_catapult_fire_blue"]:
 			var p := "res://assets/iso_sprites/%s.png" % nm
 			if ResourceLoader.exists(p):
 				_iso_unit_tex[nm] = load(p)
@@ -334,6 +335,7 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	ao.material_override = _ao_mat
 	ao.position.y = 0.05
 	ao.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ao.visible = not _iso_mode
 	root.add_child(ao)
 
 	var ring := MeshInstance3D.new()
@@ -359,13 +361,12 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 	var ap: AnimationPlayer = null
 	var cat_arm: Node3D = null
 	var iso_sp: Sprite3D = null
+	var iso_atk_sp: Sprite3D = null
+	var iso_walk_sp: Sprite3D = null
 	var body_meshes: Array[MeshInstance3D] = []
 	var sc := 0.72
 
 	var base_tint := Color.WHITE
-	var idle_tex: Texture2D = null
-	var atk_tex_out: Texture2D = null
-	var walk_tex_out: Texture2D = null
 	if _iso_mode and (arch != 2 or _iso_unit_tex.has("unit_catapult")):
 		var base_n := "unit_legionary"
 		var uh := 4.4
@@ -376,40 +377,38 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 			base_n = "unit_cavalry"; uh = 5.9
 			ring.scale = Vector3(1.55, 0.35, 1.55); ao.scale = Vector3(1.75, 1.0, 1.75)
 		elif arch == 3 or arch == 13:
-			base_n = "unit_archer"; uh = 4.2
+			base_n = "unit_musketeer" if (_visual_age >= 2 and _iso_unit_tex.has("unit_musketeer")) else "unit_archer"
+			uh = 4.4 if base_n == "unit_musketeer" else 4.2
 		elif arch == 8:
 			base_n = "unit_citizen"; uh = 4.1
 		elif arch == 10:
 			base_n = "unit_legionary"; uh = 5.2
 			ring.scale = Vector3(1.30, 0.35, 1.30)
+		elif _visual_age >= 2 and arch == 0 and _iso_unit_tex.has("unit_musketeer"):
+			base_n = "unit_musketeer"; uh = 4.5
 		var key := base_n + ("_blue" if o == 1 else "")
 		var tex: Texture2D = _iso_unit_tex.get(key, _iso_unit_tex.get(base_n, null))
-		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_archer_atk" if (arch == 3 or arch == 13) else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) else "")))
+		var atk_base := "unit_catapult_fire" if arch == 2 else ("unit_cavalry_atk" if arch == 1 else ("unit_archer_atk" if (arch == 3 or arch == 13) and base_n != "unit_musketeer" else ("unit_legionary_atk" if (arch == 0 or arch == 10 or arch == 11) and base_n != "unit_musketeer" else "")))
 		var atk_key := (atk_base + ("_blue" if o == 1 else "")) if not atk_base.is_empty() else ""
 		var atk_tex: Texture2D = _iso_unit_tex.get(atk_key, _iso_unit_tex.get(atk_base, null)) if not atk_base.is_empty() else null
-		var walk_base := "unit_legionary_walk" if (arch == 0 or arch == 10 or arch == 11) else ""
+		var walk_base := "unit_cavalry_gallop" if arch == 1 else ("unit_legionary_walk" if (arch == 0 or arch == 10 or arch == 11) and base_n != "unit_musketeer" else "")
 		var walk_key := (walk_base + ("_blue" if o == 1 else "")) if not walk_base.is_empty() else ""
 		var walk_tex: Texture2D = _iso_unit_tex.get(walk_key, _iso_unit_tex.get(walk_base, null)) if not walk_base.is_empty() else null
-		iso_sp = Sprite3D.new()
-		idle_tex = tex
-		atk_tex_out = atk_tex
-		walk_tex_out = walk_tex
-		iso_sp.texture = tex
-		if tex != null:
-			iso_sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
-			iso_sp.offset = Vector2(0.0, float(tex.get_height()) * 0.44)
-		iso_sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		iso_sp.shaded = false
-		iso_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		iso_sp.alpha_scissor_threshold = 0.42
-		iso_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if o == 2:
 			base_tint = Color(0.84, 1.0, 0.84)
 		elif o == 3:
 			base_tint = Color(1.0, 0.95, 0.74)
-		iso_sp.modulate = base_tint
-		root.add_child(iso_sp)
-		model = iso_sp
+		var iso_holder := Node3D.new()
+		root.add_child(iso_holder)
+		iso_sp = _make_iso_pose_sprite(tex, uh, base_tint, true)
+		iso_holder.add_child(iso_sp)
+		if atk_tex != null:
+			iso_atk_sp = _make_iso_pose_sprite(atk_tex, uh, base_tint, false)
+			iso_holder.add_child(iso_atk_sp)
+		if walk_tex != null:
+			iso_walk_sp = _make_iso_pose_sprite(walk_tex, uh, base_tint, false)
+			iso_holder.add_child(iso_walk_sp)
+		model = iso_holder
 	elif arch == 2:
 		var cat_ps := load("res://assets/kaykit/buildings/%s/building_tower_catapult_%s.gltf" % [tdir, tdir]) as PackedScene
 		model = cat_ps.instantiate() as Node3D
@@ -575,11 +574,12 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"root": root,
 		"model": model,
 		"iso_sp": iso_sp,
+		"iso_atk_sp": iso_atk_sp,
+		"iso_walk_sp": iso_walk_sp,
+		"iso_pose": 0,
 		"base_tint": base_tint,
-		"idle_tex": idle_tex,
-		"atk_tex": atk_tex_out,
-		"walk_tex": walk_tex_out,
 		"was_lunge": false,
+		"last_hp_bar": 1.0,
 		"ap": ap,
 		"cur_anim": "HumanArmature|Idle_swordRight",
 		"hp_bar": hp_bar,
@@ -598,6 +598,52 @@ func _create_unit(parent: Node3D, handle: int, arch: int, owner_id: int) -> Dict
 		"flash_t": 0.0,
 		"last_pos": Vector3.ZERO,
 	}
+
+func _make_iso_pose_sprite(tex: Texture2D, uh: float, tint: Color, vis: bool) -> Sprite3D:
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	if tex != null:
+		sp.pixel_size = uh / maxf(float(tex.get_height()), 1.0)
+		sp.offset = Vector2(0.0, float(tex.get_height()) * 0.44)
+	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sp.shaded = false
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.alpha_scissor_threshold = 0.42
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.modulate = tint
+	sp.visible = vis
+	return sp
+
+func set_visual_age(age: int) -> void:
+	_visual_age = age
+	if not _iso_mode or age < 2 or not _iso_unit_tex.has("unit_musketeer"):
+		return
+	for h in _units:
+		var entry: Dictionary = _units[h]
+		var arch := int(entry.get("arch", -1))
+		if arch != 0 and arch != 3 and arch != 13:
+			continue
+		var sp: Sprite3D = entry.get("iso_sp", null)
+		if sp == null:
+			continue
+		var o := int(entry.get("owner", 0))
+		var mk := "unit_musketeer_blue" if o == 1 else "unit_musketeer"
+		var mtex: Texture2D = _iso_unit_tex.get(mk, _iso_unit_tex.get("unit_musketeer", null))
+		if mtex == null:
+			continue
+		sp.texture = mtex
+		sp.pixel_size = 4.5 / maxf(float(mtex.get_height()), 1.0)
+		sp.offset = Vector2(0.0, float(mtex.get_height()) * 0.44)
+		sp.visible = true
+		var asp: Sprite3D = entry.get("iso_atk_sp", null)
+		if asp != null:
+			asp.visible = false
+			entry["iso_atk_sp"] = null
+		var wsp: Sprite3D = entry.get("iso_walk_sp", null)
+		if wsp != null:
+			wsp.visible = false
+			entry["iso_walk_sp"] = null
+		entry["iso_pose"] = 0
 
 func _pick_anim(arch: int, clip: int) -> String:
 	match clip:
@@ -659,61 +705,65 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		if hp < prev_hp - 0.004:
 			entry["flash_t"] = 0.14
 			if vfx != null:
-				vfx.emit_sparks(pos + Vector3(0.0, 1.6, 0.0), 8)
+				vfx.emit_sparks(pos + Vector3(0.0, 1.6, 0.0), 4 if _iso_mode else 8)
 			if sfx != null:
 				sfx.play_world("clang", pos, 110)
 		entry["prev_hp"] = hp
 
 		var flash_t: float = float(entry["flash_t"])
 		var iso_sp: Sprite3D = entry.get("iso_sp", null)
+		var iso_atk_sp: Sprite3D = entry.get("iso_atk_sp", null)
+		var iso_walk_sp: Sprite3D = entry.get("iso_walk_sp", null)
 		if flash_t > 0.0:
 			flash_t = maxf(0.0, flash_t - delta)
 			entry["flash_t"] = flash_t
 			if iso_sp != null:
 				var bt: Color = entry.get("base_tint", Color.WHITE)
-				iso_sp.modulate = Color(2.0, 1.85, 1.45) if flash_t > 0.0 else bt
+				var mc := Color(2.0, 1.85, 1.45) if flash_t > 0.0 else bt
+				iso_sp.modulate = mc
+				if iso_atk_sp != null: iso_atk_sp.modulate = mc
+				if iso_walk_sp != null: iso_walk_sp.modulate = mc
 			else:
 				var overlay: Material = _flash_mat if flash_t > 0.0 else null
 				for mi in entry["body_meshes"]:
 					(mi as MeshInstance3D).material_overlay = overlay
 		if iso_sp != null:
-			iso_sp.flip_h = (sin(yaw - 0.28) < 0.0)
+			var holder: Node3D = entry["model"]
+			var flip := (sin(yaw - 0.28) < 0.0)
 			var tm := Time.get_ticks_msec() * 0.011 + float(h)
+			var want_pose := 0
 			if clip == 1:
-				var wtex: Texture2D = entry.get("walk_tex", null)
-				var itex_w: Texture2D = entry.get("idle_tex", null)
-				if wtex != null and itex_w != null:
-					var want_w := wtex if sin(tm) > 0.0 else itex_w
-					if iso_sp.texture != want_w:
-						iso_sp.texture = want_w
-				iso_sp.position.y = absf(sin(tm)) * 0.26
-				iso_sp.rotation.z = sin(tm) * 0.045
+				if iso_walk_sp != null and sin(tm) > 0.0:
+					want_pose = 1
+				holder.position.y = absf(sin(tm)) * 0.26
+				holder.rotation.z = sin(tm) * 0.045
 			elif clip == 2:
 				var lunge_v := sin(tm * 1.75)
 				var is_lunge := lunge_v > 0.12
-				var atex: Texture2D = entry.get("atk_tex", null)
-				var itex: Texture2D = entry.get("idle_tex", null)
-				if atex != null and itex != null:
-					var want_t := atex if is_lunge else itex
-					if iso_sp.texture != want_t:
-						iso_sp.texture = want_t
+				if iso_atk_sp != null and is_lunge:
+					want_pose = 2
 				if is_lunge and not bool(entry.get("was_lunge", false)):
-					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.30:
-						vfx.emit_slash(pos, iso_sp.flip_h)
+					if vfx != null and (arch == 0 or arch == 1 or arch == 10 or arch == 11) and randf() < 0.28:
+						vfx.emit_slash(pos, flip)
 				entry["was_lunge"] = is_lunge
 				if arch == 2:
-					iso_sp.position.y = 0.16 if is_lunge else 0.0
-					iso_sp.rotation.z = (0.09 if not iso_sp.flip_h else -0.09) if is_lunge else 0.0
+					holder.position.y = 0.16 if is_lunge else 0.0
+					holder.rotation.z = (0.09 if not flip else -0.09) if is_lunge else 0.0
 				else:
-					iso_sp.position.y = absf(lunge_v) * 0.14
-					iso_sp.rotation.z = (-0.14 if not iso_sp.flip_h else 0.14) * maxf(0.0, lunge_v)
+					holder.position.y = absf(lunge_v) * 0.14
+					holder.rotation.z = (-0.14 if not flip else 0.14) * maxf(0.0, lunge_v)
 			else:
-				var itex2: Texture2D = entry.get("idle_tex", null)
-				if itex2 != null and iso_sp.texture != itex2:
-					iso_sp.texture = itex2
 				entry["was_lunge"] = false
-				iso_sp.position.y = 0.0
-				iso_sp.rotation.z = 0.0
+				holder.position.y = 0.0
+				holder.rotation.z = 0.0
+			if int(entry["iso_pose"]) != want_pose:
+				entry["iso_pose"] = want_pose
+				iso_sp.visible = (want_pose == 0)
+				if iso_walk_sp != null: iso_walk_sp.visible = (want_pose == 1)
+				if iso_atk_sp != null: iso_atk_sp.visible = (want_pose == 2)
+			var active_sp: Sprite3D = iso_walk_sp if want_pose == 1 else (iso_atk_sp if want_pose == 2 else iso_sp)
+			if active_sp.flip_h != flip:
+				active_sp.flip_h = flip
 
 		var sel_ring: MeshInstance3D = entry["sel_ring"]
 		sel_ring.visible = selected.has(h)
@@ -721,7 +771,9 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 		var hp_bar: MeshInstance3D = entry["hp_bar"]
 		if hp < 0.985 and hp > 0.001:
 			hp_bar.visible = true
-			(entry["hp_mat"] as ShaderMaterial).set_shader_parameter("u_hp", hp)
+			if absf(hp - float(entry["last_hp_bar"])) > 0.004:
+				entry["last_hp_bar"] = hp
+				(entry["hp_mat"] as ShaderMaterial).set_shader_parameter("u_hp", hp)
 		else:
 			hp_bar.visible = false
 
@@ -773,6 +825,11 @@ func sync_units(parent: Node3D, sim: DominionSimBridge, selected: Dictionary, vf
 			var die_sp: Sprite3D = e.get("iso_sp", null)
 			var fall_dir := -1.0 if (die_sp != null and die_sp.flip_h) else 1.0
 			if die_sp != null:
+				die_sp.visible = true
+				var dasp: Sprite3D = e.get("iso_atk_sp", null)
+				if dasp != null: dasp.visible = false
+				var dwsp: Sprite3D = e.get("iso_walk_sp", null)
+				if dwsp != null: dwsp.visible = false
 				die_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 			_dying.append({"root": e["root"], "iso_sp": die_sp, "base_tint": e.get("base_tint", Color.WHITE), "fall_dir": fall_dir, "timer": 0.0, "base_y": (e["root"] as Node3D).position.y})
 

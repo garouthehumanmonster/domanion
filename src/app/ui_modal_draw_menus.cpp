@@ -413,7 +413,7 @@ void draw_saveload_modal(HudRenderer& hud_gfx,
 {
     hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     draw_aoe_panel(hud_gfx, saveload_lay.panel.x, saveload_lay.panel.y, saveload_lay.panel.w, saveload_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
-    draw_text_shadow(hud_gfx, saveload_lay.panel.x + 22.0f, saveload_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SAVE / LOAD MATCH (LZ4)");
+    draw_text_shadow(hud_gfx, saveload_lay.panel.x + 22.0f, saveload_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SAVE / LOAD MATCH  [ESC CLOSE]");
     draw_close_x_btn(hud_gfx, saveload_lay.close_x.x, saveload_lay.close_x.y, mouse_x, mouse_y);
     for (u32 si = 0u; si < 6u; ++si) {
         const auto& sr = saveload_lay.slots[si];
@@ -438,10 +438,6 @@ void draw_saveload_modal(HudRenderer& hud_gfx,
         draw_text_shadow(hud_gfx, sr.load_btn.x + 28.0f, sr.load_btn.y + 7.0f, 1.08f,
                          exists ? ui_theme::TEXT_PRI : ui_theme::TEXT_MUTED, "LOAD");
     }
-    const bool hcl = saveload_lay.close_btn.contains(mouse_x, mouse_y);
-    hud_gfx.panel(saveload_lay.close_btn.x, saveload_lay.close_btn.y, saveload_lay.close_btn.w, saveload_lay.close_btn.h,
-                  hcl ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f}, ui_theme::ACCENT, 1.5f);
-    draw_text_shadow(hud_gfx, saveload_lay.close_btn.x + 60.0f, saveload_lay.close_btn.y + 9.0f, 1.16f, ui_theme::TEXT_PRI, "CLOSE");
 }
 
 } // namespace ron::app

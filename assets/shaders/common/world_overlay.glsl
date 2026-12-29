@@ -103,44 +103,65 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     vec2 ba = textureLod(u_crater, (xz + uv_warp) * ov_p2.y, 0.0).ba;
     float plaza_w = ba.x;
     float farm_w  = ba.y;
+    // Lightweight 2-octave value noise for organic plaza/apron/farm feathering
+    vec2 p1 = xz * 0.18;
+    vec2 i1 = floor(p1); vec2 f1 = fract(p1); vec2 u1 = f1 * f1 * (3.0 - 2.0 * f1);
+    float n1 = mix(
+        mix(fract(sin(dot(i1 + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5453),
+            fract(sin(dot(i1 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), u1.x),
+        mix(fract(sin(dot(i1 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453),
+            fract(sin(dot(i1 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), u1.x),
+        u1.y);
+    vec2 p2 = xz * 0.62 + vec2(11.3, 7.1);
+    vec2 i2 = floor(p2); vec2 f2 = fract(p2); vec2 u2 = f2 * f2 * (3.0 - 2.0 * f2);
+    float n2 = mix(
+        mix(fract(sin(dot(i2 + vec2(0.0, 0.0), vec2(269.5, 183.3))) * 43758.5453),
+            fract(sin(dot(i2 + vec2(1.0, 0.0), vec2(269.5, 183.3))) * 43758.5453), u2.x),
+        mix(fract(sin(dot(i2 + vec2(0.0, 1.0), vec2(269.5, 183.3))) * 43758.5453),
+            fract(sin(dot(i2 + vec2(1.0, 1.0), vec2(269.5, 183.3))) * 43758.5453), u2.x),
+        u2.y);
+    float edge_n = n1 * 0.68 + n2 * 0.32;
+
     if (plaza_w > 0.01) {
-        // Authentic ~0.52m Roman flagstones & worn packed-earth approach roads
-        vec2 st = xz * 1.90;
+        // Noise-feathered 3-zone RoN:EE plaza: warm stone cobble -> ochre dirt apron -> grass fringe
+        float pw_jit = clamp(plaza_w + (edge_n - 0.5) * 0.30, 0.0, 1.0);
+        vec2 st = xz * 0.54;
         vec2 id = floor(st);
         float row_off = fract(id.y * 0.5) * 0.5;
         vec2 cell_id = floor(vec2(st.x + row_off, st.y));
         vec2 brick = fract(vec2(st.x + row_off, st.y));
-        float grout = smoothstep(0.04, 0.12, brick.x) * smoothstep(0.04, 0.12, 1.0 - brick.x)
-                    * smoothstep(0.05, 0.14, brick.y) * smoothstep(0.05, 0.14, 1.0 - brick.y);
-        float bevel = smoothstep(0.08, 0.24, brick.x) * smoothstep(0.08, 0.24, 1.0 - brick.x)
-                    * smoothstep(0.09, 0.26, brick.y) * smoothstep(0.09, 0.26, 1.0 - brick.y);
+        float grout = smoothstep(0.05, 0.14, brick.x) * smoothstep(0.05, 0.14, 1.0 - brick.x)
+                    * smoothstep(0.06, 0.16, brick.y) * smoothstep(0.06, 0.16, 1.0 - brick.y);
+        float bevel = smoothstep(0.10, 0.26, brick.x) * smoothstep(0.10, 0.26, 1.0 - brick.x)
+                    * smoothstep(0.10, 0.26, brick.y) * smoothstep(0.10, 0.26, 1.0 - brick.y);
         float tone = fract(sin(dot(cell_id, vec2(127.1, 311.7))) * 43758.5453);
-        float pebble = fract(sin(dot(floor(xz * 2.1), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 cobble = mix(vec3(0.27, 0.25, 0.21), vec3(0.40, 0.37, 0.31), tone) * (0.94 + 0.10 * bevel);
-        vec3 mortar = vec3(0.17, 0.16, 0.13);
-        vec3 paved  = mix(mortar, cobble, grout * 0.72 + 0.28);
+        float pebble = fract(sin(dot(floor(xz * 2.4), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 cobble = mix(vec3(0.28, 0.24, 0.19), vec3(0.49, 0.43, 0.33), tone) * (0.88 + 0.20 * bevel);
+        vec3 mortar = vec3(0.13, 0.10, 0.072);
+        vec3 paved  = mix(mortar, cobble, grout);
 
-        // Worn dirt trade/approach road with subtle wheel tracks and packed gravel grain
-        float rut = 0.5 + 0.5 * sin(xz.x * 0.55 + xz.y * 0.55 + sin(xz.x * 0.12) * 1.4);
-        vec3 dirt_base = mix(vec3(0.24, 0.19, 0.12), vec3(0.34, 0.27, 0.17), pebble * 0.45 + 0.30);
-        vec3 dirt = mix(dirt_base, dirt_base * 0.82, smoothstep(0.65, 0.95, rut) * 0.38);
+        // Warm ochre Mediterranean packed-earth apron & worn footpaths
+        float rut = 0.5 + 0.5 * sin(xz.x * 0.52 + xz.y * 0.52 + n1 * 2.4);
+        vec3 dirt_base = mix(vec3(0.24, 0.175, 0.098), vec3(0.36, 0.275, 0.155), pebble * 0.45 + n2 * 0.40);
+        vec3 dirt = mix(dirt_base, dirt_base * 0.76, smoothstep(0.62, 0.94, rut) * 0.42);
 
-        float edge_jit = fract(sin(dot(floor(xz * 0.65), vec2(41.1, 289.7))) * 43758.5453) * 0.14;
-        float soft_w   = smoothstep(0.18, 0.78, plaza_w - edge_jit);
-        vec3 road_col  = mix(dirt, paved, smoothstep(0.45, 0.82, plaza_w));
-        a = mix(a, road_col, clamp(soft_w * 0.88, 0.0, 0.88));
+        float cobble_mask = smoothstep(0.56, 0.82, pw_jit);
+        float apron_mask  = smoothstep(0.10, 0.42, pw_jit);
+        vec3 road_col = mix(dirt, paved, cobble_mask);
+        a = mix(a, road_col, clamp(apron_mask * 0.92, 0.0, 0.92));
     }
     if (farm_w > 0.01) {
-        // Sharp golden furrowed wheat fields & rich tilled loam around Farms
-        float sway = 0.08 * sin(xz.y * 0.45 + ov_p2.w * 1.8);
-        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 1.75 + 0.22 * sin(xz.y * 0.28));
-        float stalk = fract(sin(dot(floor(xz * 3.2), vec2(91.7, 217.3))) * 43758.5453);
-        vec3 soil_dark  = vec3(0.10, 0.068, 0.036);
-        vec3 wheat_deep = vec3(0.46, 0.33, 0.085);
-        vec3 wheat_gold = vec3(0.64, 0.49, 0.14);
-        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.45 + 0.55 * stalk);
-        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.20, 0.78, furrow));
-        a = mix(a, farm_col, clamp(farm_w * 0.94, 0.0, 0.94));
+        // Noise-feathered golden furrowed wheat plots (matching ron_ee_7_romans / 9_indians)
+        float fw_jit = clamp(farm_w + (edge_n - 0.5) * 0.22, 0.0, 1.0);
+        float sway = 0.07 * sin(xz.y * 0.45 + ov_p2.w * 1.8);
+        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 1.85 + 0.20 * sin(xz.y * 0.30));
+        float stalk = fract(sin(dot(floor(xz * 3.4), vec2(91.7, 217.3))) * 43758.5453);
+        vec3 soil_dark  = vec3(0.13, 0.088, 0.044);
+        vec3 wheat_deep = vec3(0.48, 0.34, 0.088);
+        vec3 wheat_gold = vec3(0.68, 0.52, 0.145);
+        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.40 + 0.60 * stalk);
+        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.22, 0.78, furrow));
+        a = mix(a, farm_col, clamp(smoothstep(0.12, 0.48, fw_jit) * 0.94, 0.0, 0.94));
     }
     return a;
 }

@@ -327,7 +327,7 @@ UiClickOutcome handle_ui_mouse_down(
 
     // 10. Save/Load modal
     if (ui_state.is_modal(OverlayModal::SaveLoad)) {
-        if (ctx.saveload_lay.close_x.contains(mx, my) || ctx.saveload_lay.close_btn.contains(mx, my)) {
+        if (ctx.saveload_lay.close_x.contains(mx, my)) {
             ui_state.close_modal();
         } else {
             for (u32 si = 0u; si < 6u; ++si) {

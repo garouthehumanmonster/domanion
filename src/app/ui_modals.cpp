@@ -74,9 +74,9 @@ SettingsModalLayout compute_settings_modal_layout(int win_w, int win_h) noexcept
 
 SaveLoadModalLayout compute_saveload_modal_layout(int win_w, int win_h) noexcept {
     SaveLoadModalLayout l{};
-    l.panel     = centered_panel(win_w, win_h, 520.0f, 380.0f);
+    l.panel     = centered_panel(win_w, win_h, 520.0f, 334.0f);
     l.close_x   = UiRect{ l.panel.x + l.panel.w - 36.0f, l.panel.y + 10.0f, 26.0f, 24.0f };
-    l.close_btn = UiRect{ l.panel.x + 170.0f, l.panel.y + l.panel.h - 46.0f, 180.0f, 32.0f };
+    l.close_btn = UiRect{};
     for (u32 si = 0u; si < 6u; ++si) {
         const float ry = l.panel.y + 66.0f + static_cast<float>(si) * 42.0f;
         l.slots[si].row_y    = ry;

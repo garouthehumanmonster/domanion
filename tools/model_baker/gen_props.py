@@ -33,25 +33,53 @@ def make_prop(id_str: str, target_dim: float) -> Model:
         p_foliage = rig.add_part("foliage", (0.0, 4.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        # Sturdy tapered trunk + 5-lobe lush broad-crowned oak canopy
-        parts.append(P(cylinder, 0.62, 0.34, 4.6, part=p_main, at=(0.0, 2.3, 0.0), trim="wood_log", keep=True, name="trunk"))
-        parts.append(P(sphere, 2.85, part=p_foliage, at=(0.0, 6.1, 0.0), trim="foliage_leaf", keep=True, name="canopy"))
-        parts.append(P(sphere, 2.15, part=p_foliage, at=(1.55, 5.2, 0.95), trim="foliage_leaf", keep=False, name="canopy2"))
-        parts.append(P(sphere, 2.05, part=p_foliage, at=(-1.45, 5.3, -0.85), trim="foliage_leaf", keep=False, name="canopy3"))
-        parts.append(P(sphere, 1.85, part=p_foliage, at=(-0.75, 6.5, 1.35), trim="foliage_leaf", keep=False, name="canopy4"))
-        parts.append(P(sphere, 1.80, part=p_foliage, at=(1.05, 6.3, -1.25), trim="foliage_leaf", keep=False, name="canopy5"))
+        # Flared root trunk + 2 angled primary boughs + 7 organic jittered broadleaf clusters
+        parts.append(P(cylinder, 0.82, 0.50, 1.3, part=p_main, at=(0.0, 0.65, 0.0), trim="wood_log", keep=True, name="root_flare"))
+        parts.append(P(cylinder, 0.52, 0.28, 4.2, part=p_main, at=(0.08, 2.7, -0.05), rot=(2.5, 0.0, -3.0), trim="wood_log", keep=True, name="trunk"))
+        parts.append(P(cylinder, 0.26, 0.14, 2.4, part=p_main, at=(0.85, 4.4, 0.45), rot=(18.0, 28.0, -32.0), trim="wood_log", keep=False, name="bough_a"))
+        parts.append(P(cylinder, 0.24, 0.13, 2.2, part=p_main, at=(-0.78, 4.3, -0.50), rot=(-16.0, -35.0, 30.0), trim="wood_log", keep=False, name="bough_b"))
+
+        def make_crown_lobe(rad: float, squash_y: float, seed_v: int):
+            def _fn(lod: int) -> Piece:
+                sub_lod = min(lod + 1, len(params.SPHERE_SEGS) - 1)
+                base = sphere(rad, lod=sub_lod, flat=True, jitter=(0.20, seed_v))
+                pos = base.pos.copy()
+                pos[:, 1] *= squash_y
+                return Piece(pos, base.nrm.copy(), base.uv.copy(), base.tris.copy())
+            return _fn
+
+        lobes = [
+            (2.55, 0.72, 101, (0.0,  6.4,  0.0),  True,  "canopy_core"),
+            (2.05, 0.68, 202, (1.65, 5.4,  0.95), False, "canopy_e"),
+            (1.95, 0.70, 303, (-1.55,5.5, -0.90), False, "canopy_w"),
+            (1.80, 0.74, 404, (-0.80,6.8,  1.35), False, "canopy_n"),
+            (1.75, 0.74, 505, (1.10, 6.6, -1.25), False, "canopy_s"),
+            (1.45, 0.66, 606, (0.25, 7.6,  0.20), False, "canopy_top"),
+            (1.40, 0.64, 707, (-1.15,4.9,  1.05), False, "canopy_low"),
+        ]
+        for rad, sy, sd, pos_xyz, kp, nm in lobes:
+            parts.append(Part(part=p_foliage, make=make_crown_lobe(rad, sy, sd),
+                              pos=pos_xyz, rot_deg=(0.0, 0.0, 0.0), mirror_z=False,
+                              trim="foliage_leaf", keep=kp, name=nm))
 
     elif id_str == "prop_tree_pine":
         p_foliage = rig.add_part("foliage", (0.0, 3.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        # Tapered trunk + 5-tier evergreen pine spire
-        parts.append(P(cylinder, 0.48, 0.22, 6.4, part=p_main, at=(0.0, 3.2, 0.0), trim="wood_log", keep=True, name="trunk"))
-        parts.append(P(cylinder, 3.45, 0.0, 3.2, part=p_foliage, at=(0.0, 4.1, 0.0), trim="foliage_leaf", keep=True, name="cone1"))
-        parts.append(P(cylinder, 2.85, 0.0, 3.0, part=p_foliage, at=(0.0, 5.8, 0.0), trim="foliage_leaf", keep=True, name="cone2"))
-        parts.append(P(cylinder, 2.25, 0.0, 2.8, part=p_foliage, at=(0.0, 7.4, 0.0), trim="foliage_leaf", keep=True, name="cone3"))
-        parts.append(P(cylinder, 1.65, 0.0, 2.5, part=p_foliage, at=(0.0, 8.9, 0.0), trim="foliage_leaf", keep=False, name="cone4"))
-        parts.append(P(cylinder, 1.05, 0.0, 2.2, part=p_foliage, at=(0.0, 10.3, 0.0), trim="foliage_leaf", keep=False, name="cone5"))
+        # Tapered alpine trunk + 6 staggered asymmetric conifer bough tiers
+        parts.append(P(cylinder, 0.56, 0.36, 1.2, part=p_main, at=(0.0, 0.6, 0.0), trim="bark", keep=True, name="root"))
+        parts.append(P(cylinder, 0.42, 0.16, 7.2, part=p_main, at=(0.0, 4.1, 0.0), trim="bark", keep=True, name="trunk"))
+        tiers = [
+            (3.40, 0.35, 2.7, ( 0.10, 3.6, -0.08), ( 2.0,  15.0, -2.0), True,  "tier1"),
+            (2.90, 0.28, 2.6, (-0.12, 5.1,  0.10), (-2.5,  72.0,  2.0), True,  "tier2"),
+            (2.38, 0.22, 2.5, ( 0.08, 6.5,  0.09), ( 1.8, 138.0, -1.5), True,  "tier3"),
+            (1.86, 0.16, 2.3, (-0.07, 7.9, -0.08), (-2.0, 205.0,  1.8), False, "tier4"),
+            (1.32, 0.10, 2.1, ( 0.05, 9.2,  0.04), ( 1.5, 268.0, -1.2), False, "tier5"),
+            (0.82, 0.00, 1.9, ( 0.00,10.4,  0.00), ( 0.0, 320.0,  0.0), False, "spire"),
+        ]
+        for rb, rt, hh, pos_xyz, rot_xyz, kp, nm in tiers:
+            parts.append(P(cylinder, rb, rt, hh, part=p_foliage, at=pos_xyz, rot=rot_xyz,
+                           trim="foliage_leaf", keep=kp, name=nm))
 
     elif id_str == "prop_tree_palm":
         p_foliage = rig.add_part("foliage", (0.5, 8.5, 0.0), parent=p_main)

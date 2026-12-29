@@ -24,7 +24,13 @@ void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& s
         const auto& rb = snap.buildings[b];
         const auto bt = static_cast<BuildingType>(rb.type_id);
         if (bt == BuildingType::CityCenter) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 30.0f, 0.94f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 26.0f, 0.92f);
+            const float f1x = rb.x - 28.0f, f1z = rb.z + 18.0f;
+            const float f2x = rb.x + 26.0f, f2z = rb.z + 20.0f;
+            overlays.stamp_farm_plot(f1x, f1z, 13.0f, 0.90f);
+            overlays.stamp_farm_plot(f2x, f2z, 12.0f, 0.88f);
+            overlays.stamp_road_segment(rb.x, rb.z, f1x, f1z, 3.8f, 0.50f);
+            overlays.stamp_road_segment(rb.x, rb.z, f2x, f2z, 3.8f, 0.50f);
         } else if (bt == BuildingType::Market) {
             overlays.stamp_city_plaza(rb.x, rb.z, 18.0f, 0.88f);
         } else if (bt == BuildingType::Farm) {
@@ -269,8 +275,9 @@ void populate_scene_feed(
                 const float tx = rn.x + std::cos(ang) * ring;
                 const float tz = rn.z + std::sin(ang) * ring;
                 if (near_city_plaza(tx, tz) || near_active_unit(tx, tz)) continue;
-                const u32 tree_mid = ((ht >> 16) & 1u) ? 55u : 54u;
-                const float tsc = 0.78f + static_cast<float>((ht >> 20) & 255u) * (0.44f / 255.0f);
+                const u32 tree_mid = ((t % 3u) == 0u) ? 54u : 55u;
+                const float h01 = static_cast<float>((ht >> 20) & 255u) / 255.0f;
+                const float tsc = 0.90f + 0.52f * h01;
                 const float tyaw = static_cast<float>((ht >> 12) & 255u) * (6.28318f / 255.0f);
                 push_prop(tree_mid, tx, tz, tsc, tyaw);
             }

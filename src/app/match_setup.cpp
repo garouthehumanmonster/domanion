@@ -175,6 +175,44 @@ void populate_world_props(
             rp.model_id = 57u;
             out_props.push_back(rp);
         }
+        // Inner-ring city storytelling: bush clusters & paired garden boulders (22..36 m)
+        for (int sc = 0; sc < 14; ++sc) {
+            const float ang = (static_cast<float>(sc) / 14.0f) * 6.28318f + (rand_f() - 0.5f) * 0.25f;
+            const float rad = 22.0f + rand_f() * 14.0f;
+            const float sx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float sz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            if (in_skirmish_zone(sx, sz)) continue;
+            const float sh = sampler.height_m(sx, sz);
+            if (sh < 2.2f || sh > 195.0f) continue;
+            WorldProp sp{};
+            sp.x = sx; sp.y = sh; sp.z = sz;
+            sp.scale = 0.85f + rand_f() * 0.65f;
+            sp.yaw = rand_f() * 6.28318f;
+            sp.model_id = 58u;
+            out_props.push_back(sp);
+        }
+        for (int rc = 0; rc < 6; ++rc) {
+            const float ang = (static_cast<float>(rc) / 6.0f) * 6.28318f + 0.42f + (rand_f() - 0.5f) * 0.30f;
+            const float rad = 28.0f + rand_f() * 16.0f;
+            const float rx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
+            const float rz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
+            if (in_skirmish_zone(rx, rz)) continue;
+            const float rh = sampler.height_m(rx, rz);
+            if (rh < 2.2f || rh > 215.0f) continue;
+            for (int sub = 0; sub < 3; ++sub) {
+                const float ox = (sub == 0) ? 0.0f : ((sub == 1 ? 1.8f : -1.5f) + (rand_f() - 0.5f) * 0.8f);
+                const float oz = (sub == 0) ? 0.0f : ((sub == 1 ? 1.2f : -1.6f) + (rand_f() - 0.5f) * 0.8f);
+                const float px = std::clamp(rx + ox, 64.0f, 4030.0f);
+                const float pz = std::clamp(rz + oz, 64.0f, 4030.0f);
+                if (in_skirmish_zone(px, pz)) continue;
+                WorldProp rp{};
+                rp.x = px; rp.y = sampler.height_m(px, pz); rp.z = pz;
+                rp.scale = (sub == 0) ? (0.88f + rand_f() * 0.38f) : (0.42f + rand_f() * 0.30f);
+                rp.yaw = rand_f() * 6.28318f;
+                rp.model_id = 57u;
+                out_props.push_back(rp);
+            }
+        }
     }
 
     // 2. 220 dense oak & pine continent groves (~2,300+ trees & undergrowth bushes)
@@ -361,6 +399,7 @@ bool setup_skirmish_match(
         // Step 4: Asymmetric Nation starting bonuses
         const int nid = (player_nation + p) % K_NUM_NATIONS;
         auto& econ = world.state().players[p];
+        econ.nation_id = static_cast<u8>(nid);
         if (nid == 0) { // ROMANS: +150 FD/TM, +1 Infantry
             econ.stockpile.milli[0] += 150LL * ECON_MILLI_UNIT;
             econ.stockpile.milli[1] += 150LL * ECON_MILLI_UNIT;

@@ -116,8 +116,9 @@ void draw_tech_modal(HudRenderer& hud_gfx,
     for (u32 ft = 0u; ft < 4u; ++ft) {
         draw_tech_tile(static_cast<u8>(16u + ft), tech_lay.future_cells[ft], true, future_col);
     }
-    hud_gfx.rect(tech_lay.panel.x + 16.0f, tech_lay.panel.y + 488.0f, tech_lay.panel.w - 32.0f, 1.0f, ui_theme::BORDER);
-    draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 498.0f, 1.12f, ui_theme::ACCENT,
+    hud_gfx.rect(tech_lay.panel.x + 14.0f, tech_lay.panel.y + 482.0f, tech_lay.panel.w - 28.0f, 2.0f, ui_theme::ACCENT_DIM);
+    hud_gfx.rect(tech_lay.panel.x + 14.0f, tech_lay.panel.y + 486.0f, tech_lay.panel.w - 28.0f, 24.0f, ui_theme::CANVAS);
+    draw_text_shadow(hud_gfx, tech_lay.panel.x + 20.0f, tech_lay.panel.y + 492.0f, 1.12f, ui_theme::ACCENT,
                      "BUILDING INTERNAL UPGRADES (GRANARY / LUMBER MILL / SMELTER / REFINERY)");
     for (u32 bt = 0u; bt < 4u; ++bt) {
         draw_tech_tile(static_cast<u8>(20u + bt), tech_lay.internal_cells[bt], false, ui_theme::ACCENT);
@@ -223,15 +224,15 @@ void draw_diplo_modal(HudRenderer& hud_gfx,
                       K_GOV_NAMES[snap.player_government[p] % 7u]);
         const Vec4 rcol = (p == 0u) ? Vec4{0.48f, 0.95f, 0.56f, 1.0f}
                         : (dip == 0u ? Vec4{1.0f, 0.48f, 0.42f, 1.0f} : Vec4{0.55f, 0.88f, 1.0f, 1.0f});
-        float dtx = diplo_lay.panel.x + 22.0f;
+        float dtx = diplo_lay.panel.x + 28.0f;
         if (p > 0u && hud_gfx.has_art_icons()) {
             const u32 dcell = (dip == 2u) ? render::HudArtCell::DiploAlliance
                             : (dip == 1u ? render::HudArtCell::DiploPeace : render::HudArtCell::DiploWar);
-            hud_gfx.art_icon(diplo_lay.panel.x + 20.0f, dr.row_y + 4.0f, 24.0f, dcell);
-            dtx += 30.0f;
+            hud_gfx.art_icon(diplo_lay.panel.x + 24.0f, dr.row_y + 7.0f, 22.0f, dcell);
+            dtx = diplo_lay.panel.x + 54.0f;
         }
-        draw_text_shadow(hud_gfx, dtx, dr.row_y + 2.0f, 1.12f, rcol, row1);
-        draw_text_shadow(hud_gfx, diplo_lay.panel.x + 22.0f, dr.row_y + 20.0f, 1.00f, Vec4{0.76f, 0.82f, 0.90f, 0.95f}, row2);
+        draw_text_shadow(hud_gfx, dtx, dr.row_y + 3.0f, 1.12f, rcol, row1);
+        draw_text_shadow(hud_gfx, dtx, dr.row_y + 22.0f, 0.98f, Vec4{0.76f, 0.82f, 0.90f, 0.95f}, row2);
 
         if (p > 0u) {
             auto mk_btn = [&](const UiRect& r, const char* lbl, bool active, bool en, bool acc, Vec4 acc_col) {
@@ -260,7 +261,7 @@ void draw_senate_modal(HudRenderer& hud_gfx,
     hud_gfx.rect(0.0f, TOP_BAR_HEIGHT, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_HEIGHT, Vec4{0.02f, 0.03f, 0.05f, 0.54f});
     draw_aoe_panel(hud_gfx, senate_lay.panel.x, senate_lay.panel.y, senate_lay.panel.w, senate_lay.panel.h, Vec4{0.85f, 0.72f, 0.36f, 0.96f}, Vec4{0.05f, 0.07f, 0.12f, 0.96f});
     draw_text_shadow(hud_gfx, senate_lay.panel.x + 18.0f, senate_lay.panel.y + 14.0f, 1.6f, Vec4{0.98f, 0.90f, 0.42f, 1.0f},
-                     "SENATE GOVERNMENT COUNCIL  [1..6 OR CLICK - F4 CLOSE]");
+                     "SENATE GOVERNMENT COUNCIL  [1..6 OR CLICK - F4 / ESC CLOSE]");
     draw_close_x_btn(hud_gfx, senate_lay.close_x.x, senate_lay.close_x.y, mouse_x, mouse_y);
 
     struct GovCardInfo { GovernmentType gov; const char* name; const char* hk; const char* desc; };
@@ -295,7 +296,7 @@ void draw_senate_modal(HudRenderer& hud_gfx,
             draw_text_shadow(hud_gfx, cr.x + 44.0f, cr.y + 10.0f, 1.30f,
                              is_active ? Vec4{0.58f, 1.0f, 0.68f, 1.0f} : Vec4{0.98f, 0.94f, 0.80f, 1.0f},
                              gc.name);
-            draw_text_shadow(hud_gfx, cr.x + 10.0f, cr.y + 38.0f, 0.96f, Vec4{0.82f, 0.86f, 0.92f, 0.95f}, gc.desc);
+            draw_text_shadow(hud_gfx, cr.x + 14.0f, cr.y + 42.0f, 0.94f, Vec4{0.82f, 0.86f, 0.92f, 0.95f}, gc.desc);
             if (is_active) {
                 draw_text_shadow(hud_gfx, cr.x + cr.w - 92.0f, cr.y + 12.0f, 1.02f, Vec4{0.44f, 0.98f, 0.56f, 1.0f}, "ACTIVE");
             }
@@ -322,7 +323,7 @@ void draw_senate_modal(HudRenderer& hud_gfx,
     HudButtonDesc bsen{};
     bsen.x = senate_lay.build_senate_btn.x; bsen.y = senate_lay.build_senate_btn.y;
     bsen.w = senate_lay.build_senate_btn.w; bsen.h = senate_lay.build_senate_btn.h;
-    bsen.label = "BUILD SENATE"; bsen.icon_idx = 29u;
+    bsen.label = "BUILD SENATE"; bsen.icon_idx = 0xFFFFFFFFu;
     bsen.enabled = true; bsen.accent = true;
     bsen.hovered = senate_lay.build_senate_btn.contains(mouse_x, mouse_y);
     hud_gfx.draw_button(bsen);

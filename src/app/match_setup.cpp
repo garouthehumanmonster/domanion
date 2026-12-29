@@ -216,11 +216,11 @@ void populate_world_props(
         // Deterministic RoN:EE opening-frame framing vignettes (tight inside 68m camera frustum)
         struct FrameProp { float dx; float dz; float sc; float yaw; u32 mid; };
         static const FrameProp K_CITY_VIGNETTE[] = {
-            { -21.5f, -15.0f, 1.05f, 0.4f, 54u },
-            { -26.5f, -11.0f, 0.92f, 2.2f, 54u },
-            { -29.5f, -15.5f, 0.88f, 4.1f, 55u },
-            { -18.5f, -12.5f, 1.12f, 1.3f, 58u },
-            { -23.5f, -13.8f, 0.96f, 3.6f, 58u },
+            { -26.0f, -15.5f, 1.04f, 0.4f, 54u },
+            { -30.5f, -11.5f, 0.94f, 2.2f, 54u },
+            { -33.0f, -16.0f, 0.88f, 4.1f, 55u },
+            { -23.0f, -13.0f, 1.08f, 1.3f, 58u },
+            { -27.5f, -14.2f, 0.94f, 3.6f, 58u },
             { -15.8f, -15.8f, 0.72f, 0.9f, 57u },
             { -14.2f, -15.0f, 0.44f, 2.7f, 57u },
             {  17.5f, -19.0f, 1.00f, 1.6f, 54u },

@@ -222,6 +222,7 @@ u32 command_action_art_cell(bridge::CommandCardAction act) noexcept {
         case A::RepairBuilding:     return C::CmdArmedMilitia;
         case A::BuildBarracks:      return C::TechMilitary;
         case A::UpgradeCity:        return C::TechCivic;
+        case A::ToggleCitizenPage:  return C::TechMilitary;
         case A::SetRallyPoint:      return C::CmdAttackMove;
         default:                    return 0xFFFFFFFFu;
     }

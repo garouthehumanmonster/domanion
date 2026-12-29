@@ -68,16 +68,16 @@ void main() {
         albedo = clamp(mix(vec3(luma_a), albedo, is_team_cloth ? 1.16 : 1.06), vec3(0.02), vec3(1.0));
     } else if (is_foliage) {
         albedo = mix(albedo, vec3(0.22, 0.31, 0.075), 0.34);
-        vec2 tree_cell = floor(v_world_pos.xz * 0.085);
+        vec2 tree_cell = floor(v_world_pos.xz * 0.16);
         float tree_h = fract(sin(dot(tree_cell, vec2(127.1, 311.7))) * 43758.5453);
-        float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 0.9), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 canopy_tint = vec3(1.06, 1.04, 0.84);
+        float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 1.1), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 canopy_tint = vec3(1.04, 1.02, 0.82);
         if (tree_h > 0.72) {
-            canopy_tint = vec3(1.38, 1.02, 0.42);
-        } else if (tree_h > 0.54) {
-            canopy_tint = vec3(1.22, 0.84, 0.44);
-        } else if (tree_h < 0.22) {
-            canopy_tint = vec3(0.86, 0.98, 0.76);
+            canopy_tint = vec3(1.48, 0.96, 0.34);
+        } else if (tree_h > 0.50) {
+            canopy_tint = vec3(1.32, 0.76, 0.36);
+        } else if (tree_h < 0.24) {
+            canopy_tint = vec3(0.84, 0.96, 0.74);
         }
         albedo *= mix(canopy_tint, canopy_tint * 1.12, leaf_dap * 0.35);
         albedo = clamp(mix(vec3(luma_a), albedo, 1.10), vec3(0.015), vec3(1.0));

@@ -26,9 +26,9 @@ void main() {
     vec3 col = texelFetch(u_minimap_base, coord, 0).rgb;
     col = ovl_territory(col, xz, 800.0);
     int mm_owner = min(int(texelFetch(u_territory_owner, coord, 0).r * 255.0 + 0.5), 15);
-    if (mm_owner > 0) {
-        vec3 mm_oc = (mm_owner == 1) ? vec3(0.76, 0.14, 0.14) : ov_owner_color[mm_owner].rgb;
-        col = mix(col, mm_oc, 0.24);
+    if (ov_p0.x > 0.5 && mm_owner > 0) {
+        vec3 mm_oc = (mm_owner == 1) ? vec3(0.72, 0.10, 0.10) : ov_owner_color[mm_owner].rgb;
+        col = mix(col, mm_oc, 0.42);
     }
     if (mm_p.x > 0.5) {
         vec2 f = texture(u_fog, xz * ov_p2.y).rg;

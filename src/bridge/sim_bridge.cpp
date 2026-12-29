@@ -770,24 +770,22 @@ u32 SimBridge::translate_events_to_vfx(
                 break;
             }
             case SimEventType::WeaponFired: {
-                // Muzzle flash (additive)
+                const bool gun = (mag > 1.25f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1], ev.pos[2],
-                    0.0f, 0.4f, 0.0f,
-                    0.18f,
-                    3.2f, 2.1f, 0.6f, 1.0f,
-                    0.5f * mag, 1.2f * mag,
-                    0.0f, render::VFX_EFF_MUZZLE_FLASH, 1u, 1u);
+                    ev.pos[0], ev.pos[1], ev.pos[2], 0.0f, gun ? 0.4f : 0.7f, 0.0f, gun ? 0.18f : 0.34f,
+                    gun ? 3.2f : 0.74f, gun ? 2.1f : 0.68f, gun ? 0.6f : 0.54f, gun ? 1.0f : 0.30f,
+                    gun ? (0.5f * mag) : 0.28f, gun ? (1.2f * mag) : 0.75f,
+                    0.0f, gun ? render::VFX_EFF_MUZZLE_FLASH : render::VFX_EFF_SMOKE_PUFF, gun ? 1u : 0u, gun ? 1u : 0u);
                 break;
             }
             case SimEventType::HitImpact: {
                 const bool heavy = (mag > 1.25f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1] + 0.35f, ev.pos[2], 0.0f, heavy ? 4.2f : 1.3f, 0.0f,
-                    heavy ? 0.32f : 0.65f,
-                    heavy ? 2.8f : 0.56f, heavy ? 2.0f : 0.48f, heavy ? 0.75f : 0.36f, heavy ? 0.90f : 0.44f,
-                    heavy ? (0.35f * mag) : 0.65f, heavy ? (0.85f * mag) : 2.15f,
-                    heavy ? -9.8f : 0.25f, heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, heavy ? 1u : 0u, 0u);
+                    ev.pos[0], ev.pos[1] + 0.45f, ev.pos[2], 0.0f, heavy ? 4.2f : 1.9f, 0.0f,
+                    heavy ? 0.32f : 0.95f,
+                    heavy ? 2.8f : 0.68f, heavy ? 2.0f : 0.60f, heavy ? 0.75f : 0.46f, heavy ? 0.90f : 0.68f,
+                    heavy ? (0.35f * mag) : 1.35f, heavy ? (0.85f * mag) : 3.80f,
+                    heavy ? -9.8f : 0.35f, heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, heavy ? 1u : 0u, 0u);
                 break;
             }
             case SimEventType::CraterCreated: {
@@ -862,8 +860,8 @@ u32 SimBridge::emit_projectile_tracers(
             const float dx = rp.pos_curr[0] - rp.pos_prev[0], dz = rp.pos_curr[2] - rp.pos_prev[2];
             if (rp.pos_curr[1] < 1.0f || dx * dx + dz * dz < 0.04f) continue;
             out_spawns[written++] = render::make_particle_spawn(
-                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, 0.15f, 0.0f, 0.11f,
-                0.82f, 0.78f, 0.66f, 0.26f, 0.16f, 0.36f, 0.0f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, 0.10f, 0.0f, 0.08f,
+                0.80f, 0.76f, 0.64f, 0.16f, 0.12f, 0.24f, 0.0f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
         }
     }
     return written;

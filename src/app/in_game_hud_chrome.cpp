@@ -361,7 +361,14 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                     for (u16 a = 0u; a < ARCHETYPE_COUNT && drawn < 6u; ++a) {
                         if (arch_counts[a] == 0u) continue;
                         hud_gfx.bevel_panel(cx, sel_y + 9.0f, card_w, card_h, Vec4{0.08f, 0.11f, 0.16f, 0.94f}, 0.045f, 0.09f);
-                        hud_gfx.icon(cx + 5.0f, sel_y + 13.0f, 20.0f, unit_archetype_icon(a), Vec4{0.92f, 0.94f, 0.98f, 1.0f});
+                        if (hud_gfx.has_art_icons()) {
+                            const u32 mart = (a == ARCHETYPE_SUPPLY_WAGON) ? render::HudArtCell::SupplyLogistics
+                                           : (a == ARCHETYPE_CITIZEN) ? render::HudArtCell::CmdArmedMilitia
+                                           : render::HudArtCell::UnitLegionary;
+                            hud_gfx.art_icon(cx + 5.0f, sel_y + 13.0f, 20.0f, mart);
+                        } else {
+                            hud_gfx.icon(cx + 5.0f, sel_y + 13.0f, 20.0f, unit_archetype_icon(a), Vec4{0.92f, 0.94f, 0.98f, 1.0f});
+                        }
                         char cbuf[16]{};
                         std::snprintf(cbuf, sizeof(cbuf), "x%u", arch_counts[a]);
                         draw_text_shadow(hud_gfx, cx + 28.0f, sel_y + 16.0f, 1.15f, Vec4{0.98f, 0.88f, 0.42f, 1.0f}, cbuf);
@@ -463,6 +470,14 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
             btn.accent   = (slot.action == bridge::CommandCardAction::AdvanceAge ||
                             slot.action == bridge::CommandCardAction::LaunchNuke);
             hud_gfx.draw_button(btn);
+            if (slot.action == bridge::CommandCardAction::AdvanceAge && hud_gfx.has_art_icons()) {
+                const float ax = bx + 4.0f;
+                const float ay = by + 2.5f;
+                hud_gfx.rect(ax, ay, 22.0f, 22.0f, Vec4{0.035f, 0.043f, 0.068f, 0.94f});
+                hud_gfx.rect_outline(ax, ay, 22.0f, 22.0f, 1.0f, Vec4{0.92f, 0.76f, 0.34f, 0.72f});
+                hud_gfx.art_icon(ax + 1.0f, ay + 1.0f, 20.0f, render::HudArtCell::AgeAdvance,
+                                 btn.enabled ? Vec4{1.0f, 1.0f, 1.0f, 1.0f} : Vec4{0.62f, 0.65f, 0.70f, 0.85f});
+            }
             if (slot.action != bridge::CommandCardAction::None && (btn.active || (hover && btn.enabled) || btn.accent)) {
                 const Vec4 rim = (btn.active || (hover && btn.enabled)) ? ui_theme::EMERALD : ui_theme::ACCENT;
                 hud_gfx.rect(bx + 6.0f, by + 2.0f, cell_w - 12.0f, 2.0f, rim);

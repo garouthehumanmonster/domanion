@@ -66,8 +66,11 @@ void main() {
         return;
     }
     if (s.pad == 2u) {
-        // Tilled farm furrow decal into A channel (R/G untouched)
-        float cov = (1.0 - smoothstep(s.radius * 0.60, s.radius, r)) * clamp(s.scorch, 0.0, 1.0);
+        // True rectangular tilled wheat plot decal into A channel (R/G/B untouched)
+        vec2 half_ext = vec2(s.radius, s.radius * 0.68);
+        vec2 q_box = abs(d) / max(half_ext, vec2(0.5));
+        float box_d = max(q_box.x, q_box.y);
+        float cov = (1.0 - smoothstep(0.84, 1.0, box_d)) * clamp(s.scorch, 0.0, 1.0);
         float new_a = max(old_rgba.a, cov);
         imageStore(u_crater_img, t, vec4(old_rgba.r, old_rgba.g, old_rgba.b, new_a));
         return;

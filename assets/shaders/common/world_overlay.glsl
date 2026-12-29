@@ -79,7 +79,7 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
-    // RoN:EE Slice D: Slimmer, muted territory border ribbon (test-safe for Minimap_Render & Territory_Visible)
+    // RoN:EE Slice E: Slim, deeper muted crimson border ribbon (test-safe)
     float sd_center = 1.45 * s;
     float d = abs(sd_smooth - sd_center);
     float half_core = clamp(ov_p0.z * 0.48, 0.55, 0.95) * s;
@@ -153,17 +153,18 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     if (farm_w > 0.01) {
         // Noise-feathered golden furrowed wheat plots (matching ron_ee_7_romans / 9_indians)
         float fw_jit = clamp(farm_w + (edge_n - 0.5) * 0.22, 0.0, 1.0);
-        float sway = 0.03 * sin(xz.y * 0.6 + ov_p2.w * 1.8);
-        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 5.2 + 0.05 * sin(xz.y * 0.4));
-        float stalk = fract(sin(dot(floor(xz * 6.0), vec2(91.7, 217.3))) * 43758.5453);
-        vec3 soil_warm  = vec3(0.30, 0.22, 0.095);
-        vec3 wheat_deep = vec3(0.50, 0.39, 0.125);
-        vec3 wheat_gold = vec3(0.68, 0.54, 0.185);
+        float sway = 0.02 * sin(xz.y * 0.7 + ov_p2.w * 1.8);
+        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 7.6 + 0.03 * sin(xz.y * 0.5));
+        float stalk = fract(sin(dot(floor(xz * 7.5), vec2(91.7, 217.3))) * 43758.5453);
+        vec3 soil_warm  = vec3(0.38, 0.29, 0.115);
+        vec3 wheat_deep = vec3(0.54, 0.42, 0.140);
+        vec3 wheat_gold = vec3(0.70, 0.56, 0.190);
         vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.35 + 0.65 * stalk);
-        vec3 farm_col   = mix(soil_warm, crop_col, smoothstep(0.15, 0.72, furrow));
-        float edge_loam = smoothstep(0.16, 0.42, farm_w);
-        float inner_crop = smoothstep(0.32, 0.58, farm_w);
-        vec3 plot_col   = mix(soil_warm * 0.85, farm_col, inner_crop);
+        vec3 farm_col   = mix(soil_warm, crop_col, smoothstep(0.12, 0.66, furrow));
+        float edge_loam  = smoothstep(0.12, 0.34, farm_w);
+        float inner_crop = smoothstep(0.30, 0.52, farm_w);
+        vec3 border_soil = vec3(0.26, 0.19, 0.085);
+        vec3 plot_col    = mix(border_soil, farm_col, inner_crop);
         a = mix(a, plot_col, clamp(edge_loam * 0.94, 0.0, 0.94));
     }
     return a;

@@ -283,19 +283,8 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                                                   bridge::era_building_name(btype, snap.player_age[0]), qitems, qcnt,
                                                   sel_b->train_progress, sel_b->train_queue_count);
                 }
-                if (sel_b->train_queue_count > 0u) {
-                    char qbuf[80]{};
-                    std::snprintf(qbuf, sizeof(qbuf), "TRAIN %s (%u%%) [Q:%u]",
-                                  bridge::era_unit_name(sel_b->train_arch, snap.player_age[0]),
-                                  static_cast<unsigned>(sel_b->train_progress * 100.0f),
-                                  static_cast<unsigned>(sel_b->train_queue_count));
-                    draw_text_shadow(hud_gfx, tx0, sel_y + 35.0f, 1.12f, Vec4{0.52f, 0.96f, 0.60f, 1.0f}, qbuf);
-                    hud_gfx.rect(tx0, sel_y + 50.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
-                    hud_gfx.rect(tx0 + 1.0f, sel_y + 51.0f, std::max(0.0f, (bar_w - 2.0f) * sel_b->train_progress), 3.0f, Vec4{0.96f, 0.82f, 0.30f, 0.96f});
-                } else {
-                    draw_text_shadow(hud_gfx, tx0, sel_y + 38.0f, 1.12f, Vec4{0.68f, 0.82f, 0.94f, 1.0f},
-                                     "RMB: RALLY  USE CONTEXT COMMAND CARD");
-                }
+                draw_text_shadow(hud_gfx, tx0, sel_y + 38.0f, 1.06f, Vec4{0.68f, 0.82f, 0.94f, 1.0f},
+                                 sel_b->train_queue_count > 0u ? "RMB: SET RALLY POINT  (QUEUE SHOWN ABOVE)" : "RMB: RALLY  USE CONTEXT COMMAND CARD");
             } else if (hud.selection().count > 0u) {
                 u32 arch_counts[ARCHETYPE_COUNT]{};
                 float arch_hp_sum[ARCHETYPE_COUNT]{};

@@ -102,9 +102,8 @@ void draw_wonders_modal(HudRenderer& hud_gfx,
                   static_cast<unsigned>(WONDER_VICTORY_POINTS_REQUIRED));
     draw_text_shadow(hud_gfx, wonders_lay.panel.x + 20.0f, wonders_lay.panel.y + 18.0f, 1.38f, ui_theme::ACCENT, whdr);
     draw_text_shadow(hud_gfx, wonders_lay.panel.x + 20.0f, wonders_lay.panel.y + 40.0f, 0.92f, ui_theme::TEXT_SEC,
-                     "Click any available Wonder to place it on the map. Reach 8 Wonder Points to trigger Wonder Victory.");
-    hud_gfx.panel(wonders_lay.close_x.x, wonders_lay.close_x.y, wonders_lay.close_x.w, wonders_lay.close_x.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
-    draw_text_shadow(hud_gfx, wonders_lay.close_x.x + 8.0f, wonders_lay.close_x.y + 5.0f, 1.05f, ui_theme::TEXT_PRI, "X");
+                     "Click any available Wonder to place it on the map. Reach 8 Wonder Points for Wonder Victory.  [ESC CLOSE]");
+    draw_close_x_btn(hud_gfx, wonders_lay.close_x.x, wonders_lay.close_x.y, mouse_x, mouse_y);
     for (u32 wi = 1u; wi <= NUM_WONDER_TYPES; ++wi) {
         const auto wt = static_cast<WonderType>(wi);
         const auto& ws = get_wonder_spec(wt);
@@ -157,9 +156,8 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
     draw_text_shadow(hud_gfx, ctw_lay.panel.x + 20.0f, ctw_lay.panel.y + 40.0f, 0.92f, ui_theme::TEXT_SEC,
                      ctw_state.campaign_over == 1u ? "WORLD DOMINATION VICTORY! YOUR EMPIRE RULES THE GLOBE."
                      : (ctw_state.campaign_over == 2u ? "CAMPAIGN DEFEAT - START A NEW CAMPAIGN BELOW."
-                     : "Select an adjacent enemy territory (emerald outline) and click INVADE to launch battle."));
-    hud_gfx.panel(ctw_lay.close_x.x, ctw_lay.close_x.y, ctw_lay.close_x.w, ctw_lay.close_x.h, ui_theme::ELEVATED, ui_theme::BORDER, 1.0f);
-    draw_text_shadow(hud_gfx, ctw_lay.close_x.x + 8.0f, ctw_lay.close_x.y + 5.0f, 1.05f, ui_theme::TEXT_PRI, "X");
+                     : "Select an adjacent enemy territory (emerald outline) and click INVADE to launch battle.  [ESC CLOSE]"));
+    draw_close_x_btn(hud_gfx, ctw_lay.close_x.x, ctw_lay.close_x.y, mouse_x, mouse_y);
 
     const float mx0 = ctw_lay.map_rect.x, my0 = ctw_lay.map_rect.y, mw = ctw_lay.map_rect.w, mh = ctw_lay.map_rect.h;
     hud_gfx.rect(mx0, my0, mw, mh, Vec4{0.035f, 0.082f, 0.125f, 0.98f});
@@ -354,7 +352,7 @@ void draw_settings_modal(HudRenderer& hud_gfx,
 {
     hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     draw_aoe_panel(hud_gfx, settings_lay.panel.x, settings_lay.panel.y, settings_lay.panel.w, settings_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
-    draw_text_shadow(hud_gfx, settings_lay.panel.x + 22.0f, settings_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SETTINGS");
+    draw_text_shadow(hud_gfx, settings_lay.panel.x + 22.0f, settings_lay.panel.y + 16.0f, 1.5f, ui_theme::TEXT_PRI, "SETTINGS  [ESC CLOSE]");
     draw_close_x_btn(hud_gfx, settings_lay.close_x.x, settings_lay.close_x.y, mouse_x, mouse_y);
     auto draw_srow = [&](const SettingsVolumeRow& sr, const char* lbl, int pct) {
         char buf[32]{};
@@ -364,7 +362,8 @@ void draw_settings_modal(HudRenderer& hud_gfx,
         const bool hp = sr.plus_btn.contains(mouse_x, mouse_y);
         hud_gfx.panel(sr.minus_btn.x, sr.minus_btn.y, sr.minus_btn.w, sr.minus_btn.h, hm ? ui_theme::HOVER : ui_theme::ELEVATED, hm ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
         draw_text_shadow(hud_gfx, sr.minus_btn.x + 13.0f, sr.minus_btn.y + 6.0f, 1.15f, ui_theme::TEXT_PRI, "-");
-        hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w, sr.track.h, ui_theme::CANVAS);
+        hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w, sr.track.h, Vec4{0.20f, 0.24f, 0.32f, 0.92f});
+        hud_gfx.rect_outline(sr.track.x, sr.track.y, sr.track.w, sr.track.h, 1.0f, ui_theme::BORDER);
         hud_gfx.rect(sr.track.x, sr.track.y, sr.track.w * std::clamp(static_cast<float>(pct) / 100.0f, 0.0f, 1.0f), sr.track.h, ui_theme::ACCENT);
         draw_text_shadow(hud_gfx, sr.track.x + sr.track.w + 8.0f, sr.row_y + 7.0f, 1.00f, ui_theme::ACCENT, buf);
         hud_gfx.panel(sr.plus_btn.x, sr.plus_btn.y, sr.plus_btn.w, sr.plus_btn.h, hp ? ui_theme::HOVER : ui_theme::ELEVATED, hp ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);

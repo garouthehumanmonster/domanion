@@ -143,7 +143,7 @@ void main() {
 
     // 6. FLAG_HIT_FLASH (bit 1)
     if ((v_flags & 2u) != 0u) {
-        color = mix(color, vec3(1.25, 0.98, 0.74), 0.52);
+        color = mix(color, vec3(1.00, 0.78, 0.55), 0.30);
     }
 
     // 7. Distance fog

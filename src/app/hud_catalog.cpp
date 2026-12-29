@@ -23,7 +23,7 @@ const NationSpec K_NATIONS[K_NUM_NATIONS] = {
 };
 
 const char* const K_NATION_POWERS[K_NUM_NATIONS] = {
-    "POWER OF CAESAR: +10% INFANTRY COST/SPEED & FORTIFIED BORDERS",
+    "POWER OF CAESAR: -10% INFANTRY COST, +10% SPEED & FORTIFIED BORDERS",
     "POWER OF INDUSTRY: +20% GATHERING & CITY ENHANCEMENT BONUS",
     "POWER OF INNOVATION: FREE WONDER BONUS & +10% COMMERCE CAP",
     "POWER OF HONOR: +10% BARRACKS UNIT DAMAGE & CHEAPER SHIPS",
@@ -223,7 +223,7 @@ u32 command_action_art_cell(bridge::CommandCardAction act) noexcept {
 
 const char* tech_display_name(u8 tech_id) noexcept {
     static const char* const K_NAMES[NUM_TECHS] = {
-        "CITY STATE",       "EMPIRE",            "FEDERALISM",     "WORLD GOV",
+        "CITY STATE",       "EMPIRE",            "FEDERALISM",     "UNITED NATIONS",
         "ART OF WAR",       "MERCENARIES",       "STANDING ARMY",  "GLOBAL CMD",
         "BARTER",           "COINAGE",           "BANKING",        "GLOBAL TRADE",
         "WRITING",          "PRINTING",          "SCIENTIFIC",     "COMPUTING",

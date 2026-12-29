@@ -97,7 +97,7 @@ constexpr u32   MSDF_ICON_Y0  = 384u;
 // Proportional advance fractions (in units of cell_px) derived from tools/texture_baker/font_data.py (ASCII 32..126)
 constexpr float K_MSDF_ADV_FRAC[95] = {
     0.280f, 0.220f, 0.266f, 0.483f, 0.483f, 0.483f, 0.483f, 0.220f, 0.257f, 0.257f, 0.357f, 0.393f,
-    0.220f, 0.393f, 0.220f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
+    0.220f, 0.393f, 0.220f, 0.483f, 0.483f, 0.365f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
     0.483f, 0.483f, 0.220f, 0.220f, 0.393f, 0.393f, 0.393f, 0.483f, 0.483f, 0.483f, 0.465f, 0.483f,
     0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
     0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f,
@@ -411,11 +411,11 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
     Vec4 ic_col = {0.940f, 0.960f, 0.990f, 1.00f}; // Crisp readable icon glyph
 
     if (!btn.enabled) {
-        bg     = {0.043f, 0.051f, 0.078f, 0.86f};
-        border = {1.000f, 1.000f, 1.000f, 0.08f};
-        fg     = {0.540f, 0.585f, 0.665f, 0.94f};
-        hk_col = {0.500f, 0.545f, 0.625f, 0.88f};
-        ic_col = {0.560f, 0.605f, 0.685f, 0.82f};
+        bg     = {0.105f, 0.120f, 0.165f, 0.94f};
+        border = {0.620f, 0.670f, 0.770f, 0.42f};
+        fg     = {0.800f, 0.840f, 0.900f, 0.96f};
+        hk_col = {0.740f, 0.780f, 0.850f, 0.94f};
+        ic_col = {0.780f, 0.820f, 0.880f, 0.92f};
     } else if (btn.active) {
         bg     = {0.075f, 0.205f, 0.145f, 0.96f};
         border = {0.204f, 0.827f, 0.478f, 0.96f}; // Emerald active (#34d37a)
@@ -509,7 +509,7 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
     if (has_art) {
         const float art_sz = (btn.h >= 36.0f) ? 18.0f : ((btn.h >= 24.0f) ? 15.0f : 12.0f);
         const Vec4 art_tint = btn.enabled ? Vec4{1.0f, 1.0f, 1.0f, 1.0f}
-                                          : Vec4{0.52f, 0.56f, 0.62f, 0.78f};
+                                          : Vec4{0.78f, 0.82f, 0.88f, 0.90f};
         if (btn.h >= 34.0f) {
             rect(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, {0.031f, 0.035f, 0.055f, 0.96f});
             rect_outline(btn.x + 4.0f, btn.y + 3.0f, 22.0f, 22.0f, 1.0f, {1.0f, 1.0f, 1.0f, 0.15f});

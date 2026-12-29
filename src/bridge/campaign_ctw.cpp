@@ -19,12 +19,12 @@ static constexpr CtwTerritorySpec CTW_SPECS[CTW_NUM_TERRITORIES] = {
     {  1u,  1u, 1u, 5u, bit(0u)|bit(4u)|bit(7u)|bit(9u)|bit(10u), 0.50f, 0.24f, "CENTRAL EUROPE",  "+350 TIMBER, +350 METAL" },
     {  2u,  2u, 0u, 2u, bit(3u)|bit(4u)|bit(8u),                  0.10f, 0.34f, "NORTH AMERICA",   "+1 STARTING AGE" },
     {  3u,  3u, 2u, 1u, bit(2u)|bit(6u)|bit(7u),                  0.91f, 0.34f, "JAPAN",           "+300 METAL, +250 FOOD" },
-    {  4u,  4u, 2u, 4u, bit(1u)|bit(2u)|bit(8u)|bit(9u),          0.30f, 0.16f, "BRITISH ISLES",   "+500 WEALTH, +200 TIMBER" },
+    {  4u,  7u, 2u, 4u, bit(1u)|bit(2u)|bit(8u)|bit(9u),          0.30f, 0.16f, "BRITISH ISLES",   "+500 WEALTH, +200 TIMBER" },
     {  5u,  5u, 3u, 0u, bit(0u)|bit(8u)|bit(10u)|bit(11u),        0.47f, 0.84f, "NILE VALLEY",     "+400 FOOD, +400 TIMBER" },
     {  6u,  6u, 0u, 3u, bit(3u)|bit(7u)|bit(11u),                 0.76f, 0.50f, "MIDDLE KINGDOM",  "+350 KNOWLEDGE" },
-    {  7u,  7u, 1u, 5u, bit(1u)|bit(3u)|bit(6u)|bit(10u),         0.72f, 0.18f, "EURASIAN STEPPE", "+350 TIMBER, +350 METAL" },
-    {  8u,  8u, 3u, 4u, bit(0u)|bit(2u)|bit(4u)|bit(5u)|bit(9u),  0.20f, 0.60f, "IBERIA",          "+500 WEALTH, +200 TIMBER" },
-    {  9u,  9u, 0u, 0u, bit(0u)|bit(1u)|bit(4u)|bit(8u),          0.31f, 0.38f, "GAUL",            "+400 FOOD, +400 TIMBER" },
+    {  7u,  9u, 1u, 5u, bit(1u)|bit(3u)|bit(6u)|bit(10u),         0.72f, 0.18f, "EURASIAN STEPPE", "+350 TIMBER, +350 METAL" },
+    {  8u,  4u, 3u, 4u, bit(0u)|bit(2u)|bit(4u)|bit(5u)|bit(9u),  0.55f, 0.70f, "GREECE",          "+500 WEALTH, +200 TIMBER" },
+    {  9u,  8u, 0u, 0u, bit(0u)|bit(1u)|bit(4u)|bit(8u),          0.31f, 0.38f, "GAUL",            "+400 FOOD, +400 TIMBER" },
     { 10u, 10u, 1u, 1u, bit(0u)|bit(1u)|bit(5u)|bit(7u)|bit(11u), 0.62f, 0.56f, "ANATOLIA",        "+300 METAL, +250 FOOD" },
     { 11u, 11u, 0u, 3u, bit(5u)|bit(6u)|bit(10u),                 0.71f, 0.84f, "INDIA",           "+350 KNOWLEDGE" },
 };
@@ -56,7 +56,7 @@ void ctw_init(CtwCampaignState& st, u8 player_nation, u64 seed) noexcept {
     st.rng_state     = (seed != 0ull) ? seed : 0xC7012026ull;
 
     for (u8 i = 0u; i < CTW_NUM_TERRITORIES; ++i) {
-        st.owner[i]      = i;
+        st.owner[i]      = CTW_SPECS[i].native_nation;
         st.is_capital[i] = 1u;
         st.strength[i]   = static_cast<u8>(1u + (i % 4u));
     }

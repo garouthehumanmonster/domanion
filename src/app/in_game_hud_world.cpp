@@ -135,13 +135,13 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             float cx = 0.0f, cy = 0.0f, ex = 0.0f, ey = 0.0f;
             if (project_world_to_screen(last_vp, gx, gy, gz, win_w, win_h, cx, cy) && !in_minimap(cx, cy)) {
                 const bool is_sel = hud.selection().contains(snap.entity_handles[i]);
-                if (is_sel && project_world_to_screen(last_vp, gx + static_cast<float>(GENERAL_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
-                    const float rx = std::clamp(std::fabs(ex - cx), 28.0f, 185.0f);
-                    hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.6f, 0.03f, Vec4{0.98f, 0.84f, 0.28f, 0.44f});
-                } else {
-                    hud_gfx.ring(cx, cy, 17.0f, 9.5f, 1.6f, 0.05f, Vec4{0.96f, 0.80f, 0.26f, 0.42f});
+                if (is_sel) {
+                    if (project_world_to_screen(last_vp, gx + static_cast<float>(GENERAL_AURA_M), gy, gz, win_w, win_h, ex, ey)) {
+                        const float rx = std::clamp(std::fabs(ex - cx), 28.0f, 185.0f);
+                        hud_gfx.ring(cx, cy, rx, rx * 0.54f, 1.4f, 0.03f, Vec4{0.98f, 0.84f, 0.28f, 0.34f});
+                    }
+                    draw_text_shadow(hud_gfx, cx - 12.0f, cy - 34.0f, 1.0f, Vec4{1.0f, 0.88f, 0.32f, 0.94f}, "GEN");
                 }
-                draw_text_shadow(hud_gfx, cx - 12.0f, cy - 26.0f, 1.0f, Vec4{1.0f, 0.88f, 0.32f, 0.94f}, "GEN");
             }
         } else if (arch_u == ARCHETYPE_SUPPLY_WAGON) {
             const float gx = inst.pos_curr[0];
@@ -213,8 +213,8 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             const Vec4 decal_col = friendly ? Vec4{0.94f, 0.80f, 0.34f, 0.90f}
                                             : Vec4{0.92f, 0.30f, 0.22f, 0.90f};
             if (arch_ui >= 100u) {
-                // 4 projected ground-plane corner L-brackets hug sloped terrain cleanly (never float across walls)
-                const float br = (arch_ui == 100u) ? 13.5f : 8.5f;
+                // 4 projected ground-plane corner L-brackets frame outside the 27x23 plinth cleanly
+                const float br = (arch_ui == 100u) ? 16.0f : 9.8f;
                 const float arm = br * 0.38f;
                 const float cx_w = inst.pos_curr[0];
                 const float cz_w = inst.pos_curr[2];

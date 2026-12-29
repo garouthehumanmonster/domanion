@@ -38,11 +38,11 @@ def make_building(id_str: str, target_dim: float) -> Model:
         # Raised stone masonry plinth & courtyard steps (anchors into slopes with zero clipping)
         parts.append(P(box, 27.0, 2.2, 23.0, part=p_main, at=(0.0, 1.1, 0.0), trim="stone_block", keep=True, name="plinth"))
         parts.append(P(box, 8.4, 1.2, 3.4, part=p_decor, at=(0.0, 0.6, 12.2), trim="stone_smooth", keep=False, name="steps"))
-        # Main stone citadel hall + timber-framed upper clerestory
+        # Main stone citadel hall + recessed timber-framed upper clerestory (zero roof/bastion clipping)
         parts.append(P(box, 21.0, 6.8, 17.0, part=p_main, at=(0.0, 5.6, 0.0), trim="stone_smooth", keep=True, name="walls"))
-        parts.append(P(box, 16.0, 3.4, 12.5, part=p_main, at=(0.0, 10.6, 0.0), trim="wood_planks", keep=True, name="clerestory"))
+        parts.append(P(box, 14.2, 2.8, 11.0, part=p_main, at=(0.0, 10.2, 0.0), trim="wood_planks", keep=True, name="clerestory"))
         # Overhanging pitched terracotta roof + upper lantern roof
-        parts.append(P(taper_box, 23.6, 19.6, 16.5, 13.0, 3.4, part=p_main, at=(0.0, 10.5, 0.0), trim="roof_tile", keep=True, name="lower_roof"))
+        parts.append(P(taper_box, 22.8, 18.8, 15.8, 12.2, 3.4, part=p_main, at=(0.0, 10.5, 0.0), trim="roof_tile", keep=True, name="lower_roof"))
         parts.append(P(taper_box, 18.2, 14.4, 12.0, 1.4, 4.4, part=p_main, at=(0.0, 14.4, 0.0), trim="roof_tile", keep=True, name="upper_roof"))
         # Heraldic team-colored frieze + front/back banners (readable at RTS distance)
         parts.append(P(box, 21.3, 1.6, 17.3, part=p_main, at=(0.0, 8.2, 0.0), trim="cloth_tunic", team=True, keep=True, name="frieze"))
@@ -55,9 +55,9 @@ def make_building(id_str: str, target_dim: float) -> Model:
             parts.append(P(cylinder, 0.42, 0.38, 6.2, part=p_decor, at=(px, 5.3, 9.6), trim="stone_smooth", keep=False, name="col"))
             parts.append(P(box, 1.4, 2.0, 0.3, part=p_decor, at=(px, 5.8, -8.6), trim="glass_window", keep=False, name="win"))
         # 4 Square crenellated stone corner bastions with pitched pyramid roofs
-        for cx, cz in ((-10.8, -8.8), (-10.8, 8.8), (10.8, -8.8), (10.8, 8.8)):
-            parts.append(P(box, 3.6, 10.4, 3.6, part=p_main, at=(cx, 7.2, cz), trim="stone_block", keep=True, name="bastion"))
-            parts.append(P(taper_box, 4.4, 4.4, 0.4, 0.4, 3.0, part=p_decor, at=(cx, 13.9, cz), trim="roof_tile", keep=False, name="bastion_cap"))
+        for cx, cz in ((-11.2, -9.2), (-11.2, 9.2), (11.2, -9.2), (11.2, 9.2)):
+            parts.append(P(box, 3.6, 9.6, 3.6, part=p_main, at=(cx, 6.8, cz), trim="stone_block", keep=True, name="bastion"))
+            parts.append(P(taper_box, 4.4, 4.4, 0.4, 0.4, 3.0, part=p_decor, at=(cx, 13.1, cz), trim="roof_tile", keep=False, name="bastion_cap"))
         # Tall flagpole + waving team banner
         parts.append(P(cylinder, 0.18, 0.12, 6.5, part=p_flag, at=(0.0, 19.2, 0.0), trim="steel_plain", keep=True, name="mast"))
         parts.append(P(box, 3.6, 2.0, 0.10, part=p_flag, at=(1.8, 21.0, 0.0), trim="cloth_tunic", team=True, keep=True, name="flag"))

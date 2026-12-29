@@ -18,7 +18,7 @@ void draw_tech_modal(HudRenderer& hud_gfx,
                      const TechModalLayout& tech_lay,
                      int win_w, int win_h, float mouse_x, float mouse_y)
 {
-    hud_gfx.rect(0.0f, TOP_BAR_HEIGHT, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_HEIGHT, ui_theme::SCRIM);
+    hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     draw_aoe_panel(hud_gfx, tech_lay.panel.x, tech_lay.panel.y, tech_lay.panel.w, tech_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
     draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                      "LIBRARY TECH TREE  [CLICK TO RESEARCH - TAB/ESC CLOSE]");
@@ -192,7 +192,7 @@ void draw_diplo_modal(HudRenderer& hud_gfx,
                       int active_players, int win_w, int win_h,
                       float mouse_x, float mouse_y)
 {
-    hud_gfx.rect(0.0f, TOP_BAR_HEIGHT, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_HEIGHT, ui_theme::SCRIM);
+    hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     draw_aoe_panel(hud_gfx, diplo_lay.panel.x, diplo_lay.panel.y, diplo_lay.panel.w, diplo_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
     draw_text_shadow(hud_gfx, diplo_lay.panel.x + 18.0f, diplo_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                      "DIPLOMACY & EMPIRE SCOREBOARD  [F2 / ESC CLOSE]");
@@ -332,7 +332,7 @@ void draw_lobby_modal(HudRenderer& hud_gfx,
                       const LobbyModalLayout& lobby_lay,
                       int win_w, int win_h, float mouse_x, float mouse_y)
 {
-    hud_gfx.rect(0.0f, TOP_BAR_HEIGHT, static_cast<float>(win_w), static_cast<float>(win_h) - TOP_BAR_HEIGHT, ui_theme::SCRIM);
+    hud_gfx.rect(0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h), ui_theme::SCRIM);
     draw_aoe_panel(hud_gfx, lobby_lay.panel.x, lobby_lay.panel.y, lobby_lay.panel.w, lobby_lay.panel.h, ui_theme::ACCENT, ui_theme::SURFACE);
     draw_text_shadow(hud_gfx, lobby_lay.panel.x + 18.0f, lobby_lay.panel.y + 14.0f, 1.55f, ui_theme::TEXT_PRI,
                      "SKIRMISH SETUP LOBBY  [F10 / ESC CLOSE]");

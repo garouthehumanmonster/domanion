@@ -263,12 +263,12 @@ void RtsHudController::build_command_card(
                 set_slot(2,  "LUMBER",   "L",   CommandCardAction::BuildLumber,       can_build(BuildingType::LumberCamp),  build_mode_ && pending_build_ == BuildingType::LumberCamp);
                 set_slot(3,  "MINE",     "M",   CommandCardAction::BuildMine,         can_build(BuildingType::Mine),        build_mode_ && pending_build_ == BuildingType::Mine);
                 set_slot(4,  "OIL WELL", "O",   CommandCardAction::BuildOilWell,      can_build(BuildingType::OilWell),     build_mode_ && pending_build_ == BuildingType::OilWell);
-                set_slot(5,  "MARKET",   "K",   CommandCardAction::BuildMarket,       can_build(BuildingType::Market),      build_mode_ && pending_build_ == BuildingType::Market);
+                set_slot(5,  "MARKET",   "P",   CommandCardAction::BuildMarket,       can_build(BuildingType::Market),      build_mode_ && pending_build_ == BuildingType::Market);
                 set_slot(6,  "UNIV",     "U",   CommandCardAction::BuildUniversity,   can_build(BuildingType::University),  build_mode_ && pending_build_ == BuildingType::University);
                 set_slot(7,  "SENATE",   "S",   CommandCardAction::BuildSenate,       can_build(BuildingType::Senate),      build_mode_ && pending_build_ == BuildingType::Senate);
                 set_slot(8,  "DOCK",     "D",   CommandCardAction::BuildDock,         can_build(BuildingType::Dock),        build_mode_ && pending_build_ == BuildingType::Dock);
                 set_slot(9,  "WONDER",   "W",   CommandCardAction::BuildWonder,       can_build(BuildingType::Wonder),      build_mode_ && pending_build_ == BuildingType::Wonder);
-                set_slot(10, "MILITARY", "Tab", CommandCardAction::ToggleCitizenPage, true,                                 false);
+                set_slot(10, "MILITARY", "Z",   CommandCardAction::ToggleCitizenPage, true,                                 false);
                 set_slot(11, "REPAIR",   "R",   CommandCardAction::RepairBuilding,    true,                                 false);
             } else {
                 // Page 2 — Military
@@ -282,7 +282,7 @@ void RtsHudController::build_command_card(
                 set_slot(7,  "SMELTER",  "E",   CommandCardAction::BuildSmelter,      can_build(BuildingType::Smelter),      build_mode_ && pending_build_ == BuildingType::Smelter);
                 set_slot(8,  "TEMPLE",   "P",   CommandCardAction::BuildTemple,       can_build(BuildingType::Temple),       build_mode_ && pending_build_ == BuildingType::Temple);
                 set_slot(9,  "REFINERY", "Y",   CommandCardAction::BuildRefinery,     can_build(BuildingType::Refinery),     build_mode_ && pending_build_ == BuildingType::Refinery);
-                set_slot(11, "ECONOMY",  "Tab", CommandCardAction::ToggleCitizenPage, true,                                  false);
+                set_slot(11, "ECONOMY",  "Z",   CommandCardAction::ToggleCitizenPage, true,                                  false);
             }
             break;
 

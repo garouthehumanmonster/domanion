@@ -97,8 +97,8 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                 std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/%lld", inc, cap);
             }
         } else {
-            if (g_cnt > 0u) std::snprintf(rate_buf, sizeof(rate_buf), "+%lld [%u]", inc, g_cnt);
-            else            std::snprintf(rate_buf, sizeof(rate_buf), "+%lld", inc);
+            if (g_cnt > 0u) std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/M[%u]", inc, g_cnt);
+            else            std::snprintf(rate_buf, sizeof(rate_buf), "+%lld/MIN", inc);
         }
         draw_text_shadow(hud_gfx, rx + 20.0f, 23.0f, 0.96f, capped ? ui_theme::AMBER : ui_theme::TEXT_SEC, rate_buf);
         rx += res_pitch;
@@ -265,8 +265,11 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                 draw_text_shadow(hud_gfx, tx0, sel_y + 9.0f, 1.30f, Vec4{0.96f, 0.95f, 0.90f, 1.0f}, sbuf);
                 const float hp_frac = (sel_b->max_hp > 0u) ? std::clamp(static_cast<float>(sel_b->hp) / static_cast<float>(sel_b->max_hp), 0.0f, 1.0f) : 1.0f;
                 const float bar_w = sel_w - (tx0 - sel_x) - 14.0f;
-                hud_gfx.rect(tx0, sel_y + 26.0f, bar_w, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
-                hud_gfx.rect(tx0 + 1.0f, sel_y + 27.0f, std::max(0.0f, (bar_w - 2.0f) * hp_frac), 3.0f, Vec4{0.28f, 0.90f, 0.42f, 0.96f});
+                draw_text_shadow(hud_gfx, tx0, sel_y + 23.0f, 0.84f, ui_theme::EMERALD, "HP");
+                const float hp_bx = tx0 + 22.0f;
+                const float hp_bw = std::max(16.0f, bar_w - 22.0f);
+                hud_gfx.rect(hp_bx, sel_y + 26.0f, hp_bw, 5.0f, Vec4{0.10f, 0.12f, 0.16f, 0.92f});
+                hud_gfx.rect(hp_bx + 1.0f, sel_y + 27.0f, std::max(0.0f, (hp_bw - 2.0f) * hp_frac), 3.0f, Vec4{0.28f, 0.90f, 0.42f, 0.96f});
                 const bool is_prod_bldg = (btype == BuildingType::CityCenter || btype == BuildingType::Barracks ||
                                            btype == BuildingType::ArmorFactory || btype == BuildingType::Dock ||
                                            btype == BuildingType::Airbase || btype == BuildingType::University);

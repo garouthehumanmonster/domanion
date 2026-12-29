@@ -301,6 +301,7 @@ bool setup_skirmish_match(
     if (!world.init(match_arena, seed).is_ok()) return false;
     world.set_surface_grid(surface_grid);
     world.set_game_db(game_db);
+    sim_bridge.set_game_db(game_db);
     if (!sim_bridge.init(match_arena).is_ok()) return false;
 
     const int site_count = static_cast<int>(land_sites.size());

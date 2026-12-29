@@ -572,7 +572,7 @@ void SimBridge::extract_and_publish(
         bi.train_queue_count = sim.buildings.train_queue_count[i];
         bi.train_arch        = (bi.train_queue_count > 0u) ? static_cast<u8>(sim.buildings.train_queue[i][0]) : 0u;
         if (bi.train_queue_count > 0u) {
-            const u16 t_tot = get_unit_train_spec(sim.buildings.train_queue[i][0]).train_ticks;
+            const u16 t_tot = resolve_unit_train_spec(sim.buildings.train_queue[i][0], game_db_).train_ticks;
             const u16 t_rem = sim.buildings.train_ticks_left[i];
             bi.train_progress = (t_tot > 0u && t_rem <= t_tot)
                               ? std::clamp(1.0f - static_cast<float>(t_rem) / static_cast<float>(t_tot), 0.0f, 1.0f)

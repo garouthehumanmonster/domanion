@@ -214,9 +214,15 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
                             : (frontier ? Vec4{0.92f, 0.74f, 0.30f, 0.90f}
                             : (a_mine ? Vec4{0.78f, 0.64f, 0.28f, 0.52f} : Vec4{0.58f, 0.54f, 0.44f, 0.36f}));
             if (a == 0u && b == 5u) {
-                const float wpx = ax - 0.045f * mw, wpy = (ay + by) * 0.50f;
-                hud_gfx.line(ax, ay, wpx, wpy, frontier ? 3.2f : 2.4f, rcol);
-                hud_gfx.line(wpx, wpy, bx, by, frontier ? 3.2f : 2.4f, rcol);
+                const float cx = mx0 + 0.455f * mw, cy = my0 + 0.70f * mh;
+                float qpx = ax, qpy = ay;
+                for (int seg = 1; seg <= 4; ++seg) {
+                    const float t = static_cast<float>(seg) * 0.25f, u = 1.0f - t;
+                    const float qx = u * u * ax + 2.0f * u * t * cx + t * t * bx;
+                    const float qy = u * u * ay + 2.0f * u * t * cy + t * t * by;
+                    hud_gfx.line(qpx, qpy, qx, qy, frontier ? 3.2f : 2.4f, rcol);
+                    qpx = qx; qpy = qy;
+                }
             } else {
                 hud_gfx.line(ax, ay, bx, by, frontier ? 3.2f : 2.4f, rcol);
             }
@@ -258,13 +264,13 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
         std::snprintf(d1, sizeof(d1), "%s  |  OWNER: %s  |  STRENGTH: %u / 5",
                       ts.name, K_NATIONS[ctw_state.owner[ui_state.ctw_selected_terr] % K_NUM_NATIONS].name,
                       static_cast<unsigned>(ctw_state.strength[ui_state.ctw_selected_terr]));
-        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 12.0f, 1.10f, ui_theme::TEXT_PRI, d1);
+        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 10.0f, 1.10f, ui_theme::TEXT_PRI, d1);
         char d2[96]{};
         std::snprintf(d2, sizeof(d2), "BONUS CARD: %s  |  STATUS: %s",
                       ts.bonus_label,
                       ctw_state.owner[ui_state.ctw_selected_terr] == ctw_state.player_nation ? "CONTROLLED BY YOU"
                       : (inv ? "READY TO INVADE" : "NOT ADJACENT"));
-        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 36.0f, 0.94f, inv ? ui_theme::EMERALD : ui_theme::TEXT_SEC, d2);
+        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 30.0f, 0.94f, inv ? ui_theme::EMERALD : ui_theme::TEXT_SEC, d2);
         char d3[112]{};
         std::snprintf(d3, sizeof(d3), "W:%u L:%u  |  SPY OPS:%u  |  NUKE CD:%u  |  TENSION:%u  |  RAZED:%u",
                       static_cast<unsigned>(ctw_state.battles_won),
@@ -273,7 +279,7 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
                       static_cast<unsigned>(ctw_state.nuke_cooldown),
                       static_cast<unsigned>(ctw_state.armageddon_tension),
                       static_cast<unsigned>(ctw_state.raze_count));
-        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 58.0f, 0.86f, ui_theme::TEXT_MUTED, d3);
+        draw_text_shadow(hud_gfx, ctw_lay.details_panel.x + 14.0f, ctw_lay.details_panel.y + 50.0f, 0.86f, ui_theme::TEXT_MUTED, d3);
         const bool enemy_t = (ctw_state.owner[ui_state.ctw_selected_terr] != ctw_state.player_nation);
         const bool can_spy = enemy_t && (ctw_state.strength[ui_state.ctw_selected_terr] > 1u);
         const bool can_nuke = enemy_t && (ctw_state.turn_number >= 4u) && (ctw_state.nuke_cooldown == 0u);

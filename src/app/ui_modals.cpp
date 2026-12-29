@@ -90,7 +90,7 @@ SaveLoadModalLayout compute_saveload_modal_layout(int win_w, int win_h) noexcept
 TechModalLayout compute_tech_modal_layout(int win_w, int win_h) noexcept {
     TechModalLayout l{};
     const float pw = (static_cast<float>(win_w) - 48.0f < 960.0f) ? (static_cast<float>(win_w) - 48.0f) : 960.0f;
-    l.panel   = centered_panel(win_w, win_h, pw, 596.0f);
+    l.panel   = centered_panel(win_w, win_h, pw, 608.0f);
     l.close_x = UiRect{ l.panel.x + l.panel.w - 34.0f, l.panel.y + 8.0f, 26.0f, 24.0f };
     l.col_w   = (l.panel.w - 44.0f) / 4.0f;
     l.row_h   = 70.0f;
@@ -102,7 +102,7 @@ TechModalLayout compute_tech_modal_layout(int win_w, int win_h) noexcept {
             l.track_cells[tr][tier] = UiRect{ cx, cy, cell_w, l.row_h };
         }
         l.future_cells[tr]   = UiRect{ cx, l.panel.y + 412.0f, cell_w, l.row_h };
-        l.internal_cells[tr] = UiRect{ cx, l.panel.y + 506.0f, cell_w, l.row_h };
+        l.internal_cells[tr] = UiRect{ cx, l.panel.y + 520.0f, cell_w, l.row_h };
     }
     return l;
 }
@@ -143,7 +143,7 @@ SenateModalLayout compute_senate_modal_layout(int win_w, int win_h) noexcept {
 
 LobbyModalLayout compute_lobby_modal_layout(int win_w, int win_h) noexcept {
     LobbyModalLayout l{};
-    l.panel   = centered_panel(win_w, win_h, 620.0f, 460.0f);
+    l.panel   = centered_panel(win_w, win_h, 620.0f, 424.0f);
     l.close_x = UiRect{ l.panel.x + l.panel.w - 34.0f, l.panel.y + 8.0f, 26.0f, 24.0f };
     l.value_x = l.panel.x + 190.0f;
 
@@ -198,8 +198,8 @@ CtwModalLayout compute_ctw_modal_layout(int win_w, int win_h) noexcept {
     CtwModalLayout l{};
     l.panel         = centered_panel(win_w, win_h, 840.0f, 560.0f);
     l.close_x       = UiRect{ l.panel.x + l.panel.w - 34.0f, l.panel.y + 10.0f, 24.0f, 24.0f };
-    l.map_rect      = UiRect{ l.panel.x + 20.0f, l.panel.y + 62.0f, l.panel.w - 40.0f, 336.0f };
-    l.details_panel = UiRect{ l.map_rect.x, l.map_rect.y + l.map_rect.h + 10.0f, l.map_rect.w, 86.0f };
+    l.map_rect      = UiRect{ l.panel.x + 20.0f, l.panel.y + 62.0f, l.panel.w - 40.0f, 348.0f };
+    l.details_panel = UiRect{ l.map_rect.x, l.map_rect.y + l.map_rect.h + 10.0f, l.map_rect.w, 74.0f };
 
     for (u8 ti = 0u; ti < bridge::CTW_NUM_TERRITORIES; ++ti) {
         const auto& ts = bridge::ctw_territory_spec(ti);

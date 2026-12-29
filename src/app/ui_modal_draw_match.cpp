@@ -116,7 +116,8 @@ void draw_tech_modal(HudRenderer& hud_gfx,
     for (u32 ft = 0u; ft < 4u; ++ft) {
         draw_tech_tile(static_cast<u8>(16u + ft), tech_lay.future_cells[ft], true, future_col);
     }
-    draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 488.0f, 1.06f, ui_theme::ACCENT,
+    hud_gfx.rect(tech_lay.panel.x + 16.0f, tech_lay.panel.y + 488.0f, tech_lay.panel.w - 32.0f, 1.0f, ui_theme::BORDER);
+    draw_text_shadow(hud_gfx, tech_lay.panel.x + 18.0f, tech_lay.panel.y + 498.0f, 1.12f, ui_theme::ACCENT,
                      "BUILDING INTERNAL UPGRADES (GRANARY / LUMBER MILL / SMELTER / REFINERY)");
     for (u32 bt = 0u; bt < 4u; ++bt) {
         draw_tech_tile(static_cast<u8>(20u + bt), tech_lay.internal_cells[bt], false, ui_theme::ACCENT);

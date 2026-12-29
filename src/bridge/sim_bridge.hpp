@@ -156,8 +156,10 @@ public:
         u32 max_out) noexcept;
 
     u64 publish_count() const noexcept { return publish_count_.load(std::memory_order_acquire); }
+    void set_game_db(const db::GameDb* db) noexcept { game_db_ = db; }
 
 private:
+    const db::GameDb* game_db_{nullptr};
     RenderSnapshot*  buffers_[2]{nullptr, nullptr};
     EntityAnimTrack* anim_tracks_{nullptr};
     u32*             prev_slots_[2]{nullptr, nullptr}; // Packed EntityHandle::raw (slot + 12-bit gen)

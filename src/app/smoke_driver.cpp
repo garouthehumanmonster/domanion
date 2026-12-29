@@ -163,7 +163,6 @@ bool smoke_driver_tick(SmokeDriverState& st, SmokeDriverContext& ctx) {
         case 6: {
             capture_ppm(st, ctx.gl_ctx, "04_modal_pause.ppm");
             ctx.ui_state.open_screen(ScreenState::InMatch);
-            ctx.debug_overlay_enabled = true;
             (void)spawn_skirmish_20v20_scenario(ctx.world, ctx.sim_bridge, ctx.hud, st.battle_x, st.battle_z);
             render::camera_init(ctx.cam, st.battle_x, st.battle_z, 0.42f, 92.0f);
             render::camera_snap(ctx.cam, &ctx.sampler);

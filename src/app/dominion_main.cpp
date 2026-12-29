@@ -360,6 +360,9 @@ int main(int argc, char** argv) {
         else if (capture_screen == "settings") ui_state.open_modal(app::OverlayModal::Settings);
         else if (capture_screen == "wonders") ui_state.open_modal(app::OverlayModal::Wonders);
         else if (capture_screen == "tech") ui_state.open_modal(app::OverlayModal::Tech);
+        else if (capture_screen == "diplomacy") ui_state.open_modal(app::OverlayModal::Diplomacy);
+        else if (capture_screen == "senate") ui_state.open_modal(app::OverlayModal::Senate);
+        else if (capture_screen == "saveload") ui_state.open_modal(app::OverlayModal::SaveLoad);
         else ui_state.open_screen(app::ScreenState::InMatch);
         if (frames_limit == 0u) frames_limit = 16u;
     }

@@ -123,7 +123,8 @@ void main() {
     color += albedo * emissive * 2.0;
     // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
     if ((v_flags & 1u) != 0u && !is_prop) {
-        color += vec3(0.42, 0.92, 0.56) * (0.34 * rim);
+        float sel_rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 4.0);
+        color += mix(albedo, vec3(1.0), 0.20) * vec3(0.95, 0.80, 0.36) * (0.14 * sel_rim * ao);
     }
 #else
     vec3 L = u_sun_dir.xyz;

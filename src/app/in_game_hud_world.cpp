@@ -227,13 +227,8 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
                 }
                 for (int e = 0; e < 4; ++e) {
                     const int a = e, b = (e + 1) & 3;
-                    if (!ok[a] || !ok[b]) continue;
-                    if (a == far_idx || b == far_idx) {
-                        const int vis = (a == far_idx) ? b : a;
-                        hud_gfx.line(px[vis], py[vis], px[vis] + (px[far_idx] - px[vis]) * 0.22f, py[vis] + (py[far_idx] - py[vis]) * 0.22f, 2.2f, decal_col);
-                    } else {
-                        hud_gfx.line(px[a], py[a], px[b], py[b], 2.2f, decal_col);
-                    }
+                    if (!ok[a] || !ok[b] || a == far_idx || b == far_idx) continue;
+                    hud_gfx.line(px[a], py[a], px[b], py[b], 2.2f, decal_col);
                 }
             } else {
                 const Vec4 shadow_col{0.04f, 0.05f, 0.06f, 0.55f};

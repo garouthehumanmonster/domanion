@@ -120,6 +120,13 @@ void populate_world_props(
         return true;
     };
 
+    const float sk_x = (active_players > 0) ? (bridge::fx32_to_f32(capitals[0].x) + 90.0f) : 1490.0f;
+    const float sk_z = (active_players > 0) ? (bridge::fx32_to_f32(capitals[0].z) + 20.0f) : 2068.0f;
+    auto in_skirmish_zone = [&](float x, float z) -> bool {
+        const float dx = x - sk_x, dz = z - sk_z;
+        return (dx * dx + dz * dz) < (44.0f * 44.0f);
+    };
+
     // 1. Lush framing groves, bushes (58) & boulders (57) right around each capital (20..68 m, h >= 2.2 m)
     for (int p = 0; p < active_players; ++p) {
         const float cx = bridge::fx32_to_f32(capitals[p].x);
@@ -130,11 +137,7 @@ void populate_world_props(
             const float tx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float tz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
-            if (th < 2.2f || th > 205.0f) continue;
-            if (active_players >= 2 && p == 0) {
-                const float lx = tx - (cx + 90.0f), lz = tz - (cz + 20.0f);
-                if (lx * lx + lz * lz < 26.0f * 26.0f) continue;
-            }
+            if (th < 2.2f || th > 205.0f || in_skirmish_zone(tx, tz)) continue;
             WorldProp wp{};
             wp.x = tx; wp.y = th; wp.z = tz;
             wp.scale = 1.35f + rand_f() * 0.55f;
@@ -149,7 +152,7 @@ void populate_world_props(
             const float bx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float bz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float bh = sampler.height_m(bx, bz);
-            if (bh < 2.2f || bh > 195.0f) continue;
+            if (bh < 2.2f || bh > 195.0f || in_skirmish_zone(bx, bz)) continue;
             WorldProp bp{};
             bp.x = bx; bp.y = bh; bp.z = bz;
             bp.scale = 1.35f + rand_f() * 0.95f;
@@ -164,7 +167,7 @@ void populate_world_props(
             const float rx = std::clamp(cx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float rz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float rh = sampler.height_m(rx, rz);
-            if (rh < 2.2f || rh > 215.0f) continue;
+            if (rh < 2.2f || rh > 215.0f || in_skirmish_zone(rx, rz)) continue;
             WorldProp rp{};
             rp.x = rx; rp.y = rh; rp.z = rz;
             rp.scale = 0.95f + rand_f() * 0.70f;
@@ -189,7 +192,7 @@ void populate_world_props(
             const float tx = std::clamp(gx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float tz = std::clamp(gz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
-            if (th < 2.4f || th > 218.0f || !far_from_capitals(tx, tz, 44.0f)) continue;
+            if (th < 2.4f || th > 218.0f || !far_from_capitals(tx, tz, 44.0f) || in_skirmish_zone(tx, tz)) continue;
             WorldProp wp{};
             wp.x = tx; wp.y = th; wp.z = tz;
             wp.scale = 1.25f + rand_f() * 0.50f;
@@ -204,7 +207,7 @@ void populate_world_props(
             const float bx = std::clamp(gx + std::cos(ang) * rad, 64.0f, 4030.0f);
             const float bz = std::clamp(gz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float bh = sampler.height_m(bx, bz);
-            if (bh < 2.4f || bh > 205.0f || !far_from_capitals(bx, bz, 40.0f)) continue;
+            if (bh < 2.4f || bh > 205.0f || !far_from_capitals(bx, bz, 40.0f) || in_skirmish_zone(bx, bz)) continue;
             WorldProp bp{};
             bp.x = bx; bp.y = bh; bp.z = bz;
             bp.scale = 1.30f + rand_f() * 0.85f;
@@ -220,7 +223,7 @@ void populate_world_props(
         const float px = 140.0f + rand_f() * 3810.0f;
         const float pz = 140.0f + rand_f() * 3810.0f;
         const float ph = sampler.height_m(px, pz);
-        if (ph < 1.2f || ph > 11.5f || !far_from_capitals(px, pz, 45.0f)) continue;
+        if (ph < 1.2f || ph > 11.5f || !far_from_capitals(px, pz, 45.0f) || in_skirmish_zone(px, pz)) continue;
         WorldProp wp{};
         wp.x = px; wp.y = ph; wp.z = pz;
         wp.scale = 1.15f + rand_f() * 0.45f;

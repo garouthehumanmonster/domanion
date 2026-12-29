@@ -28,6 +28,7 @@ public:
     u64 slot_stride() const { return m_slot_stride; }
     u32 slot_index() const { return m_slot_index; }
     u64 frame_index() const { return m_frame_index; }
+    void bind_uniform_range(u32 binding, u64 bytes) const noexcept;
 
     void destroy();
 

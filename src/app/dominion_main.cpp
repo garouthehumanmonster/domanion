@@ -212,9 +212,8 @@ int main(int argc, char** argv) {
     if (!hdr_target.create(ledger, VramCat::HdrTargets, VramCat::DepthTargets,
                            "scene_hdr", width, height, TexFmt::RGBA16F, true)) return 5;
 
-    GLint ssbo_align = 0, ubo_align = 0;
-    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssbo_align);
-    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &ubo_align);
+    const u32 ssbo_align = static_cast<u32>(ctx.caps().ssbo_offset_align);
+    const u32 ubo_align  = static_cast<u32>(ctx.caps().ubo_offset_align);
 
     assets::TextureData vfx_tex26;
     const assets::TextureData* vfx_tex26_ptr = nullptr;
@@ -223,7 +222,7 @@ int main(int argc, char** argv) {
     }
 
     ParticleSystem particles;
-    if (!particles.init(ledger, static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align), vfx_tex26_ptr)) return 5;
+    if (!particles.init(ledger, ssbo_align, ubo_align, vfx_tex26_ptr)) return 5;
 
     PostFxSystem postfx;
     if (!postfx.init(ledger, width, height)) return 5;
@@ -586,8 +585,7 @@ int main(int argc, char** argv) {
             set_sun(*uniforms, is_night ? 26.0f : 46.0f, 228.0f);
             uniforms->sun_dir[3] = is_night ? 0.55f : 1.14f;
         }
-        glBindBufferRange(GL_UNIFORM_BUFFER, BIND_UBO_FRAME, frame_ring.buffer(),
-                          static_cast<GLintptr>(frame_ring.slot_offset()), sizeof(FrameUniforms));
+        frame_ring.bind_uniform_range(BIND_UBO_FRAME, sizeof(FrameUniforms));
 
         entity_renderer.begin_frame(static_cast<int>(frame_count));
         app::populate_scene_feed(
@@ -611,13 +609,10 @@ int main(int argc, char** argv) {
         }
         lighting.render_shadows(entity_renderer, shader_lib);
 
-        glDepthMask(GL_TRUE);
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_GREATER);
+        begin_reverse_z_depth_pass();
         const float fog_color[4] = { 0.58f, 0.66f, 0.78f, 1.0f };
         hdr_target.clear(fog_color);
-        glBindFramebuffer(GL_FRAMEBUFFER, hdr_target.fbo());
-        glViewport(0, 0, width, height);
+        hdr_target.bind();
 
         terrain_renderer.frame_begin(eye, frustum_from_view_proj(view_proj));
         terrain_renderer.draw_terrain(shader_lib.program(ProgramId::TerrainOvl));

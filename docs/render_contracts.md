@@ -346,3 +346,20 @@ Craters are cosmetic (`ovl_crater_albedo` / `ovl_crater_normal` applied in fragm
 2. `Lit_ShadowResources`, `Ui_AtlasUpload`, `Marks_Resources` (GPU resources & `VramLedger`).
 3. `Shadow_TerrainGpu`, `Pbr_Gpu`, `Shadow_CascadeDepth` (GPU math parity & cascade depth write).
 4. `Lit_Programs`, `Shadow_Entity_Cascades`, `Shadow_NoAcne`, `Shadow_Terrain_Scene`, `Shadow_FlagsNeutral` (full lit scene integration).
+
+## 25. Post-Gate-13 Live Bindings (VFX, Post-FX & HUD)
+Synced with `src/render/gl_bindings.hpp` (`TEX 28/32`, `IMG 6/8`):
+
+| Symbol | Type | Value | Target |
+|---|---|---|---|
+| `BIND_UBO_VFX` | UBO | 7 | VFX particle simulation & billboard parameters |
+| `BIND_UBO_TONEMAP` | UBO | 8 | Exposure, bloom intensity, and AgX/ACES tonemap parameters |
+| `BIND_SSBO_PARTICLES`..`BIND_SSBO_PARTICLE_CTRL` | SSBO | 15..20 | GPU particle pool, spawn queue, ping-pong alive lists, free list, and indirect control |
+| `BIND_SSBO_HUD_QUADS` | SSBO | 21 | `HudQuad` buffer (48 B/entry, `HUD_MAX_QUADS = 6144`) |
+| `TEX_SCENE_DEPTH` | Texture 2D | 22 | Reverse-Z `D32F` scene depth for soft VFX and post-FX |
+| `TEX_VFX_ATLAS` | Texture 2D | 23 | VFX flipbook atlas |
+| `TEX_BLOOM_SRC` | Texture 2D | 24 | Bloom mip source texture |
+| `TEX_HUD_FONT` | Texture 2D | 25 | 5x7 fallback bitmap HUD font atlas |
+| `TEX_HUD_ART` | Texture 2D | 26 | HUD portrait/panel art atlas |
+| `TEX_HUD_TITLE` | Texture 2D | 27 | Title screen art texture |
+| `IMG_BLOOM_DST` | Image 2D | 5 | Compute bloom downsample/upsample write target |

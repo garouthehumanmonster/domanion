@@ -21,6 +21,14 @@ static_assert(sizeof(HudQuad) == 48);
 static_assert(alignof(HudQuad) == 16);
 static_assert(std::is_trivially_copyable_v<HudQuad>);
 
+// Living War-Table Atlas WCAG AA+ semantic color tokens
+inline constexpr Vec4 HUD_COL_SURFACE_ATLAS  {0.031f, 0.035f, 0.055f, 1.000f}; // #08090E
+inline constexpr Vec4 HUD_COL_SURFACE_RAISED {0.051f, 0.063f, 0.094f, 1.000f}; // #0D1018
+inline constexpr Vec4 HUD_COL_INK_PARCHMENT  {0.984f, 0.965f, 0.906f, 1.000f}; // #FBF6E7
+inline constexpr Vec4 HUD_COL_ACCENT_BRASS   {0.878f, 0.722f, 0.329f, 1.000f}; // #E0B854
+inline constexpr Vec4 HUD_COL_STATE_FRIENDLY {0.341f, 0.941f, 0.600f, 1.000f}; // #57F099
+inline constexpr Vec4 HUD_COL_STATE_DANGER   {0.937f, 0.302f, 0.275f, 1.000f}; // #EF4D46
+
 struct HudButtonDesc {
     float       x{0.0f};
     float       y{0.0f};
@@ -36,6 +44,10 @@ struct HudButtonDesc {
     bool        accent{false};
     bool        center_label{false};
     Vec4        accent_color{0.86f, 0.72f, 0.34f, 1.0f};
+    bool        focused{false};
+    bool        selected{false};
+    bool        loading{false};
+    bool        error{false};
 };
 
 struct HudTooltipDesc {

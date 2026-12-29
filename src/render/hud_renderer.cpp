@@ -97,7 +97,7 @@ constexpr u32   MSDF_ICON_Y0  = 384u;
 // Proportional advance fractions (in units of cell_px) derived from tools/texture_baker/font_data.py (ASCII 32..126)
 constexpr float K_MSDF_ADV_FRAC[95] = {
     0.280f, 0.220f, 0.266f, 0.483f, 0.483f, 0.483f, 0.483f, 0.220f, 0.257f, 0.257f, 0.357f, 0.393f,
-    0.220f, 0.393f, 0.220f, 0.483f, 0.483f, 0.339f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
+    0.220f, 0.393f, 0.220f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
     0.483f, 0.483f, 0.220f, 0.220f, 0.393f, 0.393f, 0.393f, 0.483f, 0.483f, 0.483f, 0.465f, 0.483f,
     0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f,
     0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.483f, 0.302f,
@@ -117,7 +117,7 @@ constexpr const char* K_AGE_ROMAN[8] = {
 bool HudRenderer::init(VramLedger& ledger) noexcept {
     destroy();
 
-    if (!font_tex_.create_2d(ledger, VramCat::PostFx, "HudFontAtlas", TexFmt::R8, ATLAS_W, ATLAS_H, 1u)) {
+    if (!font_tex_.create_2d(ledger, VramCat::UiAtlas, "HudFontAtlas", TexFmt::R8, ATLAS_W, ATLAS_H, 1u)) {
         return false;
     }
     glTextureParameteri(font_tex_.id(), GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -142,7 +142,7 @@ bool HudRenderer::init(VramLedger& ledger) noexcept {
     glTextureSubImage2D(font_tex_.id(), 0, 0, 0, ATLAS_W, ATLAS_H, GL_RED, GL_UNSIGNED_BYTE, pixels);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
-    if (!quad_ssbo_.create(ledger, VramCat::PostFx, "HudQuadSsbo",
+    if (!quad_ssbo_.create(ledger, VramCat::UiAtlas, "HudQuadSsbo",
                            HUD_MAX_QUADS * sizeof(HudQuad), nullptr, GL_DYNAMIC_STORAGE_BIT)) {
         destroy();
         return false;
@@ -434,16 +434,42 @@ void HudRenderer::draw_button(const HudButtonDesc& btn) noexcept {
             bg     = btn.active ? Vec4{0.095f, 0.245f, 0.175f, 0.98f}
                    : (btn.accent ? Vec4{btn.accent_color.x * 0.28f, btn.accent_color.y * 0.28f, btn.accent_color.z * 0.28f, 0.98f}
                                  : Vec4{0.110f, 0.137f, 0.204f, 0.98f});
-            border = btn.active ? Vec4{0.340f, 0.940f, 0.600f, 1.00f}
-                                : Vec4{0.878f, 0.722f, 0.329f, 0.92f};
+            border = btn.active ? Vec4{HUD_COL_STATE_FRIENDLY.x, HUD_COL_STATE_FRIENDLY.y, HUD_COL_STATE_FRIENDLY.z, 1.00f}
+                                : Vec4{HUD_COL_ACCENT_BRASS.x, HUD_COL_ACCENT_BRASS.y, HUD_COL_ACCENT_BRASS.z, 0.92f};
         } else {
-            border = {0.937f, 0.302f, 0.275f, 0.48f};
+            border = {HUD_COL_STATE_DANGER.x, HUD_COL_STATE_DANGER.y, HUD_COL_STATE_DANGER.z, 0.48f};
         }
     }
 
+    if (btn.error) {
+        bg     = {0.220f, 0.065f, 0.065f, 0.96f};
+        border = {HUD_COL_STATE_DANGER.x, HUD_COL_STATE_DANGER.y, HUD_COL_STATE_DANGER.z, 0.98f};
+        fg     = HUD_COL_INK_PARCHMENT;
+        ic_col = HUD_COL_STATE_DANGER;
+    } else if (btn.loading) {
+        bg     = {HUD_COL_SURFACE_RAISED.x, HUD_COL_SURFACE_RAISED.y, HUD_COL_SURFACE_RAISED.z, 0.92f};
+        border = {HUD_COL_ACCENT_BRASS.x, HUD_COL_ACCENT_BRASS.y, HUD_COL_ACCENT_BRASS.z, 0.72f};
+        fg     = {HUD_COL_INK_PARCHMENT.x, HUD_COL_INK_PARCHMENT.y, HUD_COL_INK_PARCHMENT.z, 0.78f};
+    } else if (btn.selected) {
+        bg     = {0.070f, 0.165f, 0.120f, 0.97f};
+        border = {HUD_COL_STATE_FRIENDLY.x, HUD_COL_STATE_FRIENDLY.y, HUD_COL_STATE_FRIENDLY.z, 0.95f};
+        fg     = HUD_COL_INK_PARCHMENT;
+        ic_col = HUD_COL_STATE_FRIENDLY;
+    }
+
+    const bool strong_border = btn.hovered || btn.active || btn.selected || btn.error || btn.focused;
     bevel_panel(btn.x, btn.y, btn.w, btn.h, bg, 0.045f, 0.09f);
-    if (btn.active || btn.hovered || !btn.enabled) {
-        rect(btn.x + 2.0f, btn.y + 1.0f, btn.w - 4.0f, (btn.active || btn.hovered) ? 1.5f : 1.0f, border);
+    if (btn.active || btn.hovered || !btn.enabled || btn.selected || btn.error || btn.loading || btn.focused) {
+        rect(btn.x + 2.0f, btn.y + 1.0f, btn.w - 4.0f, strong_border ? 1.5f : 1.0f, border);
+    }
+    if (btn.selected) {
+        rect(btn.x + 2.0f, btn.y + btn.h - 2.5f, btn.w - 4.0f, 2.0f, {HUD_COL_STATE_FRIENDLY.x, HUD_COL_STATE_FRIENDLY.y, HUD_COL_STATE_FRIENDLY.z, 0.95f});
+    }
+    if (btn.loading && btn.w > 8.0f) {
+        rect(btn.x + 2.0f, btn.y + btn.h - 3.0f, (btn.w - 4.0f) * 0.45f, 2.0f, {HUD_COL_ACCENT_BRASS.x, HUD_COL_ACCENT_BRASS.y, HUD_COL_ACCENT_BRASS.z, 0.90f});
+    }
+    if (btn.focused) {
+        rect_outline(btn.x - 2.0f, btn.y - 2.0f, btn.w + 4.0f, btn.h + 4.0f, 1.5f, {HUD_COL_ACCENT_BRASS.x, HUD_COL_ACCENT_BRASS.y, HUD_COL_ACCENT_BRASS.z, 0.95f});
     }
 
     const bool has_art  = (btn.art_cell < HUD_ART_CELLS) && has_art_icons();

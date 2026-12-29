@@ -3,7 +3,7 @@
 This document defines the post-Milestone 1 end-product architecture (**Gates 31â€“43**) and the canonical **Rise of Nations Entity, Stance, Economy, and Control Specification** for `domanion`. All milestones remain bound by the engine invariants:
 
 - **Simulation Determinism (`RON_SIM_NO_FLOAT=1`)**: Zero `float`, `double`, `<cmath>`, or heap allocations in `src/sim/`. `sizeof(SimCommand) == 32`, `sizeof(PlayerEconState) == 256`, `EntityStore` and `SimState` 64-byte aligned, trivially copyable, and bit-identical across replay/lockstep runs.
-- **GPU & Binding Budget**: `TEX <= 32`, `IMG <= 8`, `VRAM <= 2304 MiB` (RTX 4050 6 GB target, zero runtime shader/texture leaks).
+- **GPU & Binding Budget**: `TEX <= 32`, `IMG <= 8`, `VRAM <= 2304 MiB` (RTX 3050 target, zero runtime shader/texture leaks).
 
 ---
 
@@ -67,7 +67,7 @@ This document defines the post-Milestone 1 end-product architecture (**Gates 31â
 | **Gate 36** | Skirmish Lobby & Map Generator | Multi-biome procedural map scripts (Continent, Archipelago, Mediterranean, Highlands), AI personality profiles, and match-rules configuration. |
 | **Gate 37** | Campaign World Map ("Conquer the World") | Persistent strategic theatre map with territory bonuses, supply cards, and tactical skirmish launch hooks. |
 | **Gate 38** | Full Audio & Dynamic Music Engine | Age-adaptive orchestral/ambient music stems, 3D spatialized combat/explosion mix, and voice acknowledgment barks. |
-| **Gate 39** | Replay Theater & Observer Mode | Scrubbable timeline playback from `.dn26` / LZ4 replays, multi-player resource/army telemetry graphs, and free-cam observer mode. |
+| **Gate 39** | Replay Theater & Observer Mode | Scrubbable timeline playback from `.dn26rep` / LZ4 replays, multi-player resource/army telemetry graphs, and free-cam observer mode. |
 | **Gate 40** | Modding & Data-Driven Balance | Hot-reloadable JSON/TOML balance tables compiled to fixed-point POD tables at startup with schema validation. |
 | **Gate 41** | Accessibility & Localization | Scalable MSDF UI themes, colorblind-safe faction palettes, remappable hotkey profiles, and UTF-8 glyph atlas extensions. |
 | **Gate 42** | Performance & Stress Certification | 10,000-entity 20 Hz sim tick `< 4.0 ms`, 4K/1440p render frame `< 8.3 ms` (120 FPS), VRAM strictly `<= 2304 MiB`, zero memory leaks over 6-hour soak. |

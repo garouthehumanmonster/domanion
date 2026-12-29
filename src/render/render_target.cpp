@@ -55,6 +55,11 @@ void RenderTarget::clear(const float rgba[4]) {
     }
 }
 
+void RenderTarget::bind() const noexcept {
+    glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
+    glViewport(0, 0, static_cast<GLsizei>(m_w), static_cast<GLsizei>(m_h));
+}
+
 void RenderTarget::destroy() {
     if (m_fbo != 0) {
         glDeleteFramebuffers(1, &m_fbo);

@@ -49,7 +49,7 @@ void main() {
         float mask = texture(u_hud_font, v_uv).r;
         frag_color = vec4(v_color.rgb, v_color.a * mask);
     } else if (v_mode < 4.5) {
-        // 2026 Painted 4x4 RTS Icon Atlas (TEX_HUD_ART)
+        // 2026 Painted 8x8 RTS Icon Atlas (TEX_HUD_ART)
         vec4 texel = texture(u_hud_art, v_uv);
         frag_color = texel * v_color;
     } else if (v_mode > 5.5) {

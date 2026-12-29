@@ -1961,6 +1961,48 @@ RON_TEST(Game_Wave14AudioAntiFatigueAndDetune) {
     RON_EXPECT_TRUE(seen_mid || seen_high);
 }
 
+RON_TEST(ReplayLog_SaturationAndTruncation) {
+    MemoryArena replay_arena;
+    RON_CHECK(replay_arena.init(8u << 20, 8u << 20, "q3_replay").is_ok());
+    auto* replay = replay_arena.alloc<bridge::ReplayLog>(1u);
+    RON_CHECK(replay != nullptr);
+    replay->init(0x2026'0003ULL);
+
+    RON_CHECK_EQ(replay->command_count, 0u);
+    RON_CHECK_EQ(replay->commands_truncated, 0u);
+    RON_CHECK_EQ(replay->dropped_commands, 0u);
+    RON_CHECK_EQ(replay->checkpoint_count, 0u);
+    RON_CHECK_EQ(replay->hashes_truncated, 0u);
+    RON_CHECK_EQ(replay->dropped_checkpoints, 0u);
+
+    for (u32 i = 0u; i < bridge::REPLAY_MAX_COMMANDS + 5u; ++i) {
+        SimCommand cmd{};
+        cmd.execute_tick = i + 1u;
+        cmd.type         = CommandType::Nop;
+        cmd.player_id    = 0u;
+        const bool ok = replay->record_command(cmd);
+        RON_CHECK_EQ(ok, i < bridge::REPLAY_MAX_COMMANDS);
+    }
+    RON_CHECK_EQ(replay->command_count, bridge::REPLAY_MAX_COMMANDS);
+    RON_CHECK_EQ(replay->commands_truncated, 1u);
+    RON_CHECK_EQ(replay->dropped_commands, 5u);
+
+    MemoryArena sim_arena;
+    RON_CHECK(sim_arena.init(128u << 20, 128u << 20, "q3_sim").is_ok());
+    SimWorld world;
+    RON_CHECK(world.init(sim_arena, 0x2026'0003ULL).is_ok());
+
+    RON_CHECK(replay->record_checkpoint(world.state()));
+    RON_CHECK_EQ(replay->checkpoint_count, 1u);
+    replay->checkpoint_count = bridge::REPLAY_MAX_HASHES - 1u;
+    RON_CHECK(replay->record_checkpoint(world.state()));
+    RON_CHECK(!replay->record_checkpoint(world.state()));
+    RON_CHECK(!replay->record_checkpoint(world.state()));
+    RON_CHECK_EQ(replay->checkpoint_count, bridge::REPLAY_MAX_HASHES);
+    RON_CHECK_EQ(replay->hashes_truncated, 1u);
+    RON_CHECK_EQ(replay->dropped_checkpoints, 2u);
+}
+
 } // namespace ron
 
 

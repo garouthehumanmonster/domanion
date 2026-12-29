@@ -2,6 +2,7 @@
 #include "sim/strategic_ai.hpp"
 #include "sim/warfare_fow.hpp"
 #include "core/hash.hpp"
+#include "core/assert_log.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -34,23 +35,42 @@ const char* bisect_subsystem_divergence(const SubsystemHashes& a, const Subsyste
 }
 
 void ReplayLog::init(u64 seed) noexcept {
-    magic            = REPLAY_MAGIC_RP26;
-    version          = 1u;
-    match_seed       = seed;
-    total_ticks      = 0u;
-    command_count    = 0u;
-    checkpoint_count = 0u;
-    pad              = 0u;
+    magic               = REPLAY_MAGIC_RP26;
+    version             = 1u;
+    match_seed          = seed;
+    total_ticks         = 0u;
+    command_count       = 0u;
+    checkpoint_count    = 0u;
+    pad                 = 0u;
+    dropped_commands    = 0u;
+    dropped_checkpoints = 0u;
+    commands_truncated  = 0u;
+    hashes_truncated    = 0u;
+    std::memset(pad_trunc, 0, sizeof(pad_trunc));
 }
 
 bool ReplayLog::record_command(const SimCommand& cmd) noexcept {
-    if (command_count >= REPLAY_MAX_COMMANDS) return false;
+    if (command_count >= REPLAY_MAX_COMMANDS) {
+        if (commands_truncated == 0u) {
+            commands_truncated = 1u;
+            RON_LOG_WARN("ReplayLog: REPLAY_MAX_COMMANDS (%u) exceeded; dropping further commands", REPLAY_MAX_COMMANDS);
+        }
+        ++dropped_commands;
+        return false;
+    }
     commands[command_count++] = cmd;
     return true;
 }
 
 bool ReplayLog::record_checkpoint(const SimState& state) noexcept {
-    if (checkpoint_count >= REPLAY_MAX_HASHES) return false;
+    if (checkpoint_count >= REPLAY_MAX_HASHES) {
+        if (hashes_truncated == 0u) {
+            hashes_truncated = 1u;
+            RON_LOG_WARN("ReplayLog: REPLAY_MAX_HASHES (%u) exceeded; dropping further checkpoints", REPLAY_MAX_HASHES);
+        }
+        ++dropped_checkpoints;
+        return false;
+    }
     checkpoints[checkpoint_count++] = compute_subsystem_hashes(state);
     return true;
 }

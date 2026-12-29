@@ -63,8 +63,8 @@ FORBIDDEN_IMGUI_INCLUDE_RE = re.compile(r'#\s*include\s+[<"](?:[^>"]*/)?imgui')
 BUILD_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 120
 
-LINK_AUDIT_EXES = ("build/ron_view.exe", "build/ron_tests.exe")
-GPU_PREF_FILES = ("src/render/ron_view_main.cpp", "tests/render/test_main.cpp")
+LINK_AUDIT_EXES = ("build/ron_view.exe", "build/ron_tests.exe", "build/dominion.exe", "build/ron_soak.exe")
+GPU_PREF_FILES = ("src/render/ron_view_main.cpp", "tests/render/test_main.cpp", "src/app/dominion_main.cpp")
 BANNED_DLL_SUBSTRINGS = ("libstdc++", "libgcc", "libwinpthread")
 ALLOWED_WIN_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-")
 ALLOWED_WIN_SYSTEM_DLLS = {
@@ -463,8 +463,34 @@ def stage_file_ratchet() -> StageResult:
     )
 
 
+def _check_binding_docs(groups: dict[str, list[tuple[str, int]]]) -> list[str]:
+    """Verify every BIND_UBO_*, BIND_SSBO_*, TEX_*, IMG_* symbol is documented in docs/render_contracts.md."""
+    doc_path = REPO_ROOT / "docs" / "render_contracts.md"
+    if not doc_path.is_file():
+        return ["Missing docs/render_contracts.md for GL binding doc-sync check"]
+    doc_text = doc_path.read_text(encoding="utf-8", errors="replace")
+    sym_pat = r"`((?:BIND_UBO_|BIND_SSBO_|TEX_|IMG_)[A-Z0-9_]+)`"
+    doc_syms = set(re.findall(sym_pat, doc_text))
+    all_entries = [(name, slot, prefix) for prefix, items in groups.items() for name, slot in items]
+    name_to_slot = {name: (slot, prefix) for name, slot, prefix in all_entries}
+    for m in re.finditer(rf"{sym_pat}\s*\.\.\s*{sym_pat}", doc_text):
+        a, b = m.group(1), m.group(2)
+        if a in name_to_slot and b in name_to_slot:
+            sa, pa = name_to_slot[a]
+            sb, pb = name_to_slot[b]
+            if pa == pb:
+                for name, slot, prefix in all_entries:
+                    if prefix == pa and sa <= slot <= sb:
+                        doc_syms.add(name)
+    return [
+        f"Undocumented GL binding in docs/render_contracts.md: {name} (slot {slot})"
+        for name, slot, _ in all_entries
+        if name not in doc_syms
+    ]
+
+
 def stage_bindings() -> StageResult:
-    """Validate GL binding slot uniqueness and Ampere unit ceilings."""
+    """Validate GL binding slot uniqueness, Ampere unit ceilings, and docs sync."""
     t0 = time.monotonic()
     bindings_path = REPO_ROOT / "src" / "render" / "gl_bindings.hpp"
     groups, errors = parse_gl_bindings(bindings_path)
@@ -486,6 +512,8 @@ def stage_bindings() -> StageResult:
         errors.append(f"TEX_* max slot {tex_max} violates GL_MAX_TEXTURE_IMAGE_UNITS (< {TEX_UNIT_CAP})")
     if img_max >= IMG_UNIT_CAP:
         errors.append(f"IMG_* max slot {img_max} violates GL_MAX_IMAGE_UNITS (< {IMG_UNIT_CAP})")
+
+    errors.extend(_check_binding_docs(groups))
 
     tex_headroom = TEX_UNIT_CAP - (tex_max + 1) if tex_slots else TEX_UNIT_CAP
     img_headroom = IMG_UNIT_CAP - (img_max + 1) if img_slots else IMG_UNIT_CAP

@@ -14,8 +14,14 @@
 
 namespace ron::render {
 
+static_assert(MAX_BUCKETS == RON_MAX_BUCKETS, "MAX_BUCKETS must match RON_MAX_BUCKETS in gl_bindings.hpp");
+
 bool EntityRenderer::init(VramLedger& ledger, EntityAssets& assets, ShaderLibrary* shaders) {
     shutdown();
+    if (assets.model_count() < 0 || static_cast<u32>(assets.model_count()) > MAX_MODELS) {
+        RON_LOG_ERROR("EntityRenderer: model_count %d exceeds MAX_MODELS (%u)", assets.model_count(), MAX_MODELS);
+        return false;
+    }
     assets_ = &assets;
 
     if (shaders) {
@@ -54,7 +60,8 @@ bool EntityRenderer::init(VramLedger& ledger, EntityAssets& assets, ShaderLibrar
     prog_draw_lit_     = shaders_->program(ProgramId::EntityLit);
     prog_draw_lit_ovl_ = shaders_->program(ProgramId::EntityLitOvl);
 
-    if (!prog_cull_count_ || !prog_cull_scan_ || !prog_cull_scatter_ || !prog_draw_ || !prog_draw_ovl_) {
+    if (!prog_cull_count_ || !prog_cull_scan_ || !prog_cull_scatter_ || !prog_draw_ || !prog_draw_ovl_ ||
+        !prog_draw_lit_ || !prog_draw_lit_ovl_) {
         RON_LOG_ERROR("EntityRenderer: missing required shader program");
         shutdown();
         return false;
@@ -110,18 +117,19 @@ bool EntityRenderer::init(VramLedger& ledger, EntityAssets& assets, ShaderLibrar
         return false;
     }
 
-    // 6. EntityUbo: 160 B
-    if (!ubo_.create(ledger, VramCat::EntityBuffers, "entity_ubo",
-                     sizeof(EntityUbo), nullptr, GL_DYNAMIC_STORAGE_BIT)) {
-        RON_LOG_ERROR("EntityRenderer: failed to create EntityUbo");
+    // 6. EntityUbo: 3-slot persistent coherent ring (aligned stride x 3)
+    if (!ubo_ring_.create(ledger, VramCat::EntityBuffers, "entity_ubo_ring",
+                          sizeof(EntityUbo), static_cast<u32>(ssbo_align), static_cast<u32>(ubo_align))) {
+        RON_LOG_ERROR("EntityRenderer: failed to create EntityUbo ring");
         shutdown();
         return false;
     }
 
     vram_bytes_ = ring_.slot_stride() * 3 + visible_.size() + ranks_.size() +
-                  indirect_.size() + counters_.size() + ubo_.size();
+                  indirect_.size() + counters_.size() + ubo_ring_.slot_stride() * 3;
 
-    mapped_slot_ = ring_.begin_frame();
+    mapped_slot_ = nullptr;
+    mapped_ubo_ = nullptr;
     feed_.clear();
     upload_count_ = 0;
 
@@ -130,27 +138,45 @@ bool EntityRenderer::init(VramLedger& ledger, EntityAssets& assets, ShaderLibrar
 
 void EntityRenderer::shutdown() noexcept {
     ring_.destroy();
+    ubo_ring_.destroy();
     visible_.destroy();
     ranks_.destroy();
     indirect_.destroy();
     counters_.destroy();
-    ubo_.destroy();
 
     owned_shaders_.reset();
     shaders_ = nullptr;
+    lighting_ = nullptr;
     assets_ = nullptr;
     overlays_ = nullptr;
+    shadow_margin_ = 0.0f;
+    feed_.clear();
     mapped_slot_ = nullptr;
+    mapped_ubo_ = nullptr;
     upload_count_ = 0;
+    prog_cull_count_ = 0;
+    prog_cull_scan_ = 0;
+    prog_cull_scatter_ = 0;
+    prog_draw_ = 0;
+    prog_draw_ovl_ = 0;
+    prog_draw_lit_ = 0;
+    prog_draw_lit_ovl_ = 0;
     vram_bytes_ = 0;
 }
 
 void EntityRenderer::begin_frame(int frame_index) {
     (void)frame_index;
-    ring_.end_frame();
     mapped_slot_ = ring_.begin_frame();
+    mapped_ubo_ = ubo_ring_.begin_frame();
     feed_.clear();
     upload_count_ = 0;
+}
+
+void EntityRenderer::end_frame() {
+    ring_.end_frame();
+    ubo_ring_.end_frame();
+    mapped_slot_ = nullptr;
+    mapped_ubo_ = nullptr;
 }
 
 void EntityRenderer::upload() {
@@ -162,15 +188,15 @@ void EntityRenderer::upload() {
 }
 
 void EntityRenderer::cull(const FrameUniforms& frame, float alpha, float time_s, bool freeze) {
-    if (!assets_) return;
+    if (!assets_ || !mapped_ubo_) return;
 
     u32 model_count = static_cast<u32>(assets_->model_count());
 
     EntityUbo ubo;
     entity_fill_ubo(frame, alpha, upload_count_, model_count, time_s, &ubo);
     ubo.time_p[2] = shadow_margin_;
-    glNamedBufferSubData(ubo_.id(), 0, sizeof(EntityUbo), &ubo);
-    glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_ENTITY, ubo_.id());
+    std::memcpy(mapped_ubo_, &ubo, sizeof(EntityUbo));
+    ubo_ring_.bind_uniform_range(BIND_UBO_ENTITY, sizeof(EntityUbo));
 
     if (freeze) {
         return;
@@ -209,7 +235,7 @@ void EntityRenderer::cull(const FrameUniforms& frame, float alpha, float time_s,
         glDispatchCompute(groups, 1, 1);
     }
 
-    glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT);
+    glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
 void EntityRenderer::draw(const FrameUniforms& frame) {
@@ -254,7 +280,7 @@ void EntityRenderer::draw(const FrameUniforms& frame) {
     glBindBufferRange(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_INSTANCES, ring_.buffer(), ring_.slot_offset(), inst_bytes);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_VISIBLE, visible_.id());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_MODELS, assets_->model_ssbo());
-    glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_ENTITY, ubo_.id());
+    ubo_ring_.bind_uniform_range(BIND_UBO_ENTITY, sizeof(EntityUbo));
 
     // Bind Draw indirect buffer
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, indirect_.id());
@@ -316,7 +342,7 @@ void EntityRenderer::draw_shadow_cascade(int c, u32 shadow_prog, const GpuBuffer
     glBindBufferRange(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_INSTANCES, ring_.buffer(), ring_.slot_offset(), inst_bytes);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_VISIBLE, visible_.id());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_MODELS, assets_->model_ssbo());
-    glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_ENTITY, ubo_.id());
+    ubo_ring_.bind_uniform_range(BIND_UBO_ENTITY, sizeof(EntityUbo));
     if (lighting_ubo.id() != 0) {
         glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_LIGHT, lighting_ubo.id());
     }

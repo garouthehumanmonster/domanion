@@ -8,9 +8,10 @@ namespace ron::render {
 
 // §1 Constants
 constexpr u32   MAX_INSTANCES  = 65536;
-constexpr u32   MAX_MODELS     = 128;
+constexpr u32   MAX_MODELS     = 160;
 constexpr u32   LODS_PER_MODEL = 3;
-constexpr u32   MAX_BUCKETS    = MAX_MODELS * LODS_PER_MODEL; // 384
+constexpr u32   MAX_BUCKETS    = MAX_MODELS * LODS_PER_MODEL; // 480
+static_assert(MAX_BUCKETS <= 512u, "entity_cull_scan.comp supports at most 512 buckets (256 threads x 2)");
 constexpr float CULL_PX        = 1.5f;
 constexpr u32   VAT_FRAMES     = 44;
 constexpr u32   VAT_COLS       = 48; // 16 parts x 3 texels

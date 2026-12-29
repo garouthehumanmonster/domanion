@@ -72,6 +72,14 @@ void PersistentRing::end_frame() {
     m_frame_index++;
 }
 
+void PersistentRing::bind_uniform_range(u32 binding, u64 bytes) const noexcept {
+    if (m_buffer != 0 && bytes > 0) {
+        glBindBufferRange(GL_UNIFORM_BUFFER, binding, m_buffer,
+                          static_cast<GLintptr>(slot_offset()),
+                          static_cast<GLsizeiptr>(bytes));
+    }
+}
+
 void PersistentRing::destroy() {
     for (int i = 0; i < 3; ++i) {
         if (m_fences[i] != nullptr) {

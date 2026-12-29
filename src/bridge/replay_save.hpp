@@ -9,8 +9,8 @@ namespace ron::bridge {
 
 inline constexpr u32 REPLAY_MAGIC_RP26   = 0x36325052u; // 'RP26'
 inline constexpr u32 SAVE_MAGIC_DN26     = 0x36324E44u; // 'DN26'
-inline constexpr u32 REPLAY_MAX_COMMANDS = 16384u;
-inline constexpr u32 REPLAY_MAX_HASHES   = 1024u;
+inline constexpr u32 REPLAY_MAX_COMMANDS = 131072u;
+inline constexpr u32 REPLAY_MAX_HASHES   = 4096u;
 
 // -------------------------------------------------------------------------
 // Gate 27: Per-Subsystem XXH64 Hash Snapshot for 100-Tick Desync Bisector
@@ -47,6 +47,11 @@ struct ReplayLog {
     u32             pad{0u};
     SimCommand      commands[REPLAY_MAX_COMMANDS]{};
     SubsystemHashes checkpoints[REPLAY_MAX_HASHES]{};
+    u32             dropped_commands{0u};
+    u32             dropped_checkpoints{0u};
+    u8              commands_truncated{0u};
+    u8              hashes_truncated{0u};
+    u8              pad_trunc[6]{};
 
     void init(u64 seed) noexcept;
     bool record_command(const SimCommand& cmd) noexcept;

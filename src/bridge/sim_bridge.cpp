@@ -13,85 +13,66 @@ float angle16_to_rad(Angle16 a) noexcept {
     return static_cast<float>(a.raw) * K_TWO_PI_OVER_65536;
 }
 
-VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant) noexcept {
-    // Full 8-Age visual progression (Ages 0..7 -> Ancient through Information Age)
-    switch (arch) {
-        case 0u: // Infantry: Spear -> Pikeman -> Musket -> Rifle -> AT/Modern -> Exo-Special
-            if (owner_age >= 7u) return { 6u, 3.40f };
-            if (owner_age >= 6u) return { 5u, 3.38f };
-            if (owner_age >= 5u) return { 4u, 3.35f };
-            if (owner_age >= 3u) return { 3u, 3.35f };
-            if (owner_age >= 1u) return { MODEL_ID_PIKEMAN, 3.25f };
-            return { 0u, 3.35f };
-        case 1u: // Cavalry / Armor: Chariot -> Light Cav -> Heavy Knight -> Early Tank -> MBT -> Future UGV
-            if (owner_age >= 7u) return { 22u, 1.45f };
-            if (owner_age >= 5u) return { 14u, 1.38f };
-            if (owner_age >= 4u) return { 13u, 1.38f };
-            if (owner_age >= 2u) return { 10u, 2.35f };
-            if (owner_age == 0u) return { MODEL_ID_CHARIOT, 2.25f };
-            return { 9u, 2.35f };
-        case 2u: // Siege / Artillery: Catapult -> Cannon -> Howitzer -> SP Arty -> HIMARS Rocket
-            if (owner_age >= 7u) return { 18u, 1.18f };
-            if (owner_age >= 6u) return { 16u, 1.12f };
-            if (owner_age >= 4u) return { MODEL_ID_HOWITZER, 1.15f };
-            if (owner_age >= 3u) return { 12u, 1.15f };
-            return { 11u, 1.15f };
-        case 3u:  return (owner_age < 4u) ? VisualModelMapping{ 1u, 3.15f } : VisualModelMapping{ (owner_age >= 6u) ? 19u : 17u, 1.12f }; // Bow -> APC -> SAM
-        case 4u:  return { (owner_age >= 7u) ? 28u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.08f }; // UCAV/Helo
-        case 5u:  return { 29u, 2.60f }; // FPV Swarm -> air_fpv
-        case 6u:  return (owner_age < 4u) ? VisualModelMapping{ 9u, 2.15f } : VisualModelMapping{ 21u, 1.35f }; // Pack Horse -> Supply Truck
-        case 7u:  return { (owner_age >= 7u) ? 26u : (owner_age >= 6u ? 25u : (owner_age >= 5u ? 24u : 23u)), 1.10f }; // Fighter: Biplane -> Prop -> Jet -> Stealth
-        case 8u:  return { 7u,  3.15f }; // Citizen -> inf_worker
-        case 9u:  return { (owner_age >= 4u) ? 21u : 9u, (owner_age >= 4u) ? 1.35f : 2.15f }; // Caravan -> Horse / Truck
-        case 10u: return { MODEL_ID_GENERAL, 3.55f }; // General Hero
-        case 11u: return { MODEL_ID_PATRIOT, 3.65f }; // Patriot Hero
-        case 12u: return { 6u,  3.05f }; // Spy
-        case 13u: // Scout: Bow -> Light Horse -> Recon APC -> Drone Operator
-            if (owner_age >= 7u) return { 8u,  3.20f };
-            if (owner_age >= 5u) return { 17u, 1.20f };
-            if (owner_age >= 3u) return { 9u,  2.20f };
-            return { 1u, 3.10f };
-        case 14u: // Warship line: Galley -> Galleon -> Ironclad -> Destroyer -> Carrier
-            if (owner_age >= 7u) return { 34u, 0.50f };
-            if (owner_age >= 5u) return { 33u, 0.72f };
-            if (owner_age >= 4u) return { 32u, 0.92f };
-            if (owner_age >= 2u) return { 31u, 1.05f };
-            return { 30u, 1.25f };
-        case 15u: return { 35u, 0.88f }; // Submarine -> nav_sub
-        case 16u: return { (owner_age >= 6u) ? 27u : 24u, 1.18f }; // Bomber: Heavy Prop -> Strategic Bomber
-        case 17u: // Unique Unit: Swordsman -> Musketeer -> IFV -> Elite Special Forces
-            if (owner_age >= 7u) return { 6u,  3.50f };
-            if (owner_age >= 5u) return { 15u, 1.35f };
-            if (owner_age >= 3u) return { 3u,  3.45f };
-            return { 2u, 3.55f };
-        case 18u: return { MODEL_ID_MERCHANT, 3.15f };        // Merchant
-        case 19u: return { MODEL_ID_FISHING_BOAT, 1.25f };    // Fishing Boat
-        case 20u: return { MODEL_ID_NAVAL_TRANSPORT, 1.08f }; // Amphibious Naval Transport
-        case 21u: return { MODEL_ID_MERCHANT, 3.05f };        // University Scholar (ARCHETYPE_SCHOLAR = 21)
+namespace {
+struct ArchVisualRow {
+    VisualModelMapping by_age[8];
+};
 
-        // Buildings with full Ancient -> Gunpowder -> Modern Era architectural progression
-        case 100u: return { (owner_age >= 5u) ? 38u : (owner_age >= 3u ? 37u : 36u), 1.00f }; // CityCenter
-        case 101u: return { (owner_age >= 5u) ? 80u : (owner_age >= 3u ? 79u : 40u), 1.00f }; // Farm
-        case 102u: return { 41u, 1.00f }; // LumberCamp
-        case 103u: return { 42u, 1.00f }; // Mine
-        case 104u: return { 53u, 1.00f }; // OilWell -> bld_refinery
-        case 105u: return { (owner_age >= 5u) ? 74u : (owner_age >= 3u ? 73u : 43u), 1.00f }; // Market
-        case 106u: return { (owner_age >= 5u) ? 76u : (owner_age >= 3u ? 75u : 48u), 1.00f }; // University/Library
-        case 107u: return { (owner_age >= 5u) ? 72u : (owner_age >= 3u ? 71u : 44u), 1.00f }; // Barracks
-        case 108u: return { 45u, 1.00f }; // ArmorFactory
-        case 109u: return { 46u, 1.00f }; // Airbase
-        case 110u: return { (owner_age >= 5u) ? 78u : (owner_age >= 3u ? 77u : 49u), 1.00f }; // Fort/Tower
-        case 111u: return { 52u, 1.00f }; // MissileSilo
-        case 112u: return { MODEL_ID_SENATE, 1.05f }; // Senate Capitol
-        case 113u: return { MODEL_ID_WONDER_BASE + (static_cast<u32>(wonder_variant) % 7u), 1.05f }; // National Wonder
-        case 114u: return { (owner_age >= 5u) ? 84u : (owner_age >= 3u ? 83u : 47u), 1.05f }; // Dock
-        case 115u: return { (owner_age >= 5u) ? 80u : 40u, 1.15f }; // Granary
-        case 116u: return { 41u, 1.20f }; // LumberMill
-        case 117u: return { 42u, 1.20f }; // Smelter
-        case 118u: return { MODEL_ID_SENATE, 0.90f }; // Temple
-        case 119u: return { 53u, 1.25f }; // Refinery
-        default:   return { (arch < CATALOG_MODEL_COUNT) ? arch : 4u, 1.00f };
-    }
+constexpr ArchVisualRow kUnitArchetypeToModel[22] = {
+    /* 0  Infantry      */ {{{0u,3.35f},{MODEL_ID_PIKEMAN,3.25f},{MODEL_ID_PIKEMAN,3.25f},{3u,3.35f},{3u,3.35f},{4u,3.35f},{5u,3.38f},{6u,3.40f}}},
+    /* 1  Cavalry/Armor */ {{{MODEL_ID_CHARIOT,2.25f},{9u,2.35f},{10u,2.35f},{10u,2.35f},{13u,1.38f},{14u,1.38f},{14u,1.38f},{22u,1.45f}}},
+    /* 2  Siege/Arty    */ {{{11u,1.15f},{11u,1.15f},{11u,1.15f},{12u,1.15f},{MODEL_ID_HOWITZER,1.15f},{MODEL_ID_HOWITZER,1.15f},{16u,1.12f},{18u,1.18f}}},
+    /* 3  SHORAD/Bow    */ {{{1u,3.15f},{1u,3.15f},{1u,3.15f},{1u,3.15f},{17u,1.12f},{17u,1.12f},{19u,1.12f},{19u,1.12f}}},
+    /* 4  UCAV/Helo     */ {{{23u,1.08f},{23u,1.08f},{23u,1.08f},{23u,1.08f},{23u,1.08f},{24u,1.08f},{25u,1.08f},{28u,1.08f}}},
+    /* 5  FPV Swarm     */ {{{29u,2.60f},{29u,2.60f},{29u,2.60f},{29u,2.60f},{29u,2.60f},{29u,2.60f},{29u,2.60f},{29u,2.60f}}},
+    /* 6  Supply        */ {{{9u,2.15f},{9u,2.15f},{9u,2.15f},{9u,2.15f},{21u,1.35f},{21u,1.35f},{21u,1.35f},{21u,1.35f}}},
+    /* 7  Fighter       */ {{{23u,1.10f},{23u,1.10f},{23u,1.10f},{23u,1.10f},{23u,1.10f},{24u,1.10f},{25u,1.10f},{26u,1.10f}}},
+    /* 8  Citizen       */ {{{7u,3.15f},{7u,3.15f},{7u,3.15f},{7u,3.15f},{7u,3.15f},{7u,3.15f},{7u,3.15f},{7u,3.15f}}},
+    /* 9  Caravan       */ {{{9u,2.15f},{9u,2.15f},{9u,2.15f},{9u,2.15f},{21u,1.35f},{21u,1.35f},{21u,1.35f},{21u,1.35f}}},
+    /* 10 General       */ {{{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f},{MODEL_ID_GENERAL,3.55f}}},
+    /* 11 Patriot       */ {{{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f},{MODEL_ID_PATRIOT,3.65f}}},
+    /* 12 Spy           */ {{{6u,3.05f},{6u,3.05f},{6u,3.05f},{6u,3.05f},{6u,3.05f},{6u,3.05f},{6u,3.05f},{6u,3.05f}}},
+    /* 13 Scout         */ {{{1u,3.10f},{1u,3.10f},{1u,3.10f},{9u,2.20f},{9u,2.20f},{17u,1.20f},{17u,1.20f},{8u,3.20f}}},
+    /* 14 Warship       */ {{{30u,1.25f},{30u,1.25f},{31u,1.05f},{31u,1.05f},{32u,0.92f},{33u,0.72f},{33u,0.72f},{34u,0.50f}}},
+    /* 15 Submarine     */ {{{35u,0.88f},{35u,0.88f},{35u,0.88f},{35u,0.88f},{35u,0.88f},{35u,0.88f},{35u,0.88f},{35u,0.88f}}},
+    /* 16 Bomber        */ {{{24u,1.18f},{24u,1.18f},{24u,1.18f},{24u,1.18f},{24u,1.18f},{24u,1.18f},{27u,1.18f},{27u,1.18f}}},
+    /* 17 Unique Unit   */ {{{2u,3.55f},{2u,3.55f},{2u,3.55f},{3u,3.45f},{3u,3.45f},{15u,1.35f},{15u,1.35f},{6u,3.50f}}},
+    /* 18 Merchant      */ {{{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f},{MODEL_ID_MERCHANT,3.15f}}},
+    /* 19 Fishing Boat  */ {{{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f},{MODEL_ID_FISHING_BOAT,1.25f}}},
+    /* 20 Transport     */ {{{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f},{MODEL_ID_NAVAL_TRANSPORT,1.08f}}},
+    /* 21 Scholar       */ {{{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f},{MODEL_ID_MERCHANT,3.05f}}},
+};
+
+constexpr ArchVisualRow kBuildingArchetypeToModel[20] = {
+    /* 100 CityCenter   */ {{{36u,1.00f},{36u,1.00f},{36u,1.00f},{37u,1.00f},{37u,1.00f},{38u,1.00f},{38u,1.00f},{38u,1.00f}}},
+    /* 101 Farm         */ {{{40u,1.00f},{40u,1.00f},{40u,1.00f},{79u,1.00f},{79u,1.00f},{80u,1.00f},{80u,1.00f},{80u,1.00f}}},
+    /* 102 LumberCamp   */ {{{41u,1.00f},{41u,1.00f},{41u,1.00f},{41u,1.00f},{41u,1.00f},{41u,1.00f},{41u,1.00f},{41u,1.00f}}},
+    /* 103 Mine         */ {{{42u,1.00f},{42u,1.00f},{42u,1.00f},{42u,1.00f},{42u,1.00f},{42u,1.00f},{42u,1.00f},{42u,1.00f}}},
+    /* 104 OilWell      */ {{{53u,1.00f},{53u,1.00f},{53u,1.00f},{53u,1.00f},{53u,1.00f},{53u,1.00f},{53u,1.00f},{53u,1.00f}}},
+    /* 105 Market       */ {{{43u,1.00f},{43u,1.00f},{43u,1.00f},{73u,1.00f},{73u,1.00f},{74u,1.00f},{74u,1.00f},{74u,1.00f}}},
+    /* 106 University   */ {{{48u,1.00f},{48u,1.00f},{48u,1.00f},{75u,1.00f},{75u,1.00f},{76u,1.00f},{76u,1.00f},{76u,1.00f}}},
+    /* 107 Barracks     */ {{{44u,1.00f},{44u,1.00f},{44u,1.00f},{71u,1.00f},{71u,1.00f},{72u,1.00f},{72u,1.00f},{72u,1.00f}}},
+    /* 108 ArmorFactory */ {{{45u,1.00f},{45u,1.00f},{45u,1.00f},{45u,1.00f},{45u,1.00f},{45u,1.00f},{45u,1.00f},{45u,1.00f}}},
+    /* 109 Airbase      */ {{{46u,1.00f},{46u,1.00f},{46u,1.00f},{46u,1.00f},{46u,1.00f},{46u,1.00f},{46u,1.00f},{46u,1.00f}}},
+    /* 110 Fort/Tower   */ {{{49u,1.00f},{49u,1.00f},{49u,1.00f},{77u,1.00f},{77u,1.00f},{78u,1.00f},{78u,1.00f},{78u,1.00f}}},
+    /* 111 MissileSilo  */ {{{52u,1.00f},{52u,1.00f},{52u,1.00f},{52u,1.00f},{52u,1.00f},{52u,1.00f},{52u,1.00f},{52u,1.00f}}},
+    /* 112 Senate       */ {{{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f},{MODEL_ID_SENATE,1.05f}}},
+    /* 113 Wonder (dyn) */ {{{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f},{MODEL_ID_WONDER_BASE,1.05f}}},
+    /* 114 Dock         */ {{{47u,1.05f},{47u,1.05f},{47u,1.05f},{83u,1.05f},{83u,1.05f},{84u,1.05f},{84u,1.05f},{84u,1.05f}}},
+    /* 115 Granary      */ {{{40u,1.15f},{40u,1.15f},{40u,1.15f},{40u,1.15f},{40u,1.15f},{80u,1.15f},{80u,1.15f},{80u,1.15f}}},
+    /* 116 LumberMill   */ {{{41u,1.20f},{41u,1.20f},{41u,1.20f},{41u,1.20f},{41u,1.20f},{41u,1.20f},{41u,1.20f},{41u,1.20f}}},
+    /* 117 Smelter      */ {{{42u,1.20f},{42u,1.20f},{42u,1.20f},{42u,1.20f},{42u,1.20f},{42u,1.20f},{42u,1.20f},{42u,1.20f}}},
+    /* 118 Temple       */ {{{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f},{MODEL_ID_SENATE,0.90f}}},
+    /* 119 Refinery     */ {{{53u,1.25f},{53u,1.25f},{53u,1.25f},{53u,1.25f},{53u,1.25f},{53u,1.25f},{53u,1.25f},{53u,1.25f}}},
+};
+} // namespace
+
+VisualModelMapping map_archetype_era_visual(u32 arch, u8 owner_age, u8 wonder_variant) noexcept {
+    const u8 a = (owner_age < 8u) ? owner_age : 7u;
+    if (arch < 22u) return kUnitArchetypeToModel[arch].by_age[a];
+    if (arch == 113u) return { MODEL_ID_WONDER_BASE + (static_cast<u32>(wonder_variant) % 7u), 1.05f };
+    if (arch >= 100u && arch < 120u) return kBuildingArchetypeToModel[arch - 100u].by_age[a];
+    return { (arch < CATALOG_MODEL_COUNT) ? arch : 4u, 1.00f };
 }
 
 const char* era_unit_name(u16 archetype_id, u8 age) noexcept {
@@ -232,26 +213,30 @@ u32 SimBridge::emit_construction_scaffolding(
 }
 
 Result<void> SimBridge::init(MemoryArena& bridge_arena) noexcept {
-    buffers_[0]  = bridge_arena.alloc<RenderSnapshot>(1u);
-    buffers_[1]  = bridge_arena.alloc<RenderSnapshot>(1u);
-    anim_tracks_ = bridge_arena.alloc<EntityAnimTrack>(MAX_ENTITIES);
-    prev_slots_  = bridge_arena.alloc<u32>(MAX_ENTITIES);
-    corpses_     = bridge_arena.alloc<DyingCorpse>(BRIDGE_MAX_DYING_CORPSES);
-    if (!buffers_[0] || !buffers_[1] || !anim_tracks_ || !prev_slots_ || !corpses_) {
-        buffers_[0]  = nullptr;
-        buffers_[1]  = nullptr;
-        anim_tracks_ = nullptr;
-        prev_slots_  = nullptr;
-        corpses_     = nullptr;
+    buffers_[0]    = bridge_arena.alloc<RenderSnapshot>(1u);
+    buffers_[1]    = bridge_arena.alloc<RenderSnapshot>(1u);
+    anim_tracks_   = bridge_arena.alloc<EntityAnimTrack>(MAX_ENTITIES);
+    prev_slots_[0] = bridge_arena.alloc<u32>(MAX_ENTITIES);
+    prev_slots_[1] = bridge_arena.alloc<u32>(MAX_ENTITIES);
+    corpses_       = bridge_arena.alloc<DyingCorpse>(BRIDGE_MAX_DYING_CORPSES);
+    if (!buffers_[0] || !buffers_[1] || !anim_tracks_ || !prev_slots_[0] || !prev_slots_[1] || !corpses_) {
+        buffers_[0]    = nullptr;
+        buffers_[1]    = nullptr;
+        anim_tracks_   = nullptr;
+        prev_slots_[0] = nullptr;
+        prev_slots_[1] = nullptr;
+        corpses_       = nullptr;
         return Result<void>::err(ErrorCode::OutOfMemory);
     }
 
     std::memset(static_cast<void*>(buffers_[0]), 0, sizeof(RenderSnapshot));
     std::memset(static_cast<void*>(buffers_[1]), 0, sizeof(RenderSnapshot));
     std::memset(static_cast<void*>(anim_tracks_), 0, sizeof(EntityAnimTrack) * MAX_ENTITIES);
-    std::memset(static_cast<void*>(prev_slots_), 0, sizeof(u32) * MAX_ENTITIES);
+    std::memset(static_cast<void*>(prev_slots_[0]), 0, sizeof(u32) * MAX_ENTITIES);
+    std::memset(static_cast<void*>(prev_slots_[1]), 0, sizeof(u32) * MAX_ENTITIES);
     std::memset(static_cast<void*>(corpses_), 0, sizeof(DyingCorpse) * BRIDGE_MAX_DYING_CORPSES);
     prev_slot_count_     = 0u;
+    prev_slot_buf_       = 0u;
     extract_epoch_       = 0u;
     corpse_cursor_       = 0u;
     active_corpse_count_ = 0u;
@@ -283,7 +268,7 @@ void SimBridge::extract_and_publish(
 {
     if (!is_initialized()) return;
 
-    const u32 cur_front = front_idx_.load(std::memory_order_relaxed);
+    const u32 cur_front = front_idx_.load(std::memory_order_acquire);
     const u32 back_idx  = cur_front ^ 1u;
     RenderSnapshot& dst = *buffers_[back_idx];
 
@@ -299,9 +284,53 @@ void SimBridge::extract_and_publish(
     dst.total_destroyed = sim.total_destroyed;
     dst.state_hash      = state_hash;
 
+    std::memset(dst.player_gatherers, 0, sizeof(dst.player_gatherers));
+    std::memset(dst.player_idle_citizens, 0, sizeof(dst.player_idle_citizens));
+
+    u64 selected_bits[MAX_ENTITIES / 64u]{};
+    const bool has_selection = (selection != nullptr && selection->count > 0u);
+    if (has_selection) {
+        const u32 sc = (selection->count <= BRIDGE_MAX_SELECTION) ? selection->count : BRIDGE_MAX_SELECTION;
+        for (u32 si = 0u; si < sc; ++si) {
+            const EntityHandle sh = selection->handles[si];
+            if (!sh.is_null() && sh.slot() < MAX_ENTITIES) {
+                selected_bits[sh.slot() >> 6u] |= (1ull << (sh.slot() & 63u));
+            }
+        }
+    }
+
+    u32* const prev_handles = prev_slots_[prev_slot_buf_];
+    u32* const curr_handles = prev_slots_[prev_slot_buf_ ^ 1u];
+
     u32 selected_count    = 0u;
     u32 spawned_ev_count  = 0u;
     u32 destroyed_ev_cnt  = 0u;
+
+    auto emit_death = [&](EntityAnimTrack& track) noexcept {
+        track.active = 0u;
+        if (track.archetype_id < 100u && corpses_) {
+            DyingCorpse& dc = corpses_[corpse_cursor_ % BRIDGE_MAX_DYING_CORPSES];
+            corpse_cursor_  = (corpse_cursor_ + 1u) % BRIDGE_MAX_DYING_CORPSES;
+            dc.active       = 1u;
+            dc.death_tick   = sim.current_tick;
+            dc.archetype_id = track.archetype_id;
+            dc.player_id    = track.player_id;
+            dc.instance     = render::EntityInstance{};
+            dc.instance.pos_prev[0] = dc.instance.pos_curr[0] = track.last_pos[0];
+            dc.instance.pos_prev[1] = dc.instance.pos_curr[1] = track.last_pos[1];
+            dc.instance.pos_prev[2] = dc.instance.pos_curr[2] = track.last_pos[2];
+            dc.instance.yaw_prev = dc.instance.yaw_curr = track.last_yaw;
+            dc.instance.scale = track.last_scale; dc.instance.ids = track.last_ids;
+            dc.instance.clip = 3u; dc.instance.anim_t = 0.0f; dc.instance.hp = 0.0f;
+        }
+        if (destroyed_ev_cnt < 6u) {
+            SimEvent dev{};
+            dev.tick = sim.current_tick; dev.type = SimEventType::UnitDestroyed; dev.player_id = track.player_id;
+            dev.pos[0] = track.last_pos[0]; dev.pos[1] = track.last_pos[1]; dev.pos[2] = track.last_pos[2];
+            dev.magnitude = (track.archetype_id >= 100u) ? 2.5f : 1.0f;
+            (void)pending_events_.push(dev); ++destroyed_ev_cnt;
+        }
+    };
 
     for (u32 d = 0u; d < count; ++d) {
         render::EntityInstance& out = dst.entities[d];
@@ -321,7 +350,11 @@ void SimBridge::extract_and_publish(
 
         const u32 eflags = es.flags[d];
         u32 render_flags = 0u;
-        if (selection && selection->contains(h)) {
+        const u32 slot = h.slot();
+        const u16 gen  = h.generation();
+        if (has_selection && slot < MAX_ENTITIES &&
+            ((selected_bits[slot >> 6u] & (1ull << (slot & 63u))) != 0u) &&
+            selection->contains(h)) {
             render_flags |= render::FLAG_SELECTED;
             ++selected_count;
         }
@@ -371,11 +404,11 @@ void SimBridge::extract_and_publish(
 
         // Sprint 4: Bridge-side per-entity VAT clip transition tracking with generational identity.
         // Resets anim_t cleanly to 0.0f on every Idle -> Move -> Attack -> Die transition.
-        const u32 slot = h.slot();
-        const u16 gen  = h.generation();
+        if (curr_handles) curr_handles[d] = h.raw;
         if (anim_tracks_ && slot < MAX_ENTITIES) {
             EntityAnimTrack& tr = anim_tracks_[slot];
             if (tr.active == 0u || tr.generation != gen) {
+                if (tr.active != 0u) emit_death(tr);
                 tr.active          = 1u;
                 tr.generation      = gen;
                 tr.prev_clip       = static_cast<u8>(clip);
@@ -418,55 +451,40 @@ void SimBridge::extract_and_publish(
         out.tint = 0u;
         out.r0   = 0u;
         out.r1   = 0u;
+
+        if ((eflags & EntityFlags::Alive) != 0u && es.player_id[d] < MAX_PLAYERS) {
+            const u8 epid = es.player_id[d];
+            if (es.archetype_id[d] == ARCHETYPE_CARAVAN || es.archetype_id[d] == ARCHETYPE_MERCHANT) {
+                dst.player_gatherers[epid][4]++;
+            } else if (es.archetype_id[d] == ARCHETYPE_FISHING_BOAT) {
+                dst.player_gatherers[epid][0]++;
+            } else if (es.archetype_id[d] == ARCHETYPE_CITIZEN) {
+                if (es.current_order[d] == static_cast<u8>(OrderType::Idle) &&
+                    (eflags & (EntityFlags::Garrisoned | EntityFlags::Gathering)) == 0u) {
+                    dst.player_idle_citizens[epid]++;
+                } else if ((eflags & EntityFlags::Gathering) != 0u) {
+                    dst.player_gatherers[epid][1]++;
+                }
+            }
+        }
     }
 
     // Detect entities that vanished since the previous extract (swept after PendingDestroy)
     // and spawn a dying corpse playing the full 12-frame Die fall animation + UnitDestroyed SFX.
-    if (anim_tracks_ && prev_slots_ && corpses_) {
+    if (anim_tracks_ && prev_handles && curr_handles && corpses_) {
         for (u32 i = 0u; i < prev_slot_count_; ++i) {
-            const u32 slot = prev_slots_[i];
+            const EntityHandle prev_h{ prev_handles[i] };
+            const u32 slot = prev_h.slot();
             if (slot >= MAX_ENTITIES) continue;
             EntityAnimTrack& tr = anim_tracks_[slot];
-            if (tr.active != 0u && tr.last_seen_epoch != epoch) {
-                tr.active = 0u;
-                if (tr.archetype_id < 100u) {
-                    DyingCorpse& c = corpses_[corpse_cursor_ % BRIDGE_MAX_DYING_CORPSES];
-                    corpse_cursor_ = (corpse_cursor_ + 1u) % BRIDGE_MAX_DYING_CORPSES;
-                    c.active       = 1u;
-                    c.death_tick   = sim.current_tick;
-                    c.archetype_id = tr.archetype_id;
-                    c.player_id    = tr.player_id;
-                    c.instance     = render::EntityInstance{};
-                    c.instance.pos_prev[0] = c.instance.pos_curr[0] = tr.last_pos[0];
-                    c.instance.pos_prev[1] = c.instance.pos_curr[1] = tr.last_pos[1];
-                    c.instance.pos_prev[2] = c.instance.pos_curr[2] = tr.last_pos[2];
-                    c.instance.yaw_prev    = c.instance.yaw_curr    = tr.last_yaw;
-                    c.instance.scale       = tr.last_scale;
-                    c.instance.ids         = tr.last_ids;
-                    c.instance.clip        = 3u; // Die (12 frames, non-looping)
-                    c.instance.anim_t      = 0.0f;
-                    c.instance.hp          = 0.0f;
-                }
-                if (destroyed_ev_cnt < 6u) {
-                    SimEvent dev{};
-                    dev.tick      = sim.current_tick;
-                    dev.pos[0]    = tr.last_pos[0];
-                    dev.pos[1]    = tr.last_pos[1];
-                    dev.pos[2]    = tr.last_pos[2];
-                    dev.type      = SimEventType::UnitDestroyed;
-                    dev.player_id = tr.player_id;
-                    dev.magnitude = (tr.archetype_id >= 100u) ? 2.5f : 1.0f;
-                    (void)pending_events_.push(dev);
-                    ++destroyed_ev_cnt;
-                }
+            if (tr.active != 0u && tr.generation == prev_h.generation() && tr.last_seen_epoch != epoch) {
+                emit_death(tr);
             }
         }
 
-        // Update prev_slots_ to current frame's active slots
+        // Swap prev_slots_ double buffer to current frame's packed handles
         prev_slot_count_ = count;
-        for (u32 d = 0u; d < count; ++d) {
-            prev_slots_[d] = es.handle[d].slot();
-        }
+        prev_slot_buf_  ^= 1u;
 
         // Advance active dying corpses and expire after BRIDGE_CORPSE_DURATION_TICKS
         u32 alive_corpses = 0u;

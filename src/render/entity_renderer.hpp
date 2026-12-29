@@ -43,6 +43,7 @@ public:
     void upload();
     void cull(const FrameUniforms& frame, float alpha, float time_s, bool freeze = false);
     void draw(const FrameUniforms& frame);
+    void end_frame();
 
     void set_overlays(WorldOverlays* ovl) noexcept { overlays_ = ovl; }
     WorldOverlays* overlays() const noexcept { return overlays_; }
@@ -60,7 +61,8 @@ public:
     GLuint visible_buffer() const noexcept { return visible_.id(); }
     GLuint counters_buffer() const noexcept { return counters_.id(); }
     GLuint rank_buffer() const noexcept { return ranks_.id(); }
-    GLuint ubo_buffer() const noexcept { return ubo_.id(); }
+    GLuint ubo_buffer() const noexcept { return ubo_ring_.buffer(); }
+    const PersistentRing& ubo_ring() const noexcept { return ubo_ring_; }
     const PersistentRing& ring() const noexcept { return ring_; }
     u32 upload_count() const noexcept { return upload_count_; }
     const EntityAssets* assets() const noexcept { return assets_; }
@@ -80,14 +82,15 @@ private:
 
     EntityFeed feed_;
     PersistentRing ring_;
+    PersistentRing ubo_ring_;
     u8* mapped_slot_{nullptr};
+    u8* mapped_ubo_{nullptr};
     u32 upload_count_{0};
 
     GpuBuffer visible_;
     GpuBuffer ranks_;
     GpuBuffer indirect_;
     GpuBuffer counters_;
-    GpuBuffer ubo_;
 
     u32 prog_cull_count_{0};
     u32 prog_cull_scan_{0};

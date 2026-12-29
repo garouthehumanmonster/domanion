@@ -160,8 +160,9 @@ public:
 private:
     RenderSnapshot*  buffers_[2]{nullptr, nullptr};
     EntityAnimTrack* anim_tracks_{nullptr};
-    u32*             prev_slots_{nullptr};
+    u32*             prev_slots_[2]{nullptr, nullptr}; // Packed EntityHandle::raw (slot + 12-bit gen)
     u32              prev_slot_count_{0u};
+    u32              prev_slot_buf_{0u};
     u64              extract_epoch_{0u};
     DyingCorpse*     corpses_{nullptr};
     u32              corpse_cursor_{0u};

@@ -437,4 +437,92 @@ RON_TEST(Cull_Perf) {
     GL_TEST_END();
 }
 
+// Q2: 3-slot EntityUbo ring wrap, freeze=true counter preservation, idempotent re-init
+RON_TEST(Cull_UboRingWrapFreezeAndReinit) {
+    GL_TEST_BEGIN();
+    auto& scene = test::test_scene();
+    scene.init();
+
+    VramLedger ledger;
+    EntityAssets assets;
+    RON_CHECK(assets.init(ledger,
+                          RON_SOURCE_DIR "/assets/compiled/models/models_2026.mdbin",
+                          RON_SOURCE_DIR "/assets/compiled/textures/textures_2026.tex26"));
+
+    EntityRenderer renderer;
+    RON_CHECK(renderer.init(ledger, assets, &scene.shaders));
+    RON_CHECK(renderer.vram_bytes() > 0u);
+
+    const HeightSampler& sampler = test::test_sampler();
+    Site sites[8];
+    RON_CHECK(pick_land_sites(sampler, 8, 400.0f, sites) > 0);
+    const float focus_x = sites[0].x;
+    const float focus_z = sites[0].z;
+    const float focus_y = sampler.height_m(focus_x, focus_z);
+
+    CameraRts cam;
+    camera_init(cam, focus_x, focus_z, 0.0f, 120.0f);
+    camera_snap(cam, &sampler);
+
+    Mat4 view = camera_view(cam, &sampler);
+    Mat4 proj = camera_proj(640.0f / 360.0f);
+    Mat4 vp = mat4_mul(proj, view);
+    Vec3 eye = camera_eye(cam, &sampler);
+
+    FrameUniforms frame{};
+    frame.screen[0] = 640.0f;
+    frame.screen[1] = 360.0f;
+    frame.cam_pos[0] = eye.x;
+    frame.cam_pos[1] = eye.y;
+    frame.cam_pos[2] = eye.z;
+    std::memcpy(frame.view, view.m, sizeof(frame.view));
+    std::memcpy(frame.proj, proj.m, sizeof(frame.proj));
+    std::memcpy(frame.view_proj, vp.m, sizeof(frame.view_proj));
+
+    EntityInstance inst{};
+    inst.ids = entity_pack_ids(0u, 1u, 0u);
+    inst.scale = 1.0f;
+    inst.pos_prev[0] = focus_x; inst.pos_prev[1] = focus_y; inst.pos_prev[2] = focus_z;
+    inst.pos_curr[0] = focus_x; inst.pos_curr[1] = focus_y; inst.pos_curr[2] = focus_z;
+
+    u32 baseline_visible = 0u;
+    for (int frame_idx = 0; frame_idx < 4; ++frame_idx) {
+        renderer.begin_frame(frame_idx);
+        RON_CHECK_EQ(renderer.ubo_ring().slot_index(), static_cast<u32>(frame_idx % 3));
+        RON_CHECK_EQ(renderer.ring().slot_index(), static_cast<u32>(frame_idx % 3));
+        for (u32 i = 0u; i < 64u; ++i) {
+            renderer.feed().add(inst);
+        }
+        renderer.upload();
+        renderer.cull(frame, 0.5f, static_cast<float>(frame_idx) * 0.05f, false);
+        const EntityRenderer::EntityStats st = renderer.read_stats_blocking();
+        if (frame_idx == 0) {
+            baseline_visible = st.visible;
+            RON_CHECK(baseline_visible > 0u);
+        } else {
+            RON_CHECK_EQ(st.visible, baseline_visible);
+        }
+        renderer.end_frame();
+    }
+
+    // Frame 4 with empty feed and freeze=true MUST preserve previous visible count
+    renderer.begin_frame(4);
+    RON_CHECK_EQ(renderer.ubo_ring().slot_index(), 1u);
+    renderer.upload();
+    renderer.cull(frame, 0.5f, 0.2f, true);
+    RON_CHECK_EQ(renderer.read_stats_blocking().visible, baseline_visible);
+    renderer.end_frame();
+
+    // Shutdown resets vram_bytes() to 0 cleanly and supports idempotent re-init
+    renderer.shutdown();
+    RON_CHECK_EQ(renderer.vram_bytes(), 0u);
+    RON_CHECK(renderer.init(ledger, assets, &scene.shaders));
+    RON_CHECK(renderer.vram_bytes() > 0u);
+    renderer.shutdown();
+    RON_CHECK_EQ(renderer.vram_bytes(), 0u);
+
+    assets.shutdown();
+    GL_TEST_END();
+}
+
 } // namespace ron::render

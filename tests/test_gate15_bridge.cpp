@@ -441,3 +441,105 @@ RON_TEST(Bridge_VatClipTransitionsAndDyingCorpse) {
     js.shutdown();
     em.shutdown_all();
 }
+
+// -------------------------------------------------------------------------
+// Test 8 (Q1): Same-tick slot reuse corpse/UnitDestroyed + selected_bits O(1)
+// -------------------------------------------------------------------------
+RON_TEST(Bridge_SlotReuseCorpseAndSelectionBitset) {
+    ron::MemoryArena sim_arena;
+    RON_CHECK(sim_arena.init(64u << 20, 64u << 20, "sim").is_ok());
+    ron::MemoryArena bridge_arena;
+    RON_CHECK(bridge_arena.init(16u << 20, 16u << 20, "bridge").is_ok());
+
+    ron::SimWorld world;
+    RON_CHECK(world.init(sim_arena, 0x5107'2026ULL).is_ok());
+    ron::bridge::SimBridge bridge;
+    RON_CHECK(bridge.init(bridge_arena).is_ok());
+
+    ron::SpawnParams sp1{};
+    sp1.archetype_id = 0u;
+    sp1.player_id    = 0u;
+    sp1.pos          = { ron::fx32::from_int(300), ron::fx32::zero(), ron::fx32::from_int(300) };
+    sp1.radius       = ron::fx32::from_int(1);
+    sp1.max_hp       = 100;
+    auto r1 = world.entities().spawn(sp1);
+    RON_CHECK(r1.is_ok());
+    const ron::EntityHandle h1 = r1.value;
+
+    ron::SpawnParams sp2{};
+    sp2.archetype_id = 1u;
+    sp2.player_id    = 0u;
+    sp2.pos          = { ron::fx32::from_int(320), ron::fx32::zero(), ron::fx32::from_int(300) };
+    sp2.radius       = ron::fx32::from_int(1);
+    sp2.max_hp       = 100;
+    auto r2 = world.entities().spawn(sp2);
+    RON_CHECK(r2.is_ok());
+    const ron::EntityHandle h2 = r2.value;
+
+    ron::bridge::SelectionSet sel{};
+    RON_CHECK(sel.add(h1));
+    bridge.extract_and_publish(world.state(), &sel);
+    RON_CHECK_EQ(bridge.front().entity_count, 2u);
+    RON_CHECK_EQ(bridge.front().selected_count, 1u);
+    for (ron::u32 i = 0u; i < bridge.front().entity_count; ++i) {
+        const bool is_sel = (bridge.front().entities[i].flags() & ron::render::FLAG_SELECTED) != 0u;
+        if (bridge.front().entity_handles[i] == h1) RON_CHECK(is_sel);
+        if (bridge.front().entity_handles[i] == h2) RON_CHECK(!is_sel);
+    }
+
+    // Destroy h1 (gen g1) and immediately reuse slot s for h3 (gen g2) before extract
+    RON_CHECK(world.entities().mark_for_destroy(h1));
+    RON_CHECK_EQ(world.entities().sweep_pending_destroys(), 1u);
+
+    ron::SpawnParams sp3{};
+    sp3.archetype_id = 2u;
+    sp3.player_id    = 1u;
+    sp3.pos          = { ron::fx32::from_int(400), ron::fx32::zero(), ron::fx32::from_int(400) };
+    sp3.radius       = ron::fx32::from_int(2);
+    sp3.max_hp       = 150;
+    auto r3 = world.entities().spawn(sp3);
+    RON_CHECK(r3.is_ok());
+    const ron::EntityHandle h3 = r3.value;
+    RON_CHECK_EQ(h3.slot(), h1.slot());
+    RON_CHECK_NE(h3.generation(), h1.generation());
+
+    // Extract with stale h1 still in sel: must emit corpse + 1 UnitDestroyed for g1, NOT select g2
+    bridge.extract_and_publish(world.state(), &sel);
+    RON_CHECK_EQ(bridge.dying_corpse_count(), 1u);
+    RON_CHECK_EQ(bridge.front().selected_count, 0u);
+
+    ron::bridge::DyingCorpse corpses[4]{};
+    RON_CHECK_EQ(bridge.copy_dying_corpses(corpses, 4u), 1u);
+    RON_CHECK_EQ(corpses[0].archetype_id, 0u);
+    RON_CHECK_EQ(corpses[0].player_id, 0u);
+    RON_CHECK_EQ(corpses[0].instance.clip, 3u);
+    RON_CHECK(std::fabs(corpses[0].instance.pos_curr[0] - 300.0f) < 1e-4f);
+
+    ron::u32 destroyed_cnt = 0u;
+    for (ron::u32 i = 0u; i < bridge.front().events.count; ++i) {
+        if (bridge.front().events.events[i].type == ron::bridge::SimEventType::UnitDestroyed) {
+            ++destroyed_cnt;
+        }
+    }
+    RON_CHECK_EQ(destroyed_cnt, 1u);
+
+    // Next extract must NOT double-emit UnitDestroyed for g1
+    bridge.extract_and_publish(world.state(), &sel);
+    ron::u32 destroyed_cnt_next = 0u;
+    for (ron::u32 i = 0u; i < bridge.front().events.count; ++i) {
+        if (bridge.front().events.events[i].type == ron::bridge::SimEventType::UnitDestroyed) {
+            ++destroyed_cnt_next;
+        }
+    }
+    RON_CHECK_EQ(destroyed_cnt_next, 0u);
+    RON_CHECK_EQ(bridge.dying_corpse_count(), 1u);
+
+    // Adding h3 (gen g2) selects ONLY h3 accurately
+    RON_CHECK(sel.add(h3));
+    bridge.extract_and_publish(world.state(), &sel);
+    RON_CHECK_EQ(bridge.front().selected_count, 1u);
+    for (ron::u32 i = 0u; i < bridge.front().entity_count; ++i) {
+        const bool is_sel = (bridge.front().entities[i].flags() & ron::render::FLAG_SELECTED) != 0u;
+        RON_CHECK_EQ(is_sel, bridge.front().entity_handles[i] == h3);
+    }
+}

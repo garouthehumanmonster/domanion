@@ -152,6 +152,7 @@ set(RON_BRIDGE_SOURCES
     src/bridge/command_tooltip.cpp
     src/bridge/replay_save.cpp
     src/bridge/campaign_ctw.cpp
+    src/bridge/lockstep_net.cpp
 )
 
 add_library(ron_bridge STATIC ${RON_BRIDGE_SOURCES})
@@ -194,6 +195,7 @@ set(RON_TEST_SOURCES
     tests/test_gate21_22_combat.cpp
     tests/test_gate23_24_warfare_ai.cpp
     tests/test_gate25_29_game_systems.cpp
+    tests/test_gate35_lockstep.cpp
     tests/test_vertical_slice.cpp
 )
 

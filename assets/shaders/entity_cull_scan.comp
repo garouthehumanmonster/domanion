@@ -29,6 +29,7 @@ void main() {
     uint c1 = (b1 < bucket_count) ? b_counters[16u + b1] : 0u;
 
     s[t] = c0 + c1;
+    memoryBarrierShared();
     barrier();
 
     // Hillis-Steele inclusive scan
@@ -37,8 +38,10 @@ void main() {
         if (t >= stride) {
             val = s[t - stride];
         }
+        memoryBarrierShared();
         barrier();
         s[t] += val;
+        memoryBarrierShared();
         barrier();
     }
 
@@ -52,7 +55,7 @@ void main() {
         b_commands[b0].firstIndex = b_models[m0].lod[l0].first_index;
         b_commands[b0].baseVertex = b_models[m0].lod[l0].base_vertex;
         b_commands[b0].baseInstance = excl;
-    } else if (b0 < 384u) {
+    } else if (b0 < RON_MAX_BUCKETS) {
         b_commands[b0].count = 0u;
         b_commands[b0].instanceCount = 0u;
         b_commands[b0].firstIndex = 0u;
@@ -68,7 +71,7 @@ void main() {
         b_commands[b1].firstIndex = b_models[m1].lod[l1].first_index;
         b_commands[b1].baseVertex = b_models[m1].lod[l1].base_vertex;
         b_commands[b1].baseInstance = excl + c0;
-    } else if (b1 < 384u) {
+    } else if (b1 < RON_MAX_BUCKETS) {
         b_commands[b1].count = 0u;
         b_commands[b1].instanceCount = 0u;
         b_commands[b1].firstIndex = 0u;

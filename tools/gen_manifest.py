@@ -113,7 +113,8 @@ def parse_sim_contracts() -> dict[str, object]:
     enum_m = re.search(r"enum\s+class\s+CommandType\s*:\s*u8\s*\{(.*?)\};", cmd_text, re.DOTALL)
     cmd_types: list[tuple[str, str]] = []
     if enum_m:
-        for name, val in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([0-9]+)", enum_m.group(1)):
+        enum_body = re.sub(r"//[^\n]*", "", enum_m.group(1))
+        for name, val in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([0-9]+)", enum_body):
             cmd_types.append((name, val))
 
     constants: list[tuple[str, str]] = []

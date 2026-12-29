@@ -49,7 +49,7 @@
     X(TEX_TRIM_NORMAL, 16, u32, "16") \
     X(TEX_TRIM_ORM, 17, u32, "17") \
     X(TEX_TRIM_EMISSIVE, 18, u32, "18") \
-    X(RON_MAX_BUCKETS, 384, u32, "384") \
+    X(RON_MAX_BUCKETS, 480, u32, "480") \
     X(RON_VAT_FRAMES, 44, u32, "44") \
     X(RON_ANIM_FPS, 16.0f, float, "16.0") \
     X(RON_CULL_PX, 1.5f, float, "1.5") \

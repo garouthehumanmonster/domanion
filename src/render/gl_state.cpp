@@ -19,6 +19,12 @@ void gl_state_init() {
     glDisable(GL_FRAMEBUFFER_SRGB);
 }
 
+void begin_reverse_z_depth_pass() noexcept {
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GREATER);
+}
+
 void draw_fullscreen_triangle() {
     if (s_empty_vao != 0) {
         glBindVertexArray(s_empty_vao);

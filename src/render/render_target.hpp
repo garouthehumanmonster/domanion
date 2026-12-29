@@ -25,6 +25,7 @@ public:
     u32 height() const { return m_h; }
 
     void clear(const float rgba[4]); // FRAME-SAFE: color to rgba, depth to 0.0 (reverse-Z)
+    void bind() const noexcept;
     void destroy();
 
 private:

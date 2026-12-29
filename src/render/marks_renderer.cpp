@@ -181,7 +181,7 @@ void MarksRenderer::cull(const EntityRenderer& entities, const ShaderLibrary& sh
                       static_cast<GLsizeiptr>(MAX_INSTANCES * sizeof(EntityInstance)));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_SSBO_MODELS,
                      entities.assets()->model_ssbo());
-    glBindBufferBase(GL_UNIFORM_BUFFER, BIND_UBO_ENTITY, entities.ubo_buffer());
+    entities.ubo_ring().bind_uniform_range(BIND_UBO_ENTITY, sizeof(EntityUbo));
 
     glUseProgram(prog);
     const u32 groups = (count + 63u) / 64u;

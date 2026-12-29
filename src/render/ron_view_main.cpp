@@ -578,6 +578,7 @@ int main(int argc, char** argv) {
 
         if (crowd_count > 0) {
             entity_renderer.draw(*uniforms);
+            entity_renderer.end_frame();
         }
 
         terrain_renderer.draw_ocean(overlays_enabled ? shader_lib.program(ProgramId::OceanOvl) : shader_lib.program(ProgramId::Ocean));

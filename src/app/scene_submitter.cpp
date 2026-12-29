@@ -24,13 +24,21 @@ void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& s
         const auto& rb = snap.buildings[b];
         const auto bt = static_cast<BuildingType>(rb.type_id);
         if (bt == BuildingType::CityCenter) {
-            overlays.stamp_city_plaza(rb.x, rb.z, 26.0f, 0.92f);
-            const float f1x = rb.x - 28.0f, f1z = rb.z + 18.0f;
-            const float f2x = rb.x + 26.0f, f2z = rb.z + 20.0f;
-            overlays.stamp_farm_plot(f1x, f1z, 13.0f, 0.90f);
-            overlays.stamp_farm_plot(f2x, f2z, 12.0f, 0.88f);
-            overlays.stamp_road_segment(rb.x, rb.z, f1x, f1z, 3.8f, 0.50f);
-            overlays.stamp_road_segment(rb.x, rb.z, f2x, f2z, 3.8f, 0.50f);
+            overlays.stamp_city_plaza(rb.x, rb.z, 25.0f, 0.90f);
+            auto stamp_rect_wheat = [&](float rx, float rz) {
+                for (int gx = -1; gx <= 1; gx += 2) {
+                    for (int gz = -1; gz <= 1; gz += 2) {
+                        overlays.stamp_farm_plot(rx + static_cast<float>(gx) * 4.6f,
+                                                 rz + static_cast<float>(gz) * 4.0f, 6.8f, 0.88f);
+                    }
+                }
+            };
+            const float f1x = rb.x - 30.0f, f1z = rb.z + 16.0f;
+            const float f2x = rb.x - 32.0f, f2z = rb.z - 14.0f;
+            stamp_rect_wheat(f1x, f1z);
+            stamp_rect_wheat(f2x, f2z);
+            overlays.stamp_road_segment(rb.x, rb.z, f1x, f1z, 3.6f, 0.48f);
+            overlays.stamp_road_segment(rb.x, rb.z, f2x, f2z, 3.6f, 0.48f);
         } else if (bt == BuildingType::Market) {
             overlays.stamp_city_plaza(rb.x, rb.z, 18.0f, 0.88f);
         } else if (bt == BuildingType::Farm) {

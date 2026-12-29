@@ -124,8 +124,8 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
 
     if (plaza_w > 0.01) {
         // Noise-feathered 3-zone RoN:EE plaza: warm stone cobble -> ochre dirt apron -> grass fringe
-        float pw_jit = clamp(plaza_w + (edge_n - 0.5) * 0.30, 0.0, 1.0);
-        vec2 st = xz * 0.54;
+        float pw_jit = clamp(plaza_w + (edge_n - 0.5) * 0.42, 0.0, 1.0);
+        vec2 st = xz * 1.05;
         vec2 id = floor(st);
         float row_off = fract(id.y * 0.5) * 0.5;
         vec2 cell_id = floor(vec2(st.x + row_off, st.y));
@@ -145,7 +145,7 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
         vec3 dirt_base = mix(vec3(0.24, 0.175, 0.098), vec3(0.36, 0.275, 0.155), pebble * 0.45 + n2 * 0.40);
         vec3 dirt = mix(dirt_base, dirt_base * 0.76, smoothstep(0.62, 0.94, rut) * 0.42);
 
-        float cobble_mask = smoothstep(0.56, 0.82, pw_jit);
+        float cobble_mask = smoothstep(0.46, 0.86, pw_jit);
         float apron_mask  = smoothstep(0.10, 0.42, pw_jit);
         vec3 road_col = mix(dirt, paved, cobble_mask);
         a = mix(a, road_col, clamp(apron_mask * 0.92, 0.0, 0.92));
@@ -153,14 +153,14 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     if (farm_w > 0.01) {
         // Noise-feathered golden furrowed wheat plots (matching ron_ee_7_romans / 9_indians)
         float fw_jit = clamp(farm_w + (edge_n - 0.5) * 0.22, 0.0, 1.0);
-        float sway = 0.07 * sin(xz.y * 0.45 + ov_p2.w * 1.8);
-        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 1.85 + 0.20 * sin(xz.y * 0.30));
-        float stalk = fract(sin(dot(floor(xz * 3.4), vec2(91.7, 217.3))) * 43758.5453);
-        vec3 soil_dark  = vec3(0.13, 0.088, 0.044);
-        vec3 wheat_deep = vec3(0.48, 0.34, 0.088);
-        vec3 wheat_gold = vec3(0.68, 0.52, 0.145);
-        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.40 + 0.60 * stalk);
-        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.22, 0.78, furrow));
+        float sway = 0.04 * sin(xz.y * 0.55 + ov_p2.w * 1.8);
+        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 3.85 + 0.08 * sin(xz.y * 0.35));
+        float stalk = fract(sin(dot(floor(xz * 4.8), vec2(91.7, 217.3))) * 43758.5453);
+        vec3 soil_dark  = vec3(0.23, 0.165, 0.072);
+        vec3 wheat_deep = vec3(0.44, 0.33, 0.095);
+        vec3 wheat_gold = vec3(0.62, 0.49, 0.155);
+        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.38 + 0.62 * stalk);
+        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.18, 0.76, furrow));
         a = mix(a, farm_col, clamp(smoothstep(0.12, 0.48, fw_jit) * 0.94, 0.0, 0.94));
     }
     return a;

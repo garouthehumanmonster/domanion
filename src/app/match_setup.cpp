@@ -213,6 +213,34 @@ void populate_world_props(
                 out_props.push_back(rp);
             }
         }
+        // Deterministic RoN:EE opening-frame framing vignettes (oaks, bushes, paired rocks)
+        struct FrameProp { float dx; float dz; float sc; float yaw; u32 mid; };
+        static const FrameProp K_CITY_VIGNETTE[] = {
+            { -29.0f, -21.0f, 1.08f, 0.4f, 54u },
+            { -23.5f, -26.5f, 0.94f, 2.1f, 54u },
+            { -34.0f, -15.5f, 0.88f, 4.3f, 55u },
+            { -26.0f, -18.0f, 1.10f, 1.2f, 58u },
+            { -21.0f, -22.5f, 0.95f, 3.5f, 58u },
+            { -18.5f, -24.0f, 0.72f, 0.8f, 57u },
+            { -16.8f, -23.2f, 0.44f, 2.6f, 57u },
+            {  10.0f, -27.5f, 1.02f, 1.7f, 54u },
+            {  16.5f, -29.0f, 0.90f, 4.9f, 54u },
+            {  13.5f, -24.5f, 1.05f, 2.8f, 58u },
+            { -24.0f,  23.5f, 1.00f, 0.9f, 58u },
+            { -19.5f,  25.0f, 0.85f, 3.2f, 58u },
+            { -21.0f,  22.0f, 0.58f, 1.4f, 57u },
+        };
+        for (const auto& fp : K_CITY_VIGNETTE) {
+            const float px = std::clamp(cx + fp.dx, 64.0f, 4030.0f);
+            const float pz = std::clamp(cz + fp.dz, 64.0f, 4030.0f);
+            if (in_skirmish_zone(px, pz)) continue;
+            const float ph = sampler.height_m(px, pz);
+            if (ph < 2.2f || ph > 210.0f) continue;
+            WorldProp wp{};
+            wp.x = px; wp.y = ph; wp.z = pz;
+            wp.scale = fp.sc; wp.yaw = fp.yaw; wp.model_id = fp.mid;
+            out_props.push_back(wp);
+        }
     }
 
     // 2. 220 dense oak & pine continent groves (~2,300+ trees & undergrowth bushes)

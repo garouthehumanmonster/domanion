@@ -61,6 +61,19 @@ def make_building(id_str: str, target_dim: float) -> Model:
         # Tall flagpole + waving team banner
         parts.append(P(cylinder, 0.18, 0.12, 6.5, part=p_flag, at=(0.0, 19.2, 0.0), trim="steel_plain", keep=True, name="mast"))
         parts.append(P(box, 3.6, 2.0, 0.10, part=p_flag, at=(1.8, 21.0, 0.0), trim="cloth_tunic", team=True, keep=True, name="flag"))
+        # Slice C: Asymmetric classical east portico wing, side windows, courtyard plinth & eagle finial
+        parts.append(P(box, 6.2, 5.2, 9.6, part=p_main, at=(13.2, 4.8, 0.0), trim="stone_smooth", keep=True, name="east_wing"))
+        parts.append(P(taper_box, 7.2, 10.6, 5.2, 7.6, 2.6, part=p_main, at=(13.2, 8.7, 0.0), trim="roof_tile", keep=True, name="east_wing_roof"))
+        for wz in (-3.2, 0.0, 3.2):
+            parts.append(P(cylinder, 0.34, 0.30, 5.0, part=p_decor, at=(16.4, 4.7, wz), trim="stone_smooth", keep=False, name="wing_col"))
+        for wz in (-4.4, 0.0, 4.4):
+            parts.append(P(box, 0.35, 2.2, 1.5, part=p_decor, at=(-10.65, 5.8, wz), trim="glass_window", keep=False, name="win_w"))
+            parts.append(P(box, 0.50, 0.45, 2.0, part=p_decor, at=(-10.70, 7.1, wz), trim="stone_block", keep=False, name="lintel_w"))
+        parts.append(P(box, 2.4, 1.6, 2.4, part=p_decor, at=(-5.2, 1.8, 12.2), trim="stone_block", keep=False, name="courtyard_plinth"))
+        parts.append(P(box, 1.2, 0.8, 1.2, part=p_decor, at=(-5.2, 3.0, 12.2), trim="gold", keep=False, name="brazier"))
+        parts.append(P(sphere, 0.48, part=p_flag, at=(0.0, 22.8, 0.0), trim="gold", keep=False, name="eagle_body"))
+        parts.append(P(wedge, 0.25, 0.55, 1.2, part=p_flag, at=(0.0, 22.9, 0.65), rot=(0.0, 0.0, 20.0), trim="gold", keep=False, name="eagle_wing_l"))
+        parts.append(P(wedge, 0.25, 0.55, 1.2, part=p_flag, at=(0.0, 22.9, -0.65), rot=(0.0, 180.0, 20.0), trim="gold", keep=False, name="eagle_wing_r"))
         hardpoints.append(Hardpoint(4, p_main, (12.0, 0.0, 0.0)))
 
     elif id_str == "bld_city_center_b":
@@ -182,25 +195,37 @@ def make_building(id_str: str, target_dim: float) -> Model:
     elif id_str == "bld_barracks":
         h = 10.0
         rig.set_ops(p_main, "Die", [sink(1, -0.45 * h), tip(2, 3.0)])
+        p_decor = rig.add_part("decor", (0.0, 0.0, 0.0), parent=p_main)
         # NO Idle animation ops (bld_barracks has no Idle motion)
         # Stone masonry foundation plinth
         parts.append(P(box, 22.0, 2.0, 14.4, part=p_main, at=(0.0, 1.0, 0.0), trim="stone_block", keep=True, name="plinth"))
         # Fortified barracks hall + overhanging pitched slate roof + team frieze
         parts.append(P(box, 19.2, 6.0, 11.4, part=p_main, at=(0.0, 5.0, 0.0), trim="brick", keep=True, name="dorm"))
         parts.append(P(box, 19.5, 1.5, 11.7, part=p_main, at=(0.0, 7.2, 0.0), trim="cloth_tunic", team=True, keep=True, name="team_frieze"))
-        parts.append(P(taper_box, 21.2, 13.4, 17.5, 2.4, 4.2, part=p_main, at=(0.0, 10.1, 0.0), trim="roof_metal", keep=True, name="roof"))
+        parts.append(P(taper_box, 21.4, 13.6, 17.5, 2.4, 4.2, part=p_main, at=(0.0, 10.1, 0.0), trim="roof_tile", keep=True, name="roof"))
+        parts.append(P(box, 17.8, 0.55, 0.85, part=p_decor, at=(0.0, 12.35, 0.0), trim="stone_smooth", keep=False, name="roof_ridge"))
         # Arched timber entrance + side watchtower
         parts.append(P(box, 4.6, 5.2, 2.0, part=p_main, at=(0.0, 4.6, 6.0), trim="stone_smooth", keep=True, name="gate"))
-        parts.append(P(box, 2.6, 3.4, 0.6, part=p_main, at=(0.0, 3.7, 6.9), trim="wood_log", keep=False, name="door"))
+        parts.append(P(box, 2.6, 3.4, 0.6, part=p_decor, at=(0.0, 3.7, 6.9), trim="wood_log", keep=False, name="door"))
         parts.append(P(box, 4.2, 9.6, 4.2, part=p_main, at=(-8.4, 6.8, -4.0), trim="stone_block", keep=True, name="watchtower"))
-        parts.append(P(taper_box, 5.0, 5.0, 0.5, 0.5, 2.8, part=p_main, at=(-8.4, 13.0, -4.0), trim="roof_tile", keep=False, name="wt_cap"))
+        parts.append(P(taper_box, 5.0, 5.0, 0.5, 0.5, 2.8, part=p_decor, at=(-8.4, 13.0, -4.0), trim="roof_tile", keep=False, name="wt_cap"))
         # Colonnade defense pillars & shields along front facade (LOD0 detail)
         for bx in (-7.2, -4.0, 4.0, 7.2):
-            parts.append(P(cylinder, 0.45, 0.40, 5.8, part=p_main, at=(bx, 4.9, 6.1), trim="stone_smooth", keep=False, name="pillar"))
-            parts.append(P(cylinder, 0.75, 0.75, 0.2, part=p_main, at=(bx, 5.0, 6.55), rot=(90.0, 0.0, 0.0), trim="cloth_tunic", team=True, keep=False, name="shield"))
+            parts.append(P(cylinder, 0.45, 0.40, 5.8, part=p_decor, at=(bx, 4.9, 6.1), trim="stone_smooth", keep=False, name="pillar"))
+            parts.append(P(cylinder, 0.75, 0.75, 0.2, part=p_decor, at=(bx, 5.0, 6.55), rot=(90.0, 0.0, 0.0), trim="cloth_tunic", team=True, keep=False, name="shield"))
         # Team war banners
-        parts.append(P(box, 1.8, 4.0, 0.25, part=p_main, at=(-2.6, 5.2, 6.1), trim="cloth_tunic", team=True, keep=False, name="banner_l"))
-        parts.append(P(box, 1.8, 4.0, 0.25, part=p_main, at=(2.6, 5.2, 6.1), trim="cloth_tunic", team=True, keep=False, name="banner_r"))
+        parts.append(P(box, 1.8, 4.0, 0.25, part=p_decor, at=(-2.6, 5.2, 6.1), trim="cloth_tunic", team=True, keep=False, name="banner_l"))
+        parts.append(P(box, 1.8, 4.0, 0.25, part=p_decor, at=(2.6, 5.2, 6.1), trim="cloth_tunic", team=True, keep=False, name="banner_r"))
+        # Slice C: Side armory lean-to wing + framed windows + courtyard crates + watchtower banner
+        parts.append(P(box, 5.2, 4.4, 7.6, part=p_main, at=(11.6, 4.2, -1.2), trim="stone_block", keep=True, name="armory_wing"))
+        parts.append(P(taper_box, 6.0, 8.4, 4.0, 6.2, 2.2, part=p_main, at=(11.6, 7.5, -1.2), trim="roof_tile", keep=True, name="armory_roof"))
+        for wx in (-5.6, 0.0, 5.6):
+            parts.append(P(box, 1.3, 1.8, 0.35, part=p_decor, at=(wx, 5.2, -5.85), trim="glass_window", keep=False, name="bwin"))
+            parts.append(P(box, 1.7, 0.38, 0.48, part=p_decor, at=(wx, 6.3, -5.90), trim="stone_smooth", keep=False, name="blintel"))
+        parts.append(P(box, 1.8, 1.4, 1.6, part=p_decor, at=(6.2, 2.7, 7.4), trim="wood_planks", keep=False, name="crate_a"))
+        parts.append(P(box, 1.3, 1.1, 1.3, part=p_decor, at=(7.9, 2.55, 7.2), trim="wood_log", keep=False, name="crate_b"))
+        parts.append(P(cylinder, 0.14, 0.10, 4.2, part=p_decor, at=(-8.4, 16.2, -4.0), trim="steel_plain", keep=False, name="wt_mast"))
+        parts.append(P(box, 2.4, 1.3, 0.10, part=p_decor, at=(-7.2, 17.4, -4.0), trim="cloth_tunic", team=True, keep=False, name="wt_flag"))
         hardpoints.append(Hardpoint(4, p_main, (10.0, 0.0, 0.0)))
 
     elif id_str == "bld_factory":

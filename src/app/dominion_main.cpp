@@ -581,16 +581,16 @@ int main(int argc, char** argv) {
         {
             const auto wt = static_cast<WeatherType>(snap.weather_type);
             const bool is_night = (snap.day_phase >= 200u || snap.day_phase < 32u);
-            Vec3 sun_col{1.92f, 1.62f, 1.18f};
+            Vec3 sun_col{1.78f, 1.54f, 1.18f};
             if (wt == WeatherType::Rainstorm)     { sun_col = {1.42f, 1.32f, 1.16f}; }
             else if (wt == WeatherType::Blizzard) { sun_col = {1.36f, 1.40f, 1.48f}; }
             else if (wt == WeatherType::Fog)      { sun_col = {1.42f, 1.30f, 1.10f}; }
             if (is_night)                         { sun_col = {0.84f, 0.90f, 1.12f}; }
             fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                                 time_sec, static_cast<float>(snap.tick), alpha,
-                                Vec3{0.0f, 1.0f, 0.0f}, 1.06f, sun_col);
-            set_sun(*uniforms, is_night ? 26.0f : 34.0f, 128.0f);
-            uniforms->sun_dir[3] = is_night ? 0.55f : 1.06f;
+                                Vec3{0.0f, 1.0f, 0.0f}, 1.02f, sun_col);
+            set_sun(*uniforms, is_night ? 26.0f : 36.0f, 128.0f);
+            uniforms->sun_dir[3] = is_night ? 0.55f : 1.02f;
         }
         frame_ring.bind_uniform_range(BIND_UBO_FRAME, sizeof(FrameUniforms));
 
@@ -611,8 +611,8 @@ int main(int argc, char** argv) {
             const float s[3]{0.14f, 0.22f, 0.42f}, g[3]{0.05f, 0.06f, 0.09f};
             lighting.set_ambient(s, 0.28f, g);
         } else {
-            const float s[3]{0.20f, 0.30f, 0.50f}, g[3]{0.10f, 0.09f, 0.07f};
-            lighting.set_ambient(s, 0.30f, g);
+            const float s[3]{0.34f, 0.45f, 0.66f}, g[3]{0.20f, 0.18f, 0.14f};
+            lighting.set_ambient(s, 0.46f, g);
         }
         lighting.render_shadows(entity_renderer, shader_lib);
 

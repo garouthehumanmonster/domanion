@@ -41,36 +41,32 @@ void main() {
     albedo = srgb_to_linear(albedo);
 #endif
 
-    // 2. Team colour tinting (skip neutral world props: trees, rocks, bushes, ore/oil)
+    // 2. Slice C: Exact trim-cell team-color masking (70-80% neutral materials + 20-30% crisp team trim)
     const bool is_prop = ((v_flags & 128u) != 0u);
+    int trim_col  = clamp(int(floor(v_uv.x * 8.0)), 0, 7);
+    int trim_row  = clamp(int(floor(v_uv.y * 8.0)), 0, 7);
+    int trim_cell = trim_row * 8 + trim_col;
+
+    bool is_team_cloth = (trim_cell == 8);
+    bool is_veh_armor  = (trim_cell == 2 || trim_cell == 4);
+    bool is_foliage    = (trim_cell == 26 || trim_cell == 28);
+
     float luma_a = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     if (!is_prop) {
         vec3 owner_c = K_OWNER_PALETTE[min(v_owner + 1u, 15u)];
         float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-        float chroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
-        float lifted_luma, team_weight, sat_boost;
-        vec3 owner_preserved;
-        if (v_tint_class == 1u) {
-            lifted_luma = mix(luma_a, max(luma_a, 0.18), 0.38);
-            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.55, 1.28);
-            team_weight = mix(mix(0.14, 0.08, smoothstep(0.40, 0.80, luma_a)), 0.38, smoothstep(0.10, 0.24, chroma));
-            sat_boost = 1.12;
-        } else if (v_tint_class == 2u) {
-            lifted_luma = mix(luma_a, max(luma_a, 0.22), 0.35);
-            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.62, 1.24);
-            team_weight = mix(0.10, 0.30, smoothstep(0.12, 0.26, chroma));
-            sat_boost = 1.12;
-        } else {
-            albedo *= mix(1.0, 0.86, smoothstep(0.62, 0.88, luma_a));
-            lifted_luma = mix(luma_a, max(luma_a, 0.28), 0.46);
-            owner_preserved = owner_c * clamp(lifted_luma / max(luma_o, 0.10), 0.68, 1.28);
-            team_weight = mix(0.44, 0.24, smoothstep(0.42, 0.82, luma_a));
-            sat_boost = 1.24;
+        vec3 owner_preserved = owner_c * (luma_a / max(luma_o, 0.001));
+        if (is_team_cloth) {
+            albedo = mix(albedo, owner_preserved, 0.76);
+        } else if (is_veh_armor) {
+            albedo = mix(albedo, owner_preserved, 0.14);
         }
-        albedo = mix(albedo, owner_preserved, team_weight);
-        albedo = clamp(mix(vec3(luma_a), albedo, sat_boost), vec3(0.02), vec3(1.0));
+        albedo = clamp(mix(vec3(luma_a), albedo, is_team_cloth ? 1.16 : 1.06), vec3(0.02), vec3(1.0));
+    } else if (is_foliage) {
+        albedo = mix(albedo, vec3(0.22, 0.31, 0.075), 0.34);
+        albedo = clamp(mix(vec3(luma_a), albedo, 1.10), vec3(0.015), vec3(1.0));
     } else {
-        albedo = clamp(mix(vec3(luma_a), albedo, 1.12), vec3(0.015), vec3(1.0));
+        albedo = clamp(mix(vec3(luma_a), albedo, 1.08), vec3(0.015), vec3(1.0));
     }
 
     // 3. Normal mapping via derivative tangent frame (Q6)
@@ -112,16 +108,21 @@ void main() {
     float vis = calculate_shadow_visibility(v_world_pos, world_n, L, view_depth, NdotL);
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
-    // RoN:EE Slice A3: Strong dark ground-contact AO at building/unit/tree bases + underside cavity AO
-    float base_ao = mix(0.40, 1.0, smoothstep(0.0, 2.2, max(v_local_y, 0.0)));
-    float cav_ao  = mix(0.72, 1.0, clamp(world_n.y * 0.5 + 0.5, 0.0, 1.0));
+    // Balanced ground-contact AO (grounds bases cleanly without crushing shadow sides)
+    float base_ao = mix(0.64, 1.0, smoothstep(0.0, 1.8, max(v_local_y, 0.0)));
+    float cav_ao  = mix(0.84, 1.0, clamp(world_n.y * 0.5 + 0.5, 0.0, 1.0));
     float eff_ao  = ao * base_ao * cav_ao;
     vec3 color = pbr_shade(albedo, rough, metal, eff_ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
-    // Crisp warm sunlit rim ONLY on sun-facing edges (zero teal/blue wash on shadowed slopes)
-    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.6);
-    float sun_facing = smoothstep(0.15, 0.75, dot(world_n, L));
-    float unit_k = is_prop ? 0.30 : 1.0;
-    color += u_sun_color.rgb * (0.14 * unit_k * rim * sun_facing * eff_ao * vis);
+    // Warm sunlit leaf translucency on oaks/pines/bushes so canopies read as layered groves
+    if (is_foliage) {
+        float leaf_wrap = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
+        color += vec3(0.11, 0.15, 0.03) * (0.35 + 0.65 * leaf_wrap) * (0.35 + 0.65 * vis);
+    }
+    // Clamped, gentle sun-facing rim (zero fiery orange-white flare on citizen hats)
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 3.2);
+    float sun_facing = smoothstep(0.20, 0.80, dot(world_n, L));
+    vec3 rim_col = min(u_sun_color.rgb, vec3(1.0));
+    color += rim_col * (0.045 * rim * sun_facing * eff_ao * vis);
     color += albedo * emissive * 2.0;
     // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
     if ((v_flags & 1u) != 0u && !is_prop) {

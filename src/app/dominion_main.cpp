@@ -581,16 +581,16 @@ int main(int argc, char** argv) {
         {
             const auto wt = static_cast<WeatherType>(snap.weather_type);
             const bool is_night = (snap.day_phase >= 200u || snap.day_phase < 32u);
-            Vec3 sun_col{2.22f, 2.00f, 1.66f};
-            if (wt == WeatherType::Rainstorm)     { sun_col = {1.38f, 1.28f, 1.12f}; }
-            else if (wt == WeatherType::Blizzard) { sun_col = {1.32f, 1.36f, 1.44f}; }
-            else if (wt == WeatherType::Fog)      { sun_col = {1.36f, 1.26f, 1.06f}; }
-            if (is_night)                         { sun_col = {0.82f, 0.88f, 1.08f}; }
+            Vec3 sun_col{1.92f, 1.62f, 1.18f};
+            if (wt == WeatherType::Rainstorm)     { sun_col = {1.42f, 1.32f, 1.16f}; }
+            else if (wt == WeatherType::Blizzard) { sun_col = {1.36f, 1.40f, 1.48f}; }
+            else if (wt == WeatherType::Fog)      { sun_col = {1.42f, 1.30f, 1.10f}; }
+            if (is_night)                         { sun_col = {0.84f, 0.90f, 1.12f}; }
             fill_frame_uniforms(*uniforms, view, proj, eye, width, height,
                                 time_sec, static_cast<float>(snap.tick), alpha,
-                                Vec3{0.0f, 1.0f, 0.0f}, 1.0f, sun_col);
-            set_sun(*uniforms, is_night ? 26.0f : 46.0f, 228.0f);
-            uniforms->sun_dir[3] = is_night ? 0.55f : 1.14f;
+                                Vec3{0.0f, 1.0f, 0.0f}, 1.06f, sun_col);
+            set_sun(*uniforms, is_night ? 26.0f : 34.0f, 128.0f);
+            uniforms->sun_dir[3] = is_night ? 0.55f : 1.06f;
         }
         frame_ring.bind_uniform_range(BIND_UBO_FRAME, sizeof(FrameUniforms));
 
@@ -608,11 +608,11 @@ int main(int argc, char** argv) {
 
         lighting.update(*uniforms, cam, LIGHT_FLAG_CSM | LIGHT_FLAG_TERRAIN_SHADOW);
         if (snap.day_phase >= 200u || snap.day_phase < 32u) {
-            const float s[3]{0.18f, 0.24f, 0.38f}, g[3]{0.11f, 0.12f, 0.15f};
-            lighting.set_ambient(s, 0.45f, g);
+            const float s[3]{0.14f, 0.22f, 0.42f}, g[3]{0.05f, 0.06f, 0.09f};
+            lighting.set_ambient(s, 0.28f, g);
         } else {
-            const float s[3]{0.38f, 0.52f, 0.76f}, g[3]{0.27f, 0.25f, 0.20f};
-            lighting.set_ambient(s, 0.72f, g);
+            const float s[3]{0.20f, 0.30f, 0.50f}, g[3]{0.10f, 0.09f, 0.07f};
+            lighting.set_ambient(s, 0.30f, g);
         }
         lighting.render_shadows(entity_renderer, shader_lib);
 

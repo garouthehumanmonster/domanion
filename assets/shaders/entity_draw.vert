@@ -28,6 +28,7 @@ layout(location = 2) out vec2 v_uv;
 layout(location = 3) flat out uint v_owner;
 layout(location = 4) flat out uint v_flags;
 layout(location = 5) flat out uint v_tint_class;
+layout(location = 6) out float v_local_y;
 
 vec3 decode_oct(vec2 e) {
     vec3 v = vec3(e.xy, 1.0 - abs(e.x) - abs(e.y));
@@ -97,6 +98,7 @@ void main() {
 
     vec4 world_p = entity_model_matrix(pos, yaw, scale) * vec4(posed_pos, 1.0);
     v_world_pos = world_p.xyz;
+    v_local_y = posed_pos.y * scale;
 
     // Normal transformation
     vec3 n_oct = decode_oct(a_normal);

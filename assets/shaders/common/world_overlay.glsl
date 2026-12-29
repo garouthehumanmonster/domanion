@@ -72,24 +72,25 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     if (owner == 0) return col;
 
     vec3 oc = ov_owner_color[owner].rgb;
+    // Deep muted crimson for Player 0 so red units & HP bars pop cleanly
+    vec3 border_col = (owner == 1) ? vec3(0.76, 0.11, 0.12) : oc;
     float inside_mask = smoothstep(-0.35 * s, 1.35 * s, sd_smooth);
     float edge_band   = 1.0 - smoothstep(2.0 * s, 14.0 * s, sd_smooth);
     float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
-    // Slim cartographic border line: centered at 1.35*s so E - 1.5m stays inside core (delta >= 30)
+    // RoN:EE Slice A2: Thin, soft, semi-transparent muted border ribbon
     float sd_center = 1.35 * s;
     float d = abs(sd_smooth - sd_center);
     float half_core = clamp(ov_p0.z * 0.45, 0.55, 0.90) * s;
     float aa = max(fwidth(sd_smooth) * 0.80, 0.14 * s);
-    float outer_rim = 1.0 - smoothstep(half_core + 0.22 * s - aa, half_core + 0.56 * s + aa, d);
+    float soft_seat = 1.0 - smoothstep(half_core + 0.22 * s - aa, half_core + 0.56 * s + aa, d);
     float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
     float inner_glow = smoothstep(0.0, 1.5 * s, sd_smooth) * (1.0 - smoothstep(1.5 * s, 9.0 * s, sd_smooth));
 
-    // Soft ink keyline + subtle inner tint + crisp faction color
-    col = mix(col, col * 0.62, clamp(outer_rim * 0.32, 0.0, 0.32));
-    col = mix(col, oc * 0.95, clamp(inner_glow * 0.22, 0.0, 0.22));
-    col = mix(col, oc * 1.04, clamp(core_line * 0.84, 0.0, 0.84));
+    col = mix(col, col * 0.62, clamp(soft_seat * 0.24, 0.0, 0.24));
+    col = mix(col, border_col * 0.95, clamp(inner_glow * 0.22, 0.0, 0.22));
+    col = mix(col, border_col * 1.04, clamp(core_line * 0.84, 0.0, 0.84));
     return col;
 }
 

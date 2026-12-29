@@ -43,6 +43,18 @@ float fbm2(vec2 p) {
     return v;
 }
 
+float fbm_rot(vec2 p) {
+    const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; ++i) {
+        v += a * vnoise(p);
+        p = ROT * p * 2.04 + vec2(17.3, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
 void sample_layer(uint layer_idx, vec2 uv_det, vec2 uv_mac, out vec3 out_alb, out vec2 out_norm) {
     vec3 alb_det = texture(u_albedo_arr, vec3(uv_det, float(layer_idx))).rgb;
     vec3 alb_mac = texture(u_albedo_arr, vec3(uv_mac, float(layer_idx))).rgb;
@@ -139,60 +151,84 @@ void main() {
         normal_rg = n00 * w00 + n10 * w10 + n01 * w01 + n11 * w11;
     }
 
-    // Noise-perturbed elevation bands matching continent_2026 (rolling heartland plateaus sit at 120..300m)
+    // RoN:EE Slice A1: Multi-octave painterly grass/ochre/tuft micro-grain + triplanar slope scree
+    float patch_n   = fbm_rot(v_world.xz * 0.072 + vec2(-23.7, 11.4));
+    float grain_mid = vnoise(v_world.xz * 0.85 + vec2(patch_n * 1.4, -mid_n * 1.4));
+    float grain_hi  = vnoise(v_world.xz * 2.65 + vec2(5.1, -3.7));
+    float speck_n   = vnoise(v_world.xz * 5.40 + vec2(-11.2, 8.6));
+    float tuft_h    = grain_mid * 0.48 + grain_hi * 0.34 + speck_n * 0.18;
+
     float h_jit       = (macro_n - 0.5) * 28.0 + (mid_n - 0.5) * 12.0;
     float shore_w     = 1.0 - smoothstep(0.0, 2.4, v_world.y);
     float damp_bank_w = smoothstep(1.5, 2.8, v_world.y) * (1.0 - smoothstep(4.0, 6.8, v_world.y));
     float meadow_w    = smoothstep(2.0, 4.8, v_world.y) * (1.0 - smoothstep(325.0, 385.0, v_world.y + h_jit));
-    float alpine_w    = smoothstep(345.0, 400.0, v_world.y + h_jit * 0.85);
+    float alpine_w    = smoothstep(335.0, 395.0, v_world.y + h_jit * 0.85);
 
-    vec3 deep_emerald = vec3(0.048, 0.118, 0.042);
-    vec3 lush_meadow  = vec3(0.088, 0.190, 0.062);
-    vec3 clover_patch = vec3(0.128, 0.235, 0.075);
-    vec3 warm_moss    = vec3(0.112, 0.175, 0.056);
-    vec3 rich_soil    = vec3(0.145, 0.112, 0.062);
+    // Warm sunlit RoN:EE Mediterranean/Continental meadow palette (ron_ee_7_romans / 10_germans)
+    vec3 deep_olive   = vec3(0.078, 0.136, 0.040);
+    vec3 sunlit_grass = vec3(0.168, 0.236, 0.064);
+    vec3 golden_tuft  = vec3(0.272, 0.260, 0.090);
+    vec3 ochre_dirt   = vec3(0.248, 0.188, 0.102);
+    vec3 dark_loam    = vec3(0.108, 0.084, 0.048);
 
-    vec3 meadow_col = mix(deep_emerald, lush_meadow, smoothstep(0.18, 0.76, macro_n));
-    meadow_col      = mix(meadow_col, clover_patch, smoothstep(0.34, 0.74, mid_n * 0.62 + clover_n * 0.38) * 0.65);
-    meadow_col      = mix(meadow_col, warm_moss, smoothstep(0.42, 0.80, clover_n) * 0.30);
-    meadow_col      = mix(meadow_col, vec3(0.22, 0.23, 0.088), smoothstep(0.50, 0.86, macro_n) * smoothstep(0.82, 0.98, Ng.y) * 0.42);
-    meadow_col      = mix(meadow_col, rich_soil, smoothstep(0.80, 0.96, macro_n) * 0.14);
-    meadow_col     *= mix(0.90, 1.10, tuft_n * 0.58 + blade_n * 0.42);
-    float spec_fade = (1.0 - smoothstep(90.0, 160.0, length(v_world - u_cam_pos.xyz))) * meadow_w;
-    meadow_col     *= mix(1.0, mix(0.94, 1.06, step(0.76, blade_n)), spec_fade * smoothstep(0.66, 0.86, blade_n));
+    vec3 meadow_col = mix(deep_olive, sunlit_grass, smoothstep(0.20, 0.78, macro_n));
+    meadow_col      = mix(meadow_col, golden_tuft, smoothstep(0.38, 0.76, mid_n * 0.55 + patch_n * 0.45) * 0.62);
+    float dirt_mask = smoothstep(0.58, 0.84, patch_n * 0.65 + (1.0 - macro_n) * 0.35);
+    meadow_col      = mix(meadow_col, ochre_dirt, dirt_mask * 0.42);
+    meadow_col      = mix(meadow_col, dark_loam, smoothstep(0.64, 0.90, 1.0 - tuft_h) * 0.28);
+    meadow_col     *= mix(0.78, 1.22, tuft_h);
 
-    float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.55 + 0.72, 0.84, 1.14);
+    float tex_luma  = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 0.55 + 0.72, 0.82, 1.16);
     albedo = mix(albedo, meadow_col * tex_luma, meadow_w * 0.96);
 
-    // Darker damp riverbanks & shoreline sedge (2.0..6.0m)
-    vec3 damp_bank_col = mix(vec3(0.058, 0.105, 0.036), vec3(0.095, 0.078, 0.044), smoothstep(0.35, 0.75, mid_n)) * tex_luma;
+    // Damp riverbanks & shoreline sedge (2.0..6.0m)
+    vec3 damp_bank_col = mix(vec3(0.064, 0.104, 0.036), vec3(0.125, 0.098, 0.054), smoothstep(0.32, 0.74, mid_n)) * tex_luma;
     albedo = mix(albedo, damp_bank_col, damp_bank_w * 0.68);
 
     // Wet shoreline sand (0.0..2.3m)
     float wet_sand_w = 1.0 - smoothstep(0.0, 1.4, v_world.y);
-    vec3 shore_sand = mix(vec3(0.36, 0.31, 0.20), vec3(0.16, 0.14, 0.09), wet_sand_w * 0.76) * tex_luma;
+    vec3 shore_sand = mix(vec3(0.38, 0.32, 0.20), vec3(0.17, 0.14, 0.09), wet_sand_w * 0.74) * tex_luma;
     albedo = mix(albedo, shore_sand, shore_w * 0.86);
 
-    // Subtle slope/crevice contact darkening so rolling hills have sculptural depth
-    float hill_ao = mix(0.86, 1.04, smoothstep(0.64, 0.98, clamp(Ng.y, 0.0, 1.0)));
+    // Stronger slope/crevice contact darkening for sculptural hill relief
+    float hill_ao = mix(0.74, 1.04, smoothstep(0.64, 0.97, clamp(Ng.y, 0.0, 1.0)));
     albedo *= hill_ao;
 
-    vec3 alpine_col = mix(vec3(0.25, 0.26, 0.26), vec3(0.76, 0.80, 0.84), smoothstep(372.0, 412.0, v_world.y + h_jit * 0.5));
-    albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.78);
+    // Snow-speckled alpine ridges (ron_ee_9_indians / alpine peaks)
+    float snow_speck = smoothstep(0.46, 0.74, mid_n * 0.55 + grain_mid * 0.45);
+    vec3 alpine_rock = vec3(0.26, 0.25, 0.22);
+    vec3 alpine_snow = vec3(0.78, 0.82, 0.86);
+    vec3 alpine_col  = mix(alpine_rock, alpine_snow, smoothstep(355.0, 405.0, v_world.y + h_jit * 0.5) * (0.45 + 0.55 * snow_speck));
+    albedo = mix(albedo, alpine_col * tex_luma, alpine_w * 0.80);
 
-    // Crisp stratified cliff rock only on true steep cliffs (> 53 deg)
-    float slope_rock_w = 1.0 - smoothstep(0.42, 0.60, clamp(Ng.y, 0.0, 1.0));
+    // Triplanar craggy rock scree on slopes (dot(N, up) < 0.82, noise-perturbed)
+    float slope_jit = (mid_n - 0.5) * 0.09 + (patch_n - 0.5) * 0.04;
+    float slope_rock_w = 1.0 - smoothstep(0.66, 0.83, clamp(Ng.y + slope_jit, 0.0, 1.0));
+    float scree_h = tuft_h;
     if (slope_rock_w > 0.0) {
         uint rock_layer = uint(round(u_tparams0.y));
         vec3 rock_alb;
         vec2 rock_norm;
         sample_layer(rock_layer, uv_detail, uv_macro, rock_alb, rock_norm);
-        float strata = 0.5 + 0.5 * sin(v_world.y * 0.18 + fbm2(v_world.xz * 0.025) * 5.2);
-        vec3 cliff_dark  = vec3(0.20, 0.19, 0.17);
-        vec3 cliff_light = vec3(0.42, 0.39, 0.34);
-        vec3 strata_col  = mix(cliff_dark, cliff_light, strata * 0.25 + mid_n * 0.75) * tex_luma;
-        vec3 styled_rock = mix(rock_alb * 0.88, strata_col, 0.58);
-        albedo = mix(albedo, styled_rock, slope_rock_w);
+
+        vec3 tw = pow(abs(Ng), vec3(4.0));
+        tw /= max(tw.x + tw.y + tw.z, 1e-5);
+        float tri_xy = fbm_rot(v_world.xy * vec2(0.14, 0.34));
+        float tri_zy = fbm_rot(v_world.zy * vec2(0.14, 0.34) + vec2(9.4, 3.1));
+        float tri_xz = fbm_rot(v_world.xz * 0.22 + vec2(-4.2, 7.8));
+        float tri_rock = tri_xy * tw.z + tri_zy * tw.x + tri_xz * tw.y;
+
+        float strata = 0.5 + 0.5 * sin(v_world.y * 0.72 + tri_rock * 4.2 + mid_n * 1.6);
+        float grit   = vnoise(v_world.xz * 3.1 + vec2(v_world.y * 1.7, -v_world.y * 1.3));
+        scree_h      = tri_rock * 0.55 + strata * 0.25 + grit * 0.20;
+
+        vec3 cliff_dark  = vec3(0.135, 0.125, 0.105);
+        vec3 cliff_mid   = vec3(0.285, 0.265, 0.215);
+        vec3 cliff_light = vec3(0.455, 0.425, 0.355);
+        vec3 strata_col  = mix(cliff_dark, cliff_mid, smoothstep(0.18, 0.62, scree_h));
+        strata_col       = mix(strata_col, cliff_light, smoothstep(0.58, 0.88, scree_h)) * tex_luma;
+        vec3 styled_rock = mix(rock_alb * 0.85, strata_col, 0.72);
+        albedo    = mix(albedo, styled_rock, slope_rock_w);
         normal_rg = mix(normal_rg, rock_norm, slope_rock_w);
     }
 
@@ -219,6 +255,9 @@ void main() {
     // Whiteout normal blend (gentle meadow detail avoids diagonal stripes; stronger relief on cliffs)
     float norm_strength = mix(0.32, 0.82, slope_rock_w);
     vec2 t_xy = (normal_rg * 2.0 - 1.0) * norm_strength;
+    float micro_h = mix(tuft_h, scree_h, slope_rock_w);
+    vec2 micro_grad = clamp(vec2(dFdx(micro_h), dFdy(micro_h)) * mix(1.8, 3.4, slope_rock_w), vec2(-0.32), vec2(0.32));
+    t_xy = clamp(t_xy + micro_grad, vec2(-0.88), vec2(0.88));
     float cam_d = length(v_world - u_cam_pos.xyz);
     float micro_fade = (1.0 - smoothstep(110.0, 240.0, cam_d)) * meadow_w * (1.0 - slope_rock_w);
     if (micro_fade > 0.01) {

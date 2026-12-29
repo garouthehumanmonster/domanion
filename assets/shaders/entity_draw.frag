@@ -23,6 +23,7 @@ layout(location = 2) in vec2 v_uv;
 layout(location = 3) flat in uint v_owner;
 layout(location = 4) flat in uint v_flags;
 layout(location = 5) flat in uint v_tint_class;
+layout(location = 6) in float v_local_y;
 
 layout(location = 0) out vec4 out_color;
 
@@ -111,15 +112,16 @@ void main() {
     float vis = calculate_shadow_visibility(v_world_pos, world_n, L, view_depth, NdotL);
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
-    vec3 color = pbr_shade(albedo, rough, metal, ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
-    // Dialed-back rim modulated by albedo so grazing roof slopes stay warm terracotta (zero blue-grey sheen)
-    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 3.5);
-    float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 rim_tint = mix(u_ambient_sky.rgb * 0.72, u_sun_color.rgb * 0.50, sun_facing * 0.65);
+    // RoN:EE Slice A3: Strong dark ground-contact AO at building/unit/tree bases + underside cavity AO
+    float base_ao = mix(0.40, 1.0, smoothstep(0.0, 2.2, max(v_local_y, 0.0)));
+    float cav_ao  = mix(0.72, 1.0, clamp(world_n.y * 0.5 + 0.5, 0.0, 1.0));
+    float eff_ao  = ao * base_ao * cav_ao;
+    vec3 color = pbr_shade(albedo, rough, metal, eff_ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
+    // Crisp warm sunlit rim ONLY on sun-facing edges (zero teal/blue wash on shadowed slopes)
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.6);
+    float sun_facing = smoothstep(0.15, 0.75, dot(world_n, L));
     float unit_k = is_prop ? 0.30 : 1.0;
-    color += albedo * u_ambient_sky.rgb * (0.04 * unit_k * ao);
-    color += albedo * u_ambient_ground.rgb * (0.06 * unit_k * ao);
-    color += mix(albedo, vec3(1.0), 0.25) * rim_tint * (0.10 * unit_k * rim * ao);
+    color += u_sun_color.rgb * (0.14 * unit_k * rim * sun_facing * eff_ao * vis);
     color += albedo * emissive * 2.0;
     // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
     if ((v_flags & 1u) != 0u && !is_prop) {

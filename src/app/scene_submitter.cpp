@@ -229,6 +229,17 @@ void populate_scene_feed(
         }
         return false;
     };
+    auto near_active_unit = [&](float px, float pz) -> bool {
+        constexpr float CLEAR_R2 = 5.5f * 5.5f;
+        for (u32 i = 0u; i < snap.entity_count; ++i) {
+            const auto& ei = snap.entities[i];
+            if (ei.hp <= 0.0f) continue;
+            const float dx = px - ei.pos_curr[0];
+            const float dz = pz - ei.pos_curr[2];
+            if (dx * dx + dz * dz < CLEAR_R2) return true;
+        }
+        return false;
+    };
     auto push_prop = [&](u32 model_id, float px, float pz, float sc, float yaw) {
         EntityInstance pi{};
         const float py = sampler.height_m(px, pz);
@@ -257,7 +268,7 @@ void populate_scene_feed(
                                             : (9.0f + static_cast<float>((ht >> 8) & 255u) * (9.5f / 255.0f));
                 const float tx = rn.x + std::cos(ang) * ring;
                 const float tz = rn.z + std::sin(ang) * ring;
-                if (near_city_plaza(tx, tz)) continue;
+                if (near_city_plaza(tx, tz) || near_active_unit(tx, tz)) continue;
                 const u32 tree_mid = ((ht >> 16) & 1u) ? 55u : 54u;
                 const float tsc = 0.78f + static_cast<float>((ht >> 20) & 255u) * (0.44f / 255.0f);
                 const float tyaw = static_cast<float>((ht >> 12) & 255u) * (6.28318f / 255.0f);
@@ -267,7 +278,7 @@ void populate_scene_feed(
                 const float ang = static_cast<float>(u) * 1.5708f + 0.52f;
                 const float bx = rn.x + std::cos(ang) * (5.5f + static_cast<float>(u) * 1.6f);
                 const float bz = rn.z + std::sin(ang) * (5.5f + static_cast<float>(u) * 1.6f);
-                if (!near_city_plaza(bx, bz)) {
+                if (!near_city_plaza(bx, bz) && !near_active_unit(bx, bz)) {
                     push_prop((u < 3u) ? 58u : 57u, bx, bz, (u < 3u) ? 1.05f : 0.60f, ang);
                 }
             }

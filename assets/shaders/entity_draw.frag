@@ -112,14 +112,14 @@ void main() {
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
     vec3 color = pbr_shade(albedo, rough, metal, ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);
-    // Dialed-back rim + shadow bounce (reduced on props so trees stay deep pine/oak, not clay)
-    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 2.2);
+    // Dialed-back rim modulated by albedo so grazing roof slopes stay warm terracotta (zero blue-grey sheen)
+    float rim = pow(1.0 - clamp(dot(world_n, V), 0.0, 1.0), 3.5);
     float sun_facing = clamp(dot(world_n, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 rim_tint = mix(u_ambient_sky.rgb * 0.95, u_sun_color.rgb * 0.60, sun_facing * 0.65);
+    vec3 rim_tint = mix(u_ambient_sky.rgb * 0.72, u_sun_color.rgb * 0.50, sun_facing * 0.65);
     float unit_k = is_prop ? 0.30 : 1.0;
     color += albedo * u_ambient_sky.rgb * (0.04 * unit_k * ao);
     color += albedo * u_ambient_ground.rgb * (0.06 * unit_k * ao);
-    color += rim_tint * (0.22 * unit_k * rim * ao);
+    color += mix(albedo, vec3(1.0), 0.25) * rim_tint * (0.10 * unit_k * rim * ao);
     color += albedo * emissive * 2.0;
     // Crisp golden-emerald Fresnel selection highlight for selected units/buildings
     if ((v_flags & 1u) != 0u && !is_prop) {
@@ -143,7 +143,7 @@ void main() {
 
     // 6. FLAG_HIT_FLASH (bit 1)
     if ((v_flags & 2u) != 0u) {
-        color = mix(color, vec3(1.00, 0.78, 0.55), 0.30);
+        color += albedo * vec3(0.45, 0.22, 0.12) + vec3(0.04, 0.02, 0.01);
     }
 
     // 7. Distance fog

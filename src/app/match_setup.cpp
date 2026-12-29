@@ -131,6 +131,10 @@ void populate_world_props(
             const float tz = std::clamp(cz + std::sin(ang) * rad, 64.0f, 4030.0f);
             const float th = sampler.height_m(tx, tz);
             if (th < 2.2f || th > 205.0f) continue;
+            if (active_players >= 2 && p == 0) {
+                const float lx = tx - (cx + 90.0f), lz = tz - (cz + 20.0f);
+                if (lx * lx + lz * lz < 26.0f * 26.0f) continue;
+            }
             WorldProp wp{};
             wp.x = tx; wp.y = th; wp.z = tz;
             wp.scale = 1.35f + rand_f() * 0.55f;

@@ -318,7 +318,9 @@ UiClickOutcome handle_ui_mouse_down(
         } else if (ctx.settings_lay.edge_scroll_btn.contains(mx, my)) {
             ctx.setting_edge_scroll = !ctx.setting_edge_scroll;
         } else if (ctx.settings_lay.cam_speed_btn.contains(mx, my)) {
-            ctx.setting_cam_speed = (ctx.setting_cam_speed >= 1.5f) ? 0.75f : (ctx.setting_cam_speed + 0.25f);
+            const auto& csb = ctx.settings_lay.cam_speed_btn;
+            if (mx < csb.x + 32.0f) ctx.setting_cam_speed = std::max(0.50f, ctx.setting_cam_speed - 0.25f);
+            else if (mx > csb.x + csb.w - 32.0f) ctx.setting_cam_speed = std::min(2.50f, ctx.setting_cam_speed + 0.25f);
         }
         return UiClickOutcome::Consumed;
     }

@@ -287,7 +287,8 @@ int main(int argc, char** argv) {
     overlays.set_territory_owner(sim_bridge.front().territory_owner);
     reveal_initial_capital(overlays, p0_x, p0_z);
     overlays.set_flags(true, true, true);
-    overlays.update(0.016f, 0.0f);
+    overlays.fog().commit();
+    overlays.update(10.0f, 0.0f);
 
     CameraRts cam;
     camera_init(cam, p0_x, p0_z - 14.0f, 0.42f, 92.0f); // Balanced 3/4 golden-hour hero opening vista

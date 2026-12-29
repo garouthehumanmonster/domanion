@@ -171,20 +171,22 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
         hud_gfx.rect(mx0 + 4.0f, gy, mw - 8.0f, eq ? 1.5f : 1.0f,
                      eq ? Vec4{0.82f, 0.68f, 0.36f, 0.24f} : Vec4{0.45f, 0.62f, 0.72f, 0.12f});
     }
-    // Stylized landmass silhouettes anchored to CTW_SPECS (0 new textures)
-    auto draw_land = [&](float lx, float ly, float lw, float lh) {
-        const float rx = mx0 + lx * mw, ry = my0 + ly * mh, rw = lw * mw, rh = lh * mh;
-        hud_gfx.rect(rx - 2.0f, ry - 2.0f, rw + 4.0f, rh + 4.0f, Vec4{0.18f, 0.26f, 0.24f, 0.40f});
-        hud_gfx.rect(rx, ry, rw, rh, Vec4{0.145f, 0.175f, 0.130f, 0.92f});
+    // Stepped landmass silhouettes with coastal halo over ocean graticule (0 new textures)
+    struct LandRect { float x, y, w, h; };
+    static constexpr LandRect K_LANDS[] = {
+        { 0.04f, 0.18f, 0.17f, 0.26f }, { 0.08f, 0.42f, 0.10f, 0.14f }, { 0.13f, 0.54f, 0.05f, 0.10f }, // North America
+        { 0.28f, 0.15f, 0.09f, 0.13f }, // British Isles
+        { 0.30f, 0.28f, 0.24f, 0.21f }, { 0.43f, 0.46f, 0.07f, 0.11f }, { 0.52f, 0.44f, 0.09f, 0.12f }, // Europe
+        { 0.34f, 0.60f, 0.23f, 0.22f }, { 0.42f, 0.80f, 0.13f, 0.10f }, // North Africa / Nile
+        { 0.54f, 0.14f, 0.28f, 0.22f }, { 0.62f, 0.34f, 0.22f, 0.23f }, { 0.64f, 0.56f, 0.13f, 0.22f }, // Eurasia & India
+        { 0.85f, 0.28f, 0.07f, 0.22f }, { 0.88f, 0.22f, 0.04f, 0.08f }, // Japan
     };
-    draw_land(0.03f, 0.17f, 0.16f, 0.36f); // North America
-    draw_land(0.11f, 0.52f, 0.08f, 0.24f); // Central/South Americas tail
-    draw_land(0.24f, 0.09f, 0.12f, 0.14f); // British Isles
-    draw_land(0.17f, 0.27f, 0.40f, 0.38f); // Europe (Iberia, Gaul, Central Europe, Italy)
-    draw_land(0.29f, 0.67f, 0.26f, 0.25f); // North Africa / Nile Valley
-    draw_land(0.55f, 0.09f, 0.31f, 0.56f); // Eurasia (Steppe, Anatolia, Middle Kingdom)
-    draw_land(0.65f, 0.63f, 0.14f, 0.28f); // India
-    draw_land(0.87f, 0.24f, 0.08f, 0.22f); // Japan
+    for (const auto& lr : K_LANDS) {
+        hud_gfx.rect(mx0 + lr.x * mw - 2.0f, my0 + lr.y * mh - 2.0f, lr.w * mw + 4.0f, lr.h * mh + 4.0f, Vec4{0.15f, 0.28f, 0.34f, 0.52f});
+    }
+    for (const auto& lr : K_LANDS) {
+        hud_gfx.rect(mx0 + lr.x * mw, my0 + lr.y * mh, lr.w * mw, lr.h * mh, Vec4{0.13f, 0.20f, 0.14f, 0.90f});
+    }
     // Minimal bottom-left compass rose
     const float crx = mx0 + 34.0f, cry = my0 + mh - 34.0f;
     hud_gfx.ring(crx, cry, 18.0f, 18.0f, 1.5f, 0.16f, Vec4{0.82f, 0.68f, 0.36f, 0.78f});
@@ -211,7 +213,13 @@ void draw_ctw_map_screen(HudRenderer& hud_gfx,
             const Vec4 rcol = active_sel ? Vec4{0.94f, 0.30f, 0.24f, 0.94f}
                             : (frontier ? Vec4{0.92f, 0.74f, 0.30f, 0.90f}
                             : (a_mine ? Vec4{0.78f, 0.64f, 0.28f, 0.52f} : Vec4{0.58f, 0.54f, 0.44f, 0.36f}));
-            hud_gfx.line(ax, ay, bx, by, frontier ? 3.2f : 2.4f, rcol);
+            if (a == 0u && b == 5u) {
+                const float wpx = ax - 0.045f * mw, wpy = (ay + by) * 0.50f;
+                hud_gfx.line(ax, ay, wpx, wpy, frontier ? 3.2f : 2.4f, rcol);
+                hud_gfx.line(wpx, wpy, bx, by, frontier ? 3.2f : 2.4f, rcol);
+            } else {
+                hud_gfx.line(ax, ay, bx, by, frontier ? 3.2f : 2.4f, rcol);
+            }
         }
     }
     for (u8 ti = 0u; ti < bridge::CTW_NUM_TERRITORIES; ++ti) {
@@ -382,14 +390,15 @@ void draw_settings_modal(HudRenderer& hud_gfx,
     char csbuf[32]{};
     std::snprintf(csbuf, sizeof(csbuf), "%.2fx", setting_cam_speed);
     draw_text_shadow(hud_gfx, settings_lay.panel.x + 24.0f, settings_lay.cam_speed_btn.y + 6.0f, 1.12f, ui_theme::TEXT_SEC, "CAMERA SPEED:");
-    const bool hc = settings_lay.cam_speed_btn.contains(mouse_x, mouse_y);
-    hud_gfx.panel(settings_lay.cam_speed_btn.x, settings_lay.cam_speed_btn.y, settings_lay.cam_speed_btn.w, settings_lay.cam_speed_btn.h, hc ? ui_theme::HOVER : ui_theme::ELEVATED, hc ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
-    draw_text_shadow(hud_gfx, settings_lay.cam_speed_btn.x + (settings_lay.cam_speed_btn.w - HudRenderer::text_width(csbuf, 1.08f)) * 0.5f,
-                     settings_lay.cam_speed_btn.y + 7.0f, 1.08f, ui_theme::ACCENT, csbuf);
-    const bool hcl = settings_lay.close_btn.contains(mouse_x, mouse_y);
-    hud_gfx.panel(settings_lay.close_btn.x, settings_lay.close_btn.y, settings_lay.close_btn.w, settings_lay.close_btn.h,
-                  hcl ? Vec4{0.26f, 0.21f, 0.09f, 0.98f} : Vec4{0.19f, 0.15f, 0.07f, 0.96f}, ui_theme::ACCENT, 1.5f);
-    draw_text_shadow(hud_gfx, settings_lay.close_btn.x + (settings_lay.close_btn.w - HudRenderer::text_width("CLOSE", 1.18f)) * 0.5f, settings_lay.close_btn.y + 10.0f, 1.18f, ui_theme::TEXT_PRI, "CLOSE");
+    const UiRect& csb = settings_lay.cam_speed_btn;
+    const bool hcm = HudRenderer::hit_test(mouse_x, mouse_y, csb.x, csb.y, 28.0f, csb.h);
+    const bool hcp = HudRenderer::hit_test(mouse_x, mouse_y, csb.x + csb.w - 28.0f, csb.y, 28.0f, csb.h);
+    hud_gfx.panel(csb.x, csb.y, 28.0f, csb.h, hcm ? ui_theme::HOVER : ui_theme::ELEVATED, hcm ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
+    draw_text_shadow(hud_gfx, csb.x + 10.0f, csb.y + 7.0f, 1.12f, ui_theme::TEXT_PRI, "-");
+    hud_gfx.panel(csb.x + 32.0f, csb.y, csb.w - 64.0f, csb.h, ui_theme::CANVAS, ui_theme::BORDER, 1.0f);
+    draw_text_shadow(hud_gfx, csb.x + (csb.w - HudRenderer::text_width(csbuf, 1.08f)) * 0.5f, csb.y + 7.0f, 1.08f, ui_theme::ACCENT, csbuf);
+    hud_gfx.panel(csb.x + csb.w - 28.0f, csb.y, 28.0f, csb.h, hcp ? ui_theme::HOVER : ui_theme::ELEVATED, hcp ? ui_theme::ACCENT : ui_theme::BORDER, 1.0f);
+    draw_text_shadow(hud_gfx, csb.x + csb.w - 19.0f, csb.y + 7.0f, 1.12f, ui_theme::TEXT_PRI, "+");
 }
 
 void draw_saveload_modal(HudRenderer& hud_gfx,

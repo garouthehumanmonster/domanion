@@ -213,23 +213,26 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
             const Vec4 decal_col = friendly ? Vec4{0.94f, 0.80f, 0.34f, 0.90f}
                                             : Vec4{0.92f, 0.30f, 0.22f, 0.90f};
             if (arch_ui >= 100u) {
-                // 4 projected ground-plane corner L-brackets frame outside the 27x23 plinth cleanly
+                // Skip back edges incident to the corner farthest from eye (prevents lines cutting over roof)
                 const float br = (arch_ui == 100u) ? 16.0f : 9.8f;
-                const float arm = br * 0.38f;
-                const float cx_w = inst.pos_curr[0];
-                const float cz_w = inst.pos_curr[2];
-                const float sgn[4][2] = { {-1.f,-1.f}, {1.f,-1.f}, {1.f,1.f}, {-1.f,1.f} };
+                const float cx_w = inst.pos_curr[0], cz_w = inst.pos_curr[2];
+                const float gx_c[4] = { cx_w - br, cx_w + br, cx_w + br, cx_w - br };
+                const float gz_c[4] = { cz_w - br, cz_w - br, cz_w + br, cz_w + br };
+                int far_idx = 0; float max_d2 = -1.0f;
+                float px[4]{}, py[4]{}; bool ok[4]{};
                 for (int c = 0; c < 4; ++c) {
-                    const float px0 = cx_w + sgn[c][0] * br;
-                    const float pz0 = cz_w + sgn[c][1] * br;
-                    const float pxy = cx_w + sgn[c][0] * (br - arm);
-                    const float pzy = cz_w + sgn[c][1] * (br - arm);
-                    float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
-                    if (project_world_to_screen(last_vp, px0, sampler.height_m(px0, pz0) + 0.25f, pz0, win_w, win_h, x0, y0) &&
-                        project_world_to_screen(last_vp, pxy, sampler.height_m(pxy, pz0) + 0.25f, pz0, win_w, win_h, x1, y1) &&
-                        project_world_to_screen(last_vp, px0, sampler.height_m(px0, pzy) + 0.25f, pzy, win_w, win_h, x2, y2)) {
-                        hud_gfx.line(x0, y0, x1, y1, 2.2f, decal_col);
-                        hud_gfx.line(x0, y0, x2, y2, 2.2f, decal_col);
+                    const float dx = gx_c[c] - eye.x, dz = gz_c[c] - eye.z;
+                    if (dx * dx + dz * dz > max_d2) { max_d2 = dx * dx + dz * dz; far_idx = c; }
+                    ok[c] = project_world_to_screen(last_vp, gx_c[c], sampler.height_m(gx_c[c], gz_c[c]) + 0.25f, gz_c[c], win_w, win_h, px[c], py[c]);
+                }
+                for (int e = 0; e < 4; ++e) {
+                    const int a = e, b = (e + 1) & 3;
+                    if (!ok[a] || !ok[b]) continue;
+                    if (a == far_idx || b == far_idx) {
+                        const int vis = (a == far_idx) ? b : a;
+                        hud_gfx.line(px[vis], py[vis], px[vis] + (px[far_idx] - px[vis]) * 0.22f, py[vis] + (py[far_idx] - py[vis]) * 0.22f, 2.2f, decal_col);
+                    } else {
+                        hud_gfx.line(px[a], py[a], px[b], py[b], 2.2f, decal_col);
                     }
                 }
             } else {

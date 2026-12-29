@@ -26,15 +26,15 @@ void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& s
         if (bt == BuildingType::CityCenter) {
             overlays.stamp_city_plaza(rb.x, rb.z, 25.0f, 0.90f);
             auto stamp_rect_wheat = [&](float rx, float rz) {
-                for (int gx = -1; gx <= 1; gx += 2) {
+                for (int gx = -1; gx <= 1; ++gx) {
                     for (int gz = -1; gz <= 1; gz += 2) {
-                        overlays.stamp_farm_plot(rx + static_cast<float>(gx) * 4.6f,
-                                                 rz + static_cast<float>(gz) * 4.0f, 6.8f, 0.88f);
+                        overlays.stamp_farm_plot(rx + static_cast<float>(gx) * 3.8f,
+                                                 rz + static_cast<float>(gz) * 2.9f, 3.8f, 0.92f);
                     }
                 }
             };
-            const float f1x = rb.x - 30.0f, f1z = rb.z + 16.0f;
-            const float f2x = rb.x - 32.0f, f2z = rb.z - 14.0f;
+            const float f1x = rb.x - 29.0f, f1z = rb.z + 15.0f;
+            const float f2x = rb.x - 30.0f, f2z = rb.z - 11.0f;
             stamp_rect_wheat(f1x, f1z);
             stamp_rect_wheat(f2x, f2z);
             overlays.stamp_road_segment(rb.x, rb.z, f1x, f1z, 3.6f, 0.48f);
@@ -95,7 +95,7 @@ void stamp_world_decals(WorldOverlays& overlays, const bridge::RenderSnapshot& s
 
 void reveal_initial_capital(WorldOverlays& overlays, float cx, float cz) {
     overlays.fog().begin_frame();
-    overlays.fog().reveal_circle(cx, cz, 460.0f);
+    overlays.fog().reveal_circle(cx, cz, 780.0f);
     overlays.fog().commit();
     overlays.fog_gpu().snap();
 }

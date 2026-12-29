@@ -59,6 +59,15 @@ void minimap_bake(const HeightSampler& sampler, u8* rgba /*512*512*4*/) {
                     col = (1.0f - coast) * Vec3(0.46f, 0.42f, 0.26f) + coast * col;
                 }
 
+                // Subtle procedural forest-canopy stippling on mid-lowlands (14m..115m)
+                if (h >= 14.0f && h <= 115.0f) {
+                    const float fn = std::sin(cx * 0.023f + std::cos(cz * 0.019f) * 2.1f)
+                                   * std::cos(cz * 0.027f - std::sin(cx * 0.017f) * 1.8f);
+                    if (fn > 0.34f) {
+                        col = col * 0.68f + Vec3(0.03f, 0.11f, 0.04f);
+                    }
+                }
+
                 // Subtle topographic contour lines every 48m
                 float contour_phase = std::fmod(h, 48.0f);
                 if (h > 12.0f && contour_phase < 2.2f) {

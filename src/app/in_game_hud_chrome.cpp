@@ -238,7 +238,19 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                                 : (btype == BuildingType::University) ? 18u
                                 : (btype == BuildingType::Barracks) ? 4u
                                 : (btype == BuildingType::MissileSilo) ? 10u : 29u;
-                hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, bicon, Vec4{0.96f, 0.84f, 0.44f, 1.0f});
+                if (hud_gfx.has_art_icons()) {
+                    const u32 bart = (btype == BuildingType::Barracks) ? render::HudArtCell::TechMilitary
+                                   : (btype == BuildingType::University) ? render::HudArtCell::ResKnowledge
+                                   : (btype == BuildingType::Market) ? render::HudArtCell::ResWealth
+                                   : (btype == BuildingType::Farm) ? render::HudArtCell::ResFood
+                                   : (btype == BuildingType::LumberCamp) ? render::HudArtCell::ResTimber
+                                   : (btype == BuildingType::Mine) ? render::HudArtCell::ResMetal
+                                   : (btype == BuildingType::MissileSilo) ? render::HudArtCell::CtwStrategicNuke
+                                   : render::HudArtCell::WonderPyramids;
+                    hud_gfx.art_icon(emb_x + 5.0f, emb_y + 5.0f, 32.0f, bart);
+                } else {
+                    hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, bicon, Vec4{0.96f, 0.84f, 0.44f, 1.0f});
+                }
                 if (btype == BuildingType::CityCenter) {
                     const char* tier_str = (sel_b->city_tier >= 2u) ? "MAJOR" : (sel_b->city_tier == 1u ? "LARGE" : "SMALL");
                     if (sel_b->assimilation_ticks > 0u) {
@@ -303,8 +315,11 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
                         arch_hp_sum[a] += std::clamp(snap.entities[i].hp, 0.0f, 1.0f);
                     }
                 }
-                if (first_arch == ARCHETYPE_SUPPLY_WAGON && hud_gfx.has_art_icons()) {
-                    hud_gfx.art_icon(emb_x + 5.0f, emb_y + 5.0f, 32.0f, render::HudArtCell::SupplyLogistics);
+                if (hud_gfx.has_art_icons()) {
+                    const u32 uart = (first_arch == ARCHETYPE_SUPPLY_WAGON) ? render::HudArtCell::SupplyLogistics
+                                   : (first_arch == ARCHETYPE_CITIZEN) ? render::HudArtCell::CmdArmedMilitia
+                                   : render::HudArtCell::UnitLegionary;
+                    hud_gfx.art_icon(emb_x + 5.0f, emb_y + 5.0f, 32.0f, uart);
                 } else {
                     hud_gfx.icon(emb_x + 7.0f, emb_y + 7.0f, 28.0f, unit_archetype_icon(first_arch), Vec4{0.48f, 0.96f, 0.56f, 1.0f});
                 }
@@ -576,6 +591,44 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
             const float bw = 290.0f, bx = (static_cast<float>(win_w) - bw) * 0.5f;
             draw_aoe_panel(hud_gfx, bx, TOP_BAR_H + 10.0f, bw, 28.0f, Vec4{0.42f, 0.88f, 1.0f, 0.96f}, Vec4{0.05f, 0.09f, 0.15f, 0.92f});
             draw_text_shadow(hud_gfx, bx + 18.0f, TOP_BAR_H + 16.0f, 1.2f, Vec4{0.65f, 0.95f, 1.0f, 1.0f}, tbuf);
+        }
+    }
+
+    // Compact translucent bottom-right Nations age/score leaderboard (RoN:EE style)
+    if (!any_modal_open && snap.match_over == 0u) {
+        const float lb_w = 212.0f;
+        const float row_h = 18.0f;
+        const float lb_h = 20.0f + 4.0f * row_h + 6.0f;
+        const float lb_x = static_cast<float>(win_w) - lb_w - 12.0f;
+        const float lb_y = card_y - lb_h - 8.0f;
+        if (lb_y > TOP_BAR_H + 36.0f) {
+            hud_gfx.rect(lb_x, lb_y, lb_w, lb_h, Vec4{0.035f, 0.043f, 0.068f, 0.72f});
+            hud_gfx.rect_outline(lb_x, lb_y, lb_w, lb_h, 1.0f, Vec4{0.878f, 0.722f, 0.329f, 0.42f});
+            draw_text_shadow(hud_gfx, lb_x + 8.0f, lb_y + 4.0f, 0.95f, ui_theme::ACCENT, "NATIONS       AGE  SCORE");
+            static const char* K_ROMAN_AGE[8] = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII" };
+            static const Vec4  K_NAT_BAR[4]   = {
+                Vec4{0.84f, 0.22f, 0.22f, 0.95f}, Vec4{0.24f, 0.50f, 0.88f, 0.95f},
+                Vec4{0.24f, 0.76f, 0.42f, 0.95f}, Vec4{0.88f, 0.68f, 0.20f, 0.95f},
+            };
+            const u32 bcnt = std::min<u32>(snap.building_count, bridge::BRIDGE_MAX_BUILDINGS);
+            for (u32 p = 0u; p < 4u; ++p) {
+                u32 pbld = 0u;
+                for (u32 b = 0u; b < bcnt; ++b) {
+                    if (snap.buildings[b].player_id == p) ++pbld;
+                }
+                const u8 age_i = (snap.player_age[p] < 8u) ? snap.player_age[p] : 7u;
+                u32 tech_cnt = 0u;
+                u64 tm = snap.player_tech_mask[p];
+                while (tm != 0ull) { tech_cnt += static_cast<u32>(tm & 1ull); tm >>= 1u; }
+                const u32 score = static_cast<u32>(age_i + 1u) * 100u + pbld * 15u + snap.player_pop_used[p] * 4u + tech_cnt * 25u;
+                const float ry = lb_y + 20.0f + static_cast<float>(p) * row_h;
+                hud_gfx.rect(lb_x + 6.0f, ry + 3.0f, 4.0f, row_h - 6.0f, K_NAT_BAR[p]);
+                char lbuf[48]{};
+                std::snprintf(lbuf, sizeof(lbuf), "%-9s  %3s  %4u",
+                              K_NATIONS[snap.player_nation[p] % K_NUM_NATIONS].name, K_ROMAN_AGE[age_i], score);
+                draw_text_shadow(hud_gfx, lb_x + 15.0f, ry + 3.0f, 0.95f,
+                                 (p == 0u) ? ui_theme::TEXT_PRI : Vec4{0.78f, 0.82f, 0.88f, 0.92f}, lbuf);
+            }
         }
     }
 

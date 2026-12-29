@@ -217,6 +217,12 @@ u32 command_action_art_cell(bridge::CommandCardAction act) noexcept {
         case A::TrainBomber:
         case A::TrainHelo:          return C::TacCarrierAir;
         case A::StanceRaze:         return C::CtwRaze;
+        case A::SelectIdleCitizen:
+        case A::TrainCitizen:
+        case A::RepairBuilding:     return C::CmdArmedMilitia;
+        case A::BuildBarracks:      return C::TechMilitary;
+        case A::UpgradeCity:        return C::TechCivic;
+        case A::SetRallyPoint:      return C::CmdAttackMove;
         default:                    return 0xFFFFFFFFu;
     }
 }

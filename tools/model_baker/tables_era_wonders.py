@@ -444,7 +444,7 @@ def build_era_wonder_models() -> list[Model]:
     ]
 
     units_and_props = [
-        make_humanoid(HumanoidSpec("inf_merchant", 2.0, "tool_pick", "hat_straw", "pack", "gold", limbs_trim="cloth_dark", helmet_trim="gold", weapon_trim="wood_log")),   # 94
+        make_humanoid(HumanoidSpec("inf_merchant", 2.0, "tool_pick", "hat_straw", "pack", "cloth_tunic", limbs_trim="leather", helmet_trim="wood_planks", weapon_trim="wood_log")),   # 94
         make_humanoid(HumanoidSpec("inf_patriot", 2.2, "sword", "hat_tricorn", "shield_kite", "cloth_tunic", limbs_trim="cloth_dark", helmet_trim="gold", weapon_trim="gold")),  # 95
         make_humanoid(HumanoidSpec("inf_general", 2.2, "sword", "helmet_crest", "shield_round", "steel_plain", limbs_trim="leather", helmet_trim="gold", weapon_trim="gold")),   # 96
         make_humanoid(HumanoidSpec("inf_pikeman", 2.8, "spear", "helmet_crest", "shield_round", "steel_worn", limbs_trim="leather", helmet_trim="steel_plain", weapon_trim="steel_plain")),  # 97

@@ -54,16 +54,32 @@ void main() {
     float luma_a = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     if (!is_prop) {
         vec3 owner_c = K_OWNER_PALETTE[min(v_owner + 1u, 15u)];
-        float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
-        vec3 owner_preserved = owner_c * (luma_a / max(luma_o, 0.001));
         if (is_team_cloth) {
-            albedo = mix(albedo, owner_preserved, 0.76);
+            vec3 cloth_luma = vec3(max(luma_a, 0.46));
+            vec3 team_tinted = mix(cloth_luma, owner_c * 1.12, 0.86);
+            albedo = mix(albedo, team_tinted, 0.88);
         } else if (is_veh_armor) {
+            float luma_o = dot(owner_c, vec3(0.2126, 0.7152, 0.0722));
+            vec3 owner_preserved = owner_c * (luma_a / max(luma_o, 0.001));
             albedo = mix(albedo, owner_preserved, 0.14);
+        } else {
+            albedo = mix(albedo, max(albedo, vec3(0.28, 0.27, 0.25)), 0.24);
         }
         albedo = clamp(mix(vec3(luma_a), albedo, is_team_cloth ? 1.16 : 1.06), vec3(0.02), vec3(1.0));
     } else if (is_foliage) {
         albedo = mix(albedo, vec3(0.22, 0.31, 0.075), 0.34);
+        vec2 tree_cell = floor(v_world_pos.xz * 0.085);
+        float tree_h = fract(sin(dot(tree_cell, vec2(127.1, 311.7))) * 43758.5453);
+        float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 0.9), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 canopy_tint = vec3(1.06, 1.04, 0.84);
+        if (tree_h > 0.72) {
+            canopy_tint = vec3(1.38, 1.02, 0.42);
+        } else if (tree_h > 0.54) {
+            canopy_tint = vec3(1.22, 0.84, 0.44);
+        } else if (tree_h < 0.22) {
+            canopy_tint = vec3(0.86, 0.98, 0.76);
+        }
+        albedo *= mix(canopy_tint, canopy_tint * 1.12, leaf_dap * 0.35);
         albedo = clamp(mix(vec3(luma_a), albedo, 1.10), vec3(0.015), vec3(1.0));
     } else {
         albedo = clamp(mix(vec3(luma_a), albedo, 1.08), vec3(0.015), vec3(1.0));

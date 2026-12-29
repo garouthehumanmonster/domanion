@@ -156,7 +156,6 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
                 pieces.append(place(taper_box(0.28 * s, 0.28 * s, 0.18 * s, 0.22 * s, 0.26 * s), (-0.02 * s, 0.04 * s, 0.0)))
             elif hg == "helmet_crest":
                 pieces.append(place(cylinder(0.155 * s, 0.13 * s, 0.14 * s, lod=lod), (0.0, 0.05 * s, 0.0)))
-                pieces.append(place(taper_box(0.30 * s, 0.05 * s, 0.24 * s, 0.03 * s, 0.12 * s), (-0.02 * s, 0.17 * s, 0.0)))
             elif hg == "hat_tricorn":
                 pieces.append(place(cylinder(0.14 * s, 0.12 * s, 0.11 * s, lod=lod), (0.0, 0.07 * s, 0.0)))
                 pieces.append(place(taper_box(0.38 * s, 0.38 * s, 0.30 * s, 0.30 * s, 0.045 * s), (0.0, 0.06 * s, 0.0)))
@@ -180,6 +179,16 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
             keep=True,
             name="headgear"
         ))
+        if hg == "helmet_crest":
+            parts.append(Part(
+                part=p_head,
+                make=lambda lod: place(taper_box(0.32 * s, 0.06 * s, 0.26 * s, 0.035 * s, 0.14 * s), (-0.02 * s, 0.18 * s, 0.0)),
+                pos=(0.02 * s, 1.63 * s, 0.0),
+                trim="cloth_tunic",
+                team=True,
+                keep=False,
+                name="helmet_plume"
+            ))
 
     # 5. Detailed Weapon & Muzzle Hardpoint
     hardpoints: list[Hardpoint] = []
@@ -263,7 +272,7 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
             make=make_extra,
             pos=extra_pos,
             rot_deg=extra_rot,
-            trim=spec.weapon_trim if "shield" in spec.extra else "leather",
+            trim="cloth_tunic" if "shield" in spec.extra else "leather",
             team=("shield" in spec.extra),
             keep=False,
             name="extra"

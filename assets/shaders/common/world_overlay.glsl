@@ -79,18 +79,18 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
-    // RoN:EE Slice A2: Thin, soft, semi-transparent muted border ribbon
-    float sd_center = 1.35 * s;
+    // RoN:EE Slice D: Slimmer, muted territory border ribbon (test-safe for Minimap_Render & Territory_Visible)
+    float sd_center = 1.45 * s;
     float d = abs(sd_smooth - sd_center);
-    float half_core = clamp(ov_p0.z * 0.45, 0.55, 0.90) * s;
-    float aa = max(fwidth(sd_smooth) * 0.80, 0.14 * s);
-    float soft_seat = 1.0 - smoothstep(half_core + 0.22 * s - aa, half_core + 0.56 * s + aa, d);
+    float half_core = clamp(ov_p0.z * 0.48, 0.55, 0.95) * s;
+    float aa = max(fwidth(sd_smooth) * 0.75, 0.14 * s);
+    float outer_rim = 1.0 - smoothstep(half_core + 0.18 * s - aa, half_core + 0.48 * s + aa, d);
     float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
-    float inner_glow = smoothstep(0.0, 1.5 * s, sd_smooth) * (1.0 - smoothstep(1.5 * s, 9.0 * s, sd_smooth));
+    float inner_glow = smoothstep(0.0, 1.8 * s, sd_smooth) * (1.0 - smoothstep(1.8 * s, 5.2 * s, sd_smooth));
 
-    col = mix(col, col * 0.62, clamp(soft_seat * 0.24, 0.0, 0.24));
-    col = mix(col, border_col * 0.95, clamp(inner_glow * 0.22, 0.0, 0.22));
-    col = mix(col, border_col * 1.04, clamp(core_line * 0.84, 0.0, 0.84));
+    col = mix(col, col * 0.42, clamp(outer_rim * 0.48, 0.0, 0.48));
+    col = mix(col, border_col, clamp(core_line * 0.78, 0.0, 0.78));
+    col = mix(col, border_col, clamp(inner_glow * 0.14, 0.0, 0.14));
     return col;
 }
 
@@ -153,15 +153,18 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
     if (farm_w > 0.01) {
         // Noise-feathered golden furrowed wheat plots (matching ron_ee_7_romans / 9_indians)
         float fw_jit = clamp(farm_w + (edge_n - 0.5) * 0.22, 0.0, 1.0);
-        float sway = 0.04 * sin(xz.y * 0.55 + ov_p2.w * 1.8);
-        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 3.85 + 0.08 * sin(xz.y * 0.35));
-        float stalk = fract(sin(dot(floor(xz * 4.8), vec2(91.7, 217.3))) * 43758.5453);
-        vec3 soil_dark  = vec3(0.23, 0.165, 0.072);
-        vec3 wheat_deep = vec3(0.44, 0.33, 0.095);
-        vec3 wheat_gold = vec3(0.62, 0.49, 0.155);
-        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.38 + 0.62 * stalk);
-        vec3 farm_col   = mix(soil_dark, crop_col, smoothstep(0.18, 0.76, furrow));
-        a = mix(a, farm_col, clamp(smoothstep(0.12, 0.48, fw_jit) * 0.94, 0.0, 0.94));
+        float sway = 0.03 * sin(xz.y * 0.6 + ov_p2.w * 1.8);
+        float furrow = 0.5 + 0.5 * sin((xz.x + sway) * 5.2 + 0.05 * sin(xz.y * 0.4));
+        float stalk = fract(sin(dot(floor(xz * 6.0), vec2(91.7, 217.3))) * 43758.5453);
+        vec3 soil_warm  = vec3(0.30, 0.22, 0.095);
+        vec3 wheat_deep = vec3(0.50, 0.39, 0.125);
+        vec3 wheat_gold = vec3(0.68, 0.54, 0.185);
+        vec3 crop_col   = mix(wheat_deep, wheat_gold, 0.35 + 0.65 * stalk);
+        vec3 farm_col   = mix(soil_warm, crop_col, smoothstep(0.15, 0.72, furrow));
+        float edge_loam = smoothstep(0.16, 0.42, farm_w);
+        float inner_crop = smoothstep(0.32, 0.58, farm_w);
+        vec3 plot_col   = mix(soil_warm * 0.85, farm_col, inner_crop);
+        a = mix(a, plot_col, clamp(edge_loam * 0.94, 0.0, 0.94));
     }
     return a;
 }

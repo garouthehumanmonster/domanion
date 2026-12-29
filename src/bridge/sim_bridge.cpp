@@ -781,20 +781,13 @@ u32 SimBridge::translate_events_to_vfx(
                 break;
             }
             case SimEventType::HitImpact: {
-                for (int sp = 0; sp < 2 && written < max_out; ++sp) {
-                    const float ang = static_cast<float>((ev.tick * 7u + static_cast<u64>(sp) * 23u) & 63u) * 0.1f;
-                    out_spawns[written++] = render::make_particle_spawn(
-                        ev.pos[0], ev.pos[1], ev.pos[2],
-                        std::cos(ang) * 2.0f, 3.6f + static_cast<float>(sp) * 0.7f, std::sin(ang) * 2.0f,
-                        0.15f, 2.3f, 1.65f, 0.55f, 0.90f, 0.18f * mag, 0.38f * mag,
-                        -11.0f, render::VFX_EFF_SPARK_BURST, 1u, 0u);
-                }
-                if (written < max_out) {
-                    out_spawns[written++] = render::make_particle_spawn(
-                        ev.pos[0], ev.pos[1] + 0.25f, ev.pos[2],
-                        0.0f, 1.4f, 0.0f, 0.40f, 0.62f, 0.56f, 0.44f, 0.36f,
-                        0.65f * mag, 1.75f * mag, -0.5f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
-                }
+                const bool heavy = (mag > 1.25f);
+                out_spawns[written++] = render::make_particle_spawn(
+                    ev.pos[0], ev.pos[1] + 0.35f, ev.pos[2], 0.0f, heavy ? 4.2f : 1.3f, 0.0f,
+                    heavy ? 0.32f : 0.65f,
+                    heavy ? 2.8f : 0.56f, heavy ? 2.0f : 0.48f, heavy ? 0.75f : 0.36f, heavy ? 0.90f : 0.44f,
+                    heavy ? (0.35f * mag) : 0.65f, heavy ? (0.85f * mag) : 2.15f,
+                    heavy ? -9.8f : 0.25f, heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, heavy ? 1u : 0u, 0u);
                 break;
             }
             case SimEventType::CraterCreated: {
@@ -869,8 +862,8 @@ u32 SimBridge::emit_projectile_tracers(
             const float dx = rp.pos_curr[0] - rp.pos_prev[0], dz = rp.pos_curr[2] - rp.pos_prev[2];
             if (rp.pos_curr[1] < 1.0f || dx * dx + dz * dz < 0.04f) continue;
             out_spawns[written++] = render::make_particle_spawn(
-                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, 0.1f, 0.0f, 0.09f,
-                1.45f, 1.25f, 0.85f, 0.45f, 0.10f, 0.22f, 0.0f, render::VFX_EFF_SPARK_BURST, 1u, 1u);
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, 0.15f, 0.0f, 0.11f,
+                0.82f, 0.78f, 0.66f, 0.26f, 0.16f, 0.36f, 0.0f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
         }
     }
     return written;

@@ -861,8 +861,9 @@ u32 SimBridge::emit_projectile_tracers(
             if (rp.pos_curr[1] < 1.0f || dx * dx + dz * dz < 0.04f) continue;
             const bool is_shell = (kind != ProjectileKind::Bullet);
             out_spawns[written++] = render::make_particle_spawn(
-                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, is_shell ? 0.35f : 0.05f, 0.0f, is_shell ? 0.22f : 0.08f,
-                0.70f, 0.66f, 0.58f, is_shell ? 0.24f : 0.05f, is_shell ? 0.24f : 0.06f, is_shell ? 0.62f : 0.12f,
+                rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, is_shell ? 0.18f : 0.01f, 0.0f, is_shell ? 0.06f : 0.02f,
+                is_shell ? 0.52f : 0.32f, is_shell ? 0.48f : 0.28f, is_shell ? 0.42f : 0.22f,
+                is_shell ? 0.04f : 0.004f, is_shell ? 0.10f : 0.015f, is_shell ? 0.22f : 0.02f,
                 0.0f, render::VFX_EFF_SMOKE_PUFF, 0u, 0u);
         }
     }

@@ -23,10 +23,10 @@ float sd_star5(vec2 p, float r) {
 
 void main() {
     if (v_shape == 254u) {
-        // City 5-point star icon with crisp dark rim
-        float d = sd_star5(vec2(v_local_px.x, -v_local_px.y), v_r);
-        float fill = 1.0 - smoothstep(-0.3, 0.7, d);
-        float rim  = 1.0 - smoothstep(0.6, 1.4, d);
+        // RoN:EE framed cartographic city square with crisp dark outer rim
+        float d = max(abs(v_local_px.x), abs(v_local_px.y)) - v_r * 0.82;
+        float fill = 1.0 - smoothstep(-0.35, 0.45, d);
+        float rim  = 1.0 - smoothstep(0.65, 1.35, d);
         if (rim <= 0.0) discard;
         vec3 col = mix(vec3(0.08, 0.06, 0.03), v_color, fill);
         frag_color = vec4(col, rim);

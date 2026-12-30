@@ -78,8 +78,8 @@ void main() {
     float d3 = dist_to_seg(p, tl, bl);
     float dist = min(min(d0, d1), min(d2, d3));
 
-    float line_val = 1.0 - smoothstep(0.6, 1.4, dist);
-    col = mix(col, vec3(0.98, 0.88, 0.48), line_val);
+    float line_val = 1.0 - smoothstep(0.45, 1.05, dist);
+    col = mix(col, vec3(0.94, 0.95, 0.97), line_val * 0.92);
 
     frag_color = vec4(col, 1.0);
 }

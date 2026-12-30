@@ -33,61 +33,107 @@ def make_prop(id_str: str, target_dim: float) -> Model:
         p_foliage = rig.add_part("foliage", (0.0, 4.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        # Flared root trunk + 2 angled primary boughs + 7 organic jittered broadleaf clusters
-        parts.append(P(cylinder, 0.82, 0.50, 1.3, part=p_main, at=(0.0, 0.65, 0.0), trim="wood_log", keep=True, name="root_flare"))
-        parts.append(P(cylinder, 0.52, 0.28, 4.2, part=p_main, at=(0.08, 2.7, -0.05), rot=(2.5, 0.0, -3.0), trim="wood_log", keep=True, name="trunk"))
-        parts.append(P(cylinder, 0.26, 0.14, 2.4, part=p_main, at=(0.85, 4.4, 0.45), rot=(18.0, 28.0, -32.0), trim="wood_log", keep=False, name="bough_a"))
-        parts.append(P(cylinder, 0.24, 0.13, 2.2, part=p_main, at=(-0.78, 4.3, -0.50), rot=(-16.0, -35.0, 30.0), trim="wood_log", keep=False, name="bough_b"))
+        # Flared root collar + tapered dark trunk + 3 forked lower boughs visible beneath crown
+        parts.append(P(cylinder, 0.84, 0.54, 1.1, part=p_main, at=(0.0, 0.55, 0.0), trim="bark", keep=True, name="roots"))
+        parts.append(P(cylinder, 0.54, 0.30, 4.2, part=p_main, at=(0.0, 2.6, 0.0), trim="wood_log", keep=True, name="trunk"))
+        for b_idx, (bx, bz, rx, ry, rz) in enumerate((
+            (0.65, 0.25, 14.0, 0.0, -32.0),
+            (-0.58, 0.48, 22.0, 120.0, 28.0),
+            (-0.18, -0.68, -26.0, 240.0, 20.0),
+        )):
+            parts.append(P(cylinder, 0.22, 0.12, 2.1, part=p_main, at=(bx, 4.25, bz), rot=(rx, ry, rz), trim="bark", keep=True, name=f"bough_{b_idx}"))
 
-        def make_crown_lobe(rad: float, squash_y: float, seed_v: int):
-            def _fn(lod: int) -> Piece:
+        # Faceted, asymmetric multi-clump canopy using sub_lod so LOD0 <= 900 & LOD2 <= 0.60
+        def _oak_clump(rx: float, ry: float, rz: float, seed: int):
+            def _make(lod: int) -> Piece:
                 sub_lod = min(lod + 1, len(params.SPHERE_SEGS) - 1)
-                base = sphere(rad, lod=sub_lod, flat=True, jitter=(0.20, seed_v))
+                base = sphere(1.0, lod=sub_lod, flat=True, jitter=(0.14, seed))
                 pos = base.pos.copy()
-                pos[:, 1] *= squash_y
+                pos[:, 0] *= rx
+                pos[:, 1] *= ry
+                pos[:, 2] *= rz
                 return Piece(pos, base.nrm.copy(), base.uv.copy(), base.tris.copy())
-            return _fn
+            return _make
 
-        lobes = [
-            (2.55, 0.72, 101, (0.0,  6.4,  0.0),  True,  "canopy_core"),
-            (2.05, 0.68, 202, (1.65, 5.4,  0.95), False, "canopy_e"),
-            (1.95, 0.70, 303, (-1.55,5.5, -0.90), False, "canopy_w"),
-            (1.80, 0.74, 404, (-0.80,6.8,  1.35), False, "canopy_n"),
-            (1.75, 0.74, 505, (1.10, 6.6, -1.25), False, "canopy_s"),
-            (1.45, 0.66, 606, (0.25, 7.6,  0.20), False, "canopy_top"),
-            (1.40, 0.64, 707, (-1.15,4.9,  1.05), False, "canopy_low"),
-        ]
-        for rad, sy, sd, pos_xyz, kp, nm in lobes:
-            parts.append(Part(part=p_foliage, make=make_crown_lobe(rad, sy, sd),
-                              pos=pos_xyz, rot_deg=(0.0, 0.0, 0.0), mirror_z=False,
-                              trim="foliage_leaf", keep=kp, name=nm))
+        # 4 core crown lobes (keep=True)
+        for ci, (cx, cy, cz, rx, ry, rz, tr, sd) in enumerate((
+            (0.0,  6.2,  0.0,  2.45, 1.95, 2.35, "foliage_leaf", 101),
+            (1.65, 5.2,  0.90, 1.85, 1.45, 1.75, "foliage_leaf", 102),
+            (-1.55, 5.3, -0.85, 1.80, 1.45, 1.70, "foliage_leaf", 103),
+            (-0.20, 5.6,  1.55, 1.65, 1.35, 1.60, "foliage_leaf", 104),
+        )):
+            parts.append(Part(part=p_foliage, make=_oak_clump(rx, ry, rz, sd), pos=(cx, cy, cz), trim=tr, keep=True, name=f"oak_core_{ci}"))
+
+        # 4 outer sunlit/dappled crown tufts (keep=False -> culled at LOD2)
+        for ci, (cx, cy, cz, rx, ry, rz, tr, sd) in enumerate((
+            (1.15, 6.7, -1.15, 1.55, 1.20, 1.45, "grass_tuft",   201),
+            (-1.10, 6.8, 1.10, 1.50, 1.15, 1.45, "grass_tuft",   202),
+            (0.25, 7.3,  0.20, 1.55, 1.15, 1.50, "grass_tuft",   203),
+            (-1.75, 5.7, 0.95, 1.45, 1.15, 1.35, "foliage_leaf", 205),
+        )):
+            parts.append(Part(part=p_foliage, make=_oak_clump(rx, ry, rz, sd), pos=(cx, cy, cz), trim=tr, keep=False, name=f"oak_tuft_{ci}"))
 
     elif id_str == "prop_tree_pine":
         p_foliage = rig.add_part("foliage", (0.0, 3.0, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        # Tapered alpine trunk + 6 staggered asymmetric conifer bough tiers
-        parts.append(P(cylinder, 0.56, 0.36, 1.2, part=p_main, at=(0.0, 0.6, 0.0), trim="bark", keep=True, name="root"))
-        parts.append(P(cylinder, 0.42, 0.16, 7.2, part=p_main, at=(0.0, 4.1, 0.0), trim="bark", keep=True, name="trunk"))
-        tiers = [
-            (3.40, 0.35, 2.7, ( 0.10, 3.6, -0.08), ( 2.0,  15.0, -2.0), True,  "tier1"),
-            (2.90, 0.28, 2.6, (-0.12, 5.1,  0.10), (-2.5,  72.0,  2.0), True,  "tier2"),
-            (2.38, 0.22, 2.5, ( 0.08, 6.5,  0.09), ( 1.8, 138.0, -1.5), True,  "tier3"),
-            (1.86, 0.16, 2.3, (-0.07, 7.9, -0.08), (-2.0, 205.0,  1.8), False, "tier4"),
-            (1.32, 0.10, 2.1, ( 0.05, 9.2,  0.04), ( 1.5, 268.0, -1.2), False, "tier5"),
-            (0.82, 0.00, 1.9, ( 0.00,10.4,  0.00), ( 0.0, 320.0,  0.0), False, "spire"),
-        ]
-        for rb, rt, hh, pos_xyz, rot_xyz, kp, nm in tiers:
-            parts.append(P(cylinder, rb, rt, hh, part=p_foliage, at=pos_xyz, rot=rot_xyz,
-                           trim="foliage_leaf", keep=kp, name=nm))
+        # Flared root collar + tall dark evergreen trunk
+        parts.append(P(cylinder, 0.68, 0.44, 0.9, part=p_main, at=(0.0, 0.45, 0.0), trim="bark", keep=True, name="roots"))
+        parts.append(P(cylinder, 0.44, 0.14, 7.8, part=p_main, at=(0.0, 4.3, 0.0), trim="wood_log", keep=True, name="trunk"))
+
+        # Narrow core cones (keep=True on lower 4) + staggered jagged radial bough wedges (keep=False)
+        for ti, (ty, cr, ch, tr) in enumerate((
+            (3.9, 2.35, 2.8, "foliage_leaf"),
+            (5.7, 1.95, 2.6, "foliage_leaf"),
+            (7.4, 1.50, 2.4, "foliage_leaf"),
+            (9.1, 1.05, 2.3, "grass_tuft"),
+            (10.6, 0.65, 2.0, "grass_tuft"),
+        )):
+            parts.append(P(cylinder, cr, 0.0, ch, part=p_foliage, at=(0.0, ty, 0.0), trim=tr, keep=(ti < 4), name=f"pine_core_{ti}"))
+
+        # 16 staggered drooping radial boughs across 4 tiers (crisp jagged evergreen silhouette)
+        bough_tiers = (
+            (3.3, 2.75, 1.15, 0.55, 0.0,  "foliage_leaf"),
+            (5.0, 2.35, 1.00, 0.50, 45.0, "foliage_leaf"),
+            (6.7, 1.90, 0.85, 0.44, 22.0, "foliage_leaf"),
+            (8.3, 1.40, 0.72, 0.38, 67.0, "grass_tuft"),
+        )
+        for ti, (by, blen, bwid, bh, a0, tr) in enumerate(bough_tiers):
+            for bi in range(4):
+                ang = a0 + bi * 90.0
+                rad = math.radians(ang)
+                dist = blen * 0.48
+                bx = math.cos(rad) * dist
+                bz = math.sin(rad) * dist
+                parts.append(P(
+                    wedge, blen, bh, bwid,
+                    part=p_foliage, at=(bx, by, bz), rot=(0.0, -ang, -16.0),
+                    trim=tr, keep=False, name=f"bough_t{ti}_{bi}"
+                ))
 
     elif id_str == "prop_tree_palm":
-        p_foliage = rig.add_part("foliage", (0.5, 8.5, 0.0), parent=p_main)
+        p_foliage = rig.add_part("foliage", (0.85, 8.3, 0.0), parent=p_main)
         rig.set_ops(p_foliage, "Idle", [sway(2, 1.5, 1)])
 
-        parts.append(P(cylinder, 0.4, 0.25, 8.5, part=p_main, at=(0.25, 4.25, 0.0), rot=(0.0, 0.0, -4.0), trim="bark", keep=True, name="trunk"))
-        for rot_y in (0.0, 60.0, 120.0, 180.0, 240.0, 300.0):
-            parts.append(P(wedge, 0.4, 0.08, 2.6, part=p_foliage, at=(0.5, 8.5, 0.0), rot=(15.0, rot_y, 0.0), trim="foliage_leaf", keep=True, name="frond"))
+        # 3-segment gracefully curved coastal palm trunk
+        parts.append(P(cylinder, 0.44, 0.34, 3.0, part=p_main, at=(0.10, 1.50, 0.0), rot=(0.0, 0.0, -3.0), trim="bark", keep=True, name="trunk_0"))
+        parts.append(P(cylinder, 0.34, 0.27, 3.0, part=p_main, at=(0.35, 4.40, 0.0), rot=(0.0, 0.0, -7.0), trim="bark", keep=True, name="trunk_1"))
+        parts.append(P(cylinder, 0.27, 0.22, 2.7, part=p_main, at=(0.72, 7.10, 0.0), rot=(0.0, 0.0, -10.0), trim="bark", keep=True, name="trunk_2"))
+
+        # 8 arched two-segment fronds (4 primary keep=True, 4 secondary keep=False) + 3 coconuts
+        for fi in range(8):
+            ang = fi * 45.0
+            rad = math.radians(ang)
+            is_prim = (fi % 2 == 0)
+            tr = "foliage_leaf" if is_prim else "grass_tuft"
+            ix = 0.85 + math.cos(rad) * 0.95
+            iz = math.sin(rad) * 0.95
+            parts.append(P(wedge, 1.65, 0.10, 0.46, part=p_foliage, at=(ix, 8.55, iz), rot=(0.0, -ang, 18.0), trim=tr, keep=is_prim, name=f"frond_in_{fi}"))
+            ox = 0.85 + math.cos(rad) * 2.25
+            oz = math.sin(rad) * 2.25
+            parts.append(P(wedge, 1.45, 0.08, 0.36, part=p_foliage, at=(ox, 8.15, oz), rot=(0.0, -ang, -26.0), trim=tr, keep=False, name=f"frond_out_{fi}"))
+        for ci, (cx, cz) in enumerate(((1.05, 0.18), (0.72, -0.22), (0.68, 0.20))):
+            parts.append(P(box, 0.22, 0.22, 0.22, part=p_foliage, at=(cx, 8.05, cz), trim="wood_log", keep=False, name=f"coconut_{ci}"))
 
     elif id_str == "prop_rock":
         def make_rock(lod: int) -> Piece:
@@ -180,13 +226,13 @@ def make_projectile(id_str: str, target_dim: float) -> Model:
     p_main = rig.add_part("main", (0.0, 0.0, 0.0), parent=-1)
 
     if id_str == "proj_arrow":
-        # Thin cylinder + cone tip + 3 fins
-        length = s * 0.95
-        r = 0.015
-        parts.append(P(cylinder, r, r, length * 0.85, part=p_main, at=(-length * 0.05, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="wood_log", keep=True, name="shaft"))
-        parts.append(P(cylinder, r * 1.8, 0.0, length * 0.15, part=p_main, at=(length * 0.42, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="steel_plain", keep=True, name="tip"))
-        parts.append(P(box, length * 0.15, 0.06, 0.005, part=p_main, at=(-length * 0.40, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin1"))
-        parts.append(P(box, length * 0.15, 0.005, 0.06, part=p_main, at=(-length * 0.40, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin2"))
+        # Slim dark-wood shaft + subtle dark-iron tip + compact fletching (no glowing silver rod)
+        length = s * 0.90
+        r = 0.013
+        parts.append(P(cylinder, r, r, length * 0.84, part=p_main, at=(-length * 0.05, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="bark", keep=True, name="shaft"))
+        parts.append(P(cylinder, r * 1.35, 0.0, length * 0.14, part=p_main, at=(length * 0.41, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="steel_worn", keep=True, name="tip"))
+        parts.append(P(box, length * 0.14, 0.044, 0.005, part=p_main, at=(-length * 0.39, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin1"))
+        parts.append(P(box, length * 0.14, 0.005, 0.044, part=p_main, at=(-length * 0.39, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin2"))
 
     elif id_str == "proj_shell":
         # Artillery shell: cylinder + cone nose

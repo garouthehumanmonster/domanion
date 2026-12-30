@@ -182,7 +182,7 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
         if hg == "helmet_crest":
             parts.append(Part(
                 part=p_head,
-                make=lambda lod: place(taper_box(0.32 * s, 0.06 * s, 0.26 * s, 0.035 * s, 0.14 * s), (-0.02 * s, 0.18 * s, 0.0)),
+                make=lambda lod: place(taper_box(0.34 * s, 0.055 * s, 0.26 * s, 0.035 * s, 0.16 * s), (-0.02 * s, 0.19 * s, 0.0)),
                 pos=(0.02 * s, 1.63 * s, 0.0),
                 trim="cloth_tunic",
                 team=True,
@@ -198,7 +198,7 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
         pieces = []
         if wk == "spear":
             pieces.append(place(cylinder(0.024 * s, 0.024 * s, 2.25 * s, lod=lod), (0.85 * s, 0.06 * s, 0.0), rot_deg=(0.0, 0.0, 90.0)))
-            pieces.append(place(cylinder(0.05 * s, 0.0, 0.26 * s, lod=lod), (2.05 * s, 0.06 * s, 0.0), rot_deg=(0.0, 0.0, -90.0)))
+            pieces.append(place(cylinder(0.062 * s, 0.0, 0.30 * s, lod=lod), (2.07 * s, 0.06 * s, 0.0), rot_deg=(0.0, 0.0, -90.0)))
         elif wk == "bow":
             pieces.append(box(0.045 * s, 0.34 * s, 0.035 * s))
             pieces.append(place(box(0.035 * s, 0.30 * s, 0.03 * s), (0.07 * s, 0.28 * s, 0.0), rot_deg=(0, 0, -24)))
@@ -258,7 +258,9 @@ def make_humanoid(spec: HumanoidSpec) -> Model:
                 boss = place(cylinder(0.08 * s, 0.04 * s, 0.05 * s, lod=lod), (0.0, 0.04 * s, 0.0))
                 return _merge([disc, boss])
             elif spec.extra == "shield_kite":
-                return taper_box(0.05 * s, 0.34 * s, 0.05 * s, 0.14 * s, 0.62 * s)
+                body = taper_box(0.06 * s, 0.38 * s, 0.06 * s, 0.16 * s, 0.66 * s)
+                boss = place(box(0.05 * s, 0.13 * s, 0.13 * s), (0.04 * s, 0.04 * s, 0.0))
+                return _merge([body, boss])
             elif spec.extra == "pack":
                 return box(0.20 * s, 0.34 * s, 0.30 * s)
             elif spec.extra == "quiver":

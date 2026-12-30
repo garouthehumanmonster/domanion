@@ -223,6 +223,15 @@ u32 command_action_art_cell(bridge::CommandCardAction act) noexcept {
         case A::BuildBarracks:      return C::TechMilitary;
         case A::UpgradeCity:        return C::TechCivic;
         case A::ToggleCitizenPage:  return C::TechMilitary;
+        case A::StanceDefensive:    return C::TacEntrenched;
+        case A::CycleFormation:     return C::TacGeneralCmd;
+        case A::GuardVip:           return C::CmdHoldGround;
+        case A::GeneralDecoy:       return C::CmdAmbush;
+        case A::Ungarrison:         return C::SupplyLogistics;
+        case A::StanceAggressive:   return C::CmdAttackMove;
+        case A::StanceRaid:         return C::CmdForcedMarch;
+        case A::StanceHoldFire:     return C::TacHighGround;
+        case A::StopUnits:          return C::CmdHoldGround;
         case A::SetRallyPoint:      return C::CmdAttackMove;
         default:                    return 0xFFFFFFFFu;
     }

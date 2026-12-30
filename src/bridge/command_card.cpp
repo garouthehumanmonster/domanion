@@ -385,12 +385,12 @@ void RtsHudController::build_command_card(
 
             // 6 Combat Stances + Formation Cycle + Guard VIP + Attack-Move
             set_slot(0, "AGGRESSIVE", "Shift+E", CommandCardAction::StanceAggressive, true, false);
-            set_slot(1, "DEFENSIVE",  "Shift+G", CommandCardAction::StanceDefensive,  true, false);
+            set_slot(1, "DEFENSIVE",  "S+G", CommandCardAction::StanceDefensive,  true, false);
             set_slot(2, "HOLD GRND",  "Shift+H", CommandCardAction::StanceHoldGround, true, false);
             set_slot(3, "HOLD FIRE",  "Shift+F", CommandCardAction::StanceHoldFire,   true, false);
             set_slot(4, "RAID",       "Shift+R", CommandCardAction::StanceRaid,       true, false);
             set_slot(5, "RAZE",       "Shift+Z", CommandCardAction::StanceRaze,       true, false);
-            set_slot(6, "FORMATION",  "Shift+V", CommandCardAction::CycleFormation,   true, false);
+            set_slot(6, "FORMATION",  "S+V", CommandCardAction::CycleFormation,   true, false);
             set_slot(7, "GUARD VIP",  "R",       CommandCardAction::GuardVip,         true, false);
             set_slot(8, "ATK MOVE",   "A",       CommandCardAction::AttackMoveMode,   true, attack_move_mode_);
 

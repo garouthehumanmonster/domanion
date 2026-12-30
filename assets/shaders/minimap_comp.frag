@@ -27,18 +27,29 @@ void main() {
     col = ovl_territory(col, xz, 800.0);
     if (ov_p0.x > 0.5) {
         int mm_owner = min(int(texelFetch(u_territory_owner, coord, 0).r * 255.0 + 0.5), 15);
+        float mm_sd = texture(u_territory_sdf, xz * ov_p2.y).x;
         if (mm_owner > 0) {
-            vec3 mm_oc = (mm_owner == 1) ? vec3(0.86, 0.12, 0.12) : ov_owner_color[mm_owner].rgb;
+            vec3 mm_oc = (mm_owner == 1) ? vec3(0.92, 0.12, 0.12) : ov_owner_color[mm_owner].rgb;
             float topo_l = dot(col, vec3(0.299, 0.587, 0.114));
-            vec3 relief = mix(col, vec3(topo_l), 0.72);
-            vec3 nation_fill = relief * mix(vec3(1.0), mm_oc * 1.45, 0.85) + mm_oc * 0.16;
-            col = mix(col, nation_fill, 0.72);
-            int nb_l = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(-1, 0), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
-            int nb_r = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2( 1, 0), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
-            int nb_d = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(0, -1), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
-            int nb_u = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(0,  1), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
-            if (nb_l != mm_owner || nb_r != mm_owner || nb_d != mm_owner || nb_u != mm_owner) {
-                col = mix(col * 0.35, mm_oc, 0.65);
+            vec3 relief = mix(col, vec3(topo_l), 0.78);
+            vec3 nation_fill = relief * mix(vec3(1.0), mm_oc * 1.55, 0.88) + mm_oc * 0.22;
+            col = mix(col, nation_fill, 0.78);
+            float inner_ring = 1.0 - smoothstep(10.0, 26.0, mm_sd);
+            col = mix(col, mm_oc * 1.15, inner_ring * 0.72);
+        } else if (mm_sd > -24.0) {
+            int ring_owner = 0;
+            const ivec2 RING_OFFS[8] = ivec2[8](
+                ivec2( 3, 0), ivec2(-3, 0), ivec2(0,  3), ivec2(0, -3),
+                ivec2( 2, 2), ivec2(-2, 2), ivec2(2, -2), ivec2(-2,-2)
+            );
+            for (int k = 0; k < 8; ++k) {
+                int nb = min(int(texelFetch(u_territory_owner, clamp(coord + RING_OFFS[k], ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+                if (nb > 0) { ring_owner = nb; break; }
+            }
+            if (ring_owner > 0) {
+                vec3 ring_oc = (ring_owner == 1) ? vec3(0.88, 0.11, 0.11) : ov_owner_color[ring_owner].rgb;
+                float halo_w = smoothstep(-24.0, -4.0, mm_sd);
+                col = mix(col, ring_oc, halo_w * 0.76);
             }
         }
     }

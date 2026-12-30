@@ -293,7 +293,7 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
     // 7d-0. Slim Combat Projectile Motion Tracers (heavy ordnance only; arrows use 3D mesh + particle wisps)
     for (u32 pr = 0u; pr < snap.projectile_count; ++pr) {
         const auto& rp = snap.projectiles[pr];
-        if (rp.kind == 0u) continue;
+        if (rp.kind <= 1u) continue;
         const float g0 = sampler.height_m(rp.pos_prev[0], rp.pos_prev[2]);
         const float g1 = sampler.height_m(rp.pos_curr[0], rp.pos_curr[2]);
         float sx0 = 0.0f, sy0 = 0.0f, sx1 = 0.0f, sy1 = 0.0f;

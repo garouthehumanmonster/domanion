@@ -74,17 +74,20 @@ void main() {
         albedo = clamp(mix(vec3(luma_a), albedo, is_team_cloth ? 1.16 : 1.06), vec3(0.02), vec3(1.0));
     } else if (is_foliage) {
         float tree_h = fract(sin(dot(floor(v_inst_xz * 0.5), vec2(127.1, 311.7))) * 43758.5453);
-        float leaf_val = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 7.2, 0.48, 1.38);
+        float leaf_val = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 9.5, 0.65, 1.55);
         float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 1.4), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 target_leaf = vec3(0.11, 0.17, 0.032);
-        if (tree_h > 0.68) {
-            target_leaf = vec3(0.38, 0.21, 0.025);
-        } else if (tree_h > 0.46) {
-            target_leaf = vec3(0.32, 0.11, 0.022);
+        vec3 target_leaf = vec3(0.11, 0.19, 0.028);
+        float blend_w = 0.76;
+        if (tree_h > 0.66) {
+            target_leaf = vec3(0.62, 0.30, 0.018);
+            blend_w = 0.88;
+        } else if (tree_h > 0.42) {
+            target_leaf = vec3(0.54, 0.14, 0.015);
+            blend_w = 0.88;
         } else if (tree_h < 0.22) {
-            target_leaf = vec3(0.055, 0.125, 0.028);
+            target_leaf = vec3(0.048, 0.135, 0.024);
         }
-        albedo = clamp(mix(albedo, target_leaf * leaf_val * (0.92 + 0.18 * leaf_dap), 0.78), vec3(0.015), vec3(1.0));
+        albedo = clamp(mix(albedo, target_leaf * leaf_val * (0.90 + 0.20 * leaf_dap), blend_w), vec3(0.015), vec3(1.0));
     } else {
         albedo = clamp(mix(vec3(luma_a), albedo, 1.08), vec3(0.015), vec3(1.0));
     }

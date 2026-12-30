@@ -413,7 +413,7 @@ void draw_in_game_hud_chrome(HudRenderer& hud_gfx, const InGameHudContext& ctx) 
             gx_pill += 48.0f;
         }
         if (hud.selection().count > 1u) {
-            static constexpr const char* K_FORM_LBLS[4] = { "LINE", "WEDG", "BOX", "COL" };
+            static constexpr const char* K_FORM_LBLS[4] = { "LINE", "WEDGE", "BOX", "COL" };
             static constexpr FormationType K_FORMS[4] = {
                 FormationType::Line, FormationType::Wedge, FormationType::Box, FormationType::Column
             };

@@ -52,9 +52,11 @@ void main() {
 
     vec3 cam_right = vec3(u_view[0][0], u_view[1][0], u_view[2][0]);
     vec3 cam_up    = vec3(u_view[0][1], u_view[1][1], u_view[2][1]);
+    vec3 cam_dir   = vec3(u_view[0][2], u_view[1][2], u_view[2][2]);
 
     vec2 off = TRI_OFFSETS[corner] * size;
-    vec3 world_pos = p.pos_age.xyz + cam_right * off.x + cam_up * off.y;
+    // Slight camera-facing bias prevents RTS ground dust & chimney plumes clipping into roofs/slopes
+    vec3 world_pos = p.pos_age.xyz + cam_dir * min(0.25 * size, 0.85) + cam_right * off.x + cam_up * off.y;
 
     gl_Position = u_view_proj * vec4(world_pos, 1.0);
     v_uv = TRI_UVS[corner];

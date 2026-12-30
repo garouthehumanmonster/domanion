@@ -690,7 +690,7 @@ int main(int argc, char** argv) {
         if (!vfx_spawns.empty()) {
             (void)particles.emit_batch(vfx_spawns.data(), static_cast<u32>(vfx_spawns.size()));
         }
-        particles.simulate(static_cast<float>(frame_dt), CAM_NEAR, CAM_FAR, 1.5f, shader_lib,
+        particles.simulate(static_cast<float>(frame_dt), CAM_NEAR, CAM_FAR, 0.5f, shader_lib,
                            VFX_FLAG_SOFT_DEPTH | VFX_FLAG_OCEAN_FADE, 0.35f, 0.0f, time_sec);
         particles.draw(hdr_target.fbo(), width, height, hdr_target.depth_tex(), shader_lib);
         particles.end_frame();

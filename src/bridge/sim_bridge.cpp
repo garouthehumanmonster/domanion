@@ -772,18 +772,18 @@ u32 SimBridge::translate_events_to_vfx(
             case SimEventType::WeaponFired: {
                 const bool is_gun = (mag >= 1.6f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1] + (is_gun ? 0.0f : 0.35f), ev.pos[2], 0.0f, is_gun ? 0.4f : 0.65f, 0.0f, is_gun ? 0.18f : 0.95f,
-                    is_gun ? 3.2f : 0.68f, is_gun ? 2.1f : 0.58f, is_gun ? 0.6f : 0.44f, is_gun ? 0.90f : 0.78f,
-                    is_gun ? 0.5f * mag : 2.80f, is_gun ? 1.2f * mag : 5.60f,
+                    ev.pos[0], ev.pos[1] + (is_gun ? 0.0f : 0.85f), ev.pos[2], 0.0f, is_gun ? 0.4f : 0.85f, 0.0f, is_gun ? 0.18f : 1.05f,
+                    is_gun ? 3.2f : 0.78f, is_gun ? 2.1f : 0.68f, is_gun ? 0.6f : 0.50f, is_gun ? 0.90f : 0.76f,
+                    is_gun ? 0.5f * mag : 3.80f, is_gun ? 1.2f * mag : 7.80f,
                     0.0f, is_gun ? render::VFX_EFF_MUZZLE_FLASH : render::VFX_EFF_DUST_CLOUD, is_gun ? 1u : 0u, is_gun ? 1u : 0u);
                 break;
             }
             case SimEventType::HitImpact: {
                 const bool is_heavy = (mag >= 1.8f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1] + (is_heavy ? 0.2f : 0.40f), ev.pos[2], 0.0f, is_heavy ? 3.5f : 0.85f, 0.0f, is_heavy ? 0.45f : 1.15f,
-                    is_heavy ? 2.6f : 0.68f, is_heavy ? 1.7f : 0.58f, is_heavy ? 0.6f : 0.44f, is_heavy ? 0.85f : 0.85f,
-                    is_heavy ? 0.7f * mag : 3.20f, is_heavy ? 2.2f * mag : 6.40f,
+                    ev.pos[0], ev.pos[1] + (is_heavy ? 0.2f : 0.95f), ev.pos[2], 0.0f, is_heavy ? 3.5f : 1.05f, 0.0f, is_heavy ? 0.45f : 1.25f,
+                    is_heavy ? 2.6f : 0.80f, is_heavy ? 1.7f : 0.69f, is_heavy ? 0.6f : 0.52f, is_heavy ? 0.85f : 0.86f,
+                    is_heavy ? 0.7f * mag : 4.40f, is_heavy ? 2.2f * mag : 9.00f,
                     is_heavy ? -6.0f : 0.12f, is_heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, is_heavy ? 1u : 0u, 0u);
                 break;
             }
@@ -908,8 +908,8 @@ u32 SimBridge::emit_world_life_vfx(
                 }
             } else if (b.type_id == 0u || (b.type_id == 7u && (((bi + static_cast<u32>(snap.tick)) & 1u) == 0u))) {
                 out_spawns[written++] = render::make_particle_spawn(
-                    b.x + std::sin(phase * 0.3f) * 2.0f, 11.5f, b.z + std::cos(phase * 0.3f) * 2.0f,
-                    0.32f, 1.5f, 0.18f, 2.4f, 0.82f, 0.80f, 0.78f, 0.58f, 2.20f, 5.20f, 0.08f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
+                    b.x + std::sin(phase * 0.3f) * 2.0f, (b.type_id == 0u) ? 18.5f : 13.0f, b.z + std::cos(phase * 0.3f) * 2.0f,
+                    0.42f, 1.8f, 0.22f, 2.4f, 0.94f, 0.92f, 0.88f, 0.88f, 4.60f, 9.20f, 0.08f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
             }
         }
     }
@@ -928,7 +928,7 @@ u32 SimBridge::emit_world_life_vfx(
                    (arch == ARCHETYPE_CAVALRY || arch == ARCHETYPE_INFANTRY || arch == ARCHETYPE_MBT)) {
             out_spawns[written++] = render::make_particle_spawn(
                 inst.pos_curr[0] - std::sin(inst.yaw_curr) * 0.9f, 0.35f, inst.pos_curr[2] - std::cos(inst.yaw_curr) * 0.9f,
-                0.0f, 0.45f, 0.0f, 0.72f, 0.68f, 0.60f, 0.46f, 0.48f, 1.60f, 3.80f, 0.0f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
+                0.0f, 0.45f, 0.0f, 0.76f, 0.67f, 0.50f, 0.48f, 0.54f, 2.40f, 4.80f, 0.0f, render::VFX_EFF_DUST_CLOUD, 0u, 0u);
         }
     }
 

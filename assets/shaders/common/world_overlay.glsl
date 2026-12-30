@@ -140,8 +140,8 @@ vec3 ovl_ground_decal(vec3 a, vec2 xz) {
                     * smoothstep(0.10, 0.26, brick.y) * smoothstep(0.10, 0.26, 1.0 - brick.y);
         float tone = fract(sin(dot(cell_id, vec2(127.1, 311.7))) * 43758.5453);
         float pebble = fract(sin(dot(floor(xz * 2.4), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 cobble = mix(vec3(0.28, 0.24, 0.19), vec3(0.49, 0.43, 0.33), tone) * (0.88 + 0.20 * bevel);
-        vec3 mortar = vec3(0.13, 0.10, 0.072);
+        vec3 cobble = mix(vec3(0.22, 0.24, 0.22), vec3(0.43, 0.44, 0.39), tone) * (0.90 + 0.18 * bevel);
+        vec3 mortar = vec3(0.080, 0.088, 0.082);
         vec3 paved  = mix(mortar, cobble, grout);
 
         // Warm ochre Mediterranean packed-earth apron & worn footpaths

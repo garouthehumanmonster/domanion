@@ -64,7 +64,7 @@ void main() {
         sprite_rgb = sprite.rgb;
     }
 
-    float life_fade = smoothstep(0.0, 0.1, v_life_t) * (1.0 - smoothstep(0.7, 1.0, v_life_t));
+    float life_fade = smoothstep(0.0, 0.02, v_life_t) * (1.0 - smoothstep(0.7, 1.0, v_life_t));
     if ((pflags & 1u) != 0u) {
         life_fade = 1.0;
     }

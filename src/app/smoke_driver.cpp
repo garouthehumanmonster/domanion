@@ -3,6 +3,7 @@
 #include "app/smoke_driver.hpp"
 #include "app/dev_tools.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -19,6 +20,25 @@ void step_sim_ticks(SmokeDriverContext& ctx, u32 ticks) {
     MatchTickOutput out{};
     for (u32 t = 0u; t < ticks; ++t) {
         ctx.world.step_match_tick(ctx.job_sys, cfg, out);
+        if (t + 4u >= ticks) {
+            for (u32 ei = 0u; ei < out.combat_stats.event_count; ++ei) {
+                const CombatEventRecord& ce = out.combat_stats.events[ei];
+                const float ex = bridge::fx32_to_f32(ce.pos.x);
+                const float ey = bridge::fx32_to_f32(ce.pos.y);
+                const float ez = bridge::fx32_to_f32(ce.pos.z);
+                bridge::SimEvent sev{};
+                sev.tick = ctx.world.state().current_tick;
+                sev.pos[0] = ex;
+                sev.pos[1] = ctx.sampler.height_m(ex, ez) + ey + 1.0f;
+                sev.pos[2] = ez;
+                sev.magnitude = std::clamp(static_cast<float>(ce.magnitude_m) * 0.25f, 0.75f, 6.0f);
+                sev.player_id = ce.player_id;
+                sev.type = (ce.kind == 0u) ? bridge::SimEventType::WeaponFired
+                         : (ce.kind == 2u) ? bridge::SimEventType::Explosion
+                                           : bridge::SimEventType::HitImpact;
+                ctx.sim_bridge.emit_event(sev);
+            }
+        }
     }
     ctx.sim_bridge.extract_and_publish(ctx.world.state(), &ctx.hud.selection(), ctx.world.compute_state_hash());
 }

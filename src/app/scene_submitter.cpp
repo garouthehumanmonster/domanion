@@ -403,10 +403,11 @@ void populate_scene_feed(
         const float dx = rp.pos_curr[0] - rp.pos_prev[0];
         const float dz = rp.pos_curr[2] - rp.pos_prev[2];
         const float yaw = (dx * dx + dz * dz > 1e-6f) ? std::atan2(dx, dz) : 0.0f;
+        const u8 owner_age = (rp.player_id < MAX_PLAYERS) ? snap.player_age[rp.player_id] : 0u;
         u32 pmodel = 65u; float pscale = 0.36f;
         if (rp.kind == 1u) { pmodel = 66u; pscale = 0.50f; }
         else if (rp.kind == 3u) { pmodel = 66u; pscale = 0.65f; }
-        else if (rp.kind == 2u || rp.kind == 4u || rp.kind == 5u) { pmodel = 68u; pscale = 0.95f; }
+        else if ((rp.kind == 2u && owner_age >= 6u) || rp.kind == 4u || rp.kind == 5u) { pmodel = 68u; pscale = 0.95f; }
         const float g0 = sampler.height_m(rp.pos_prev[0], rp.pos_prev[2]);
         const float g1 = sampler.height_m(rp.pos_curr[0], rp.pos_curr[2]);
         EntityInstance pi{};

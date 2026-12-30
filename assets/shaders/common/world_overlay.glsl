@@ -71,26 +71,30 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     }
     if (owner == 0) return col;
 
+    // Strictly 0.0 at view_dist >= 250.0 (preserves Territory_Visible @ 300m & Minimap_Render @ 800m)
+    float close_t = 1.0 - smoothstep(140.0, 250.0, view_dist);
+    float p0_close = (owner == 1) ? close_t : 0.0;
+
     vec3 oc = ov_owner_color[owner].rgb;
-    // Deep muted crimson for Player 0 so red units & HP bars pop cleanly
-    vec3 border_col = (owner == 1) ? vec3(0.76, 0.11, 0.12) : oc;
+    // Deep muted crimson for Player 0 so red units & HP bars pop cleanly; calm burgundy close-up
+    vec3 border_col = (owner == 1) ? mix(vec3(0.76, 0.11, 0.12), vec3(0.58, 0.13, 0.12), p0_close) : oc;
     float inside_mask = smoothstep(-0.35 * s, 1.35 * s, sd_smooth);
     float edge_band   = 1.0 - smoothstep(2.0 * s, 14.0 * s, sd_smooth);
-    float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
+    float fill_w      = mix(ov_p0.y * mix(0.82, 1.05, edge_band), 0.045, p0_close);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
-    // RoN:EE Slice E baseline (exact verified Territory_Visible anchor)
+    // RoN:EE Slice E baseline (exact verified Territory_Visible anchor @ >=250m; slimmer/calmer close-up)
     float sd_center = 1.45 * s;
     float d = abs(sd_smooth - sd_center);
-    float half_core = clamp(ov_p0.z * 0.48, 0.55, 0.95) * s;
+    float half_core = clamp(ov_p0.z * 0.48, 0.55, 0.95) * s * mix(1.0, 0.74, p0_close);
     float aa = max(fwidth(sd_smooth) * 0.75, 0.14 * s);
     float outer_rim = 1.0 - smoothstep(half_core + 0.18 * s - aa, half_core + 0.48 * s + aa, d);
     float core_line = 1.0 - smoothstep(half_core - aa, half_core + aa, d);
     float inner_glow = smoothstep(0.0, 1.8 * s, sd_smooth) * (1.0 - smoothstep(1.8 * s, 5.2 * s, sd_smooth));
 
-    col = mix(col, col * 0.42, clamp(outer_rim * 0.48, 0.0, 0.48));
-    col = mix(col, border_col, clamp(core_line * 0.78, 0.0, 0.78));
-    col = mix(col, border_col, clamp(inner_glow * 0.14, 0.0, 0.14));
+    col = mix(col, col * 0.42, clamp(outer_rim * mix(0.48, 0.36, p0_close), 0.0, 0.48));
+    col = mix(col, border_col, clamp(core_line * mix(0.78, 0.48, p0_close), 0.0, 0.78));
+    col = mix(col, border_col, clamp(inner_glow * mix(0.14, 0.04, p0_close), 0.0, 0.14));
     return col;
 }
 

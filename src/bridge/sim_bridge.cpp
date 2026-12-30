@@ -770,22 +770,21 @@ u32 SimBridge::translate_events_to_vfx(
                 break;
             }
             case SimEventType::WeaponFired: {
-                const bool gun = (mag > 1.25f);
+                const bool is_gun = (mag >= 1.6f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1], ev.pos[2], 0.0f, gun ? 0.4f : 0.7f, 0.0f, gun ? 0.18f : 0.34f,
-                    gun ? 3.2f : 0.74f, gun ? 2.1f : 0.68f, gun ? 0.6f : 0.54f, gun ? 1.0f : 0.30f,
-                    gun ? (0.5f * mag) : 0.28f, gun ? (1.2f * mag) : 0.75f,
-                    0.0f, gun ? render::VFX_EFF_MUZZLE_FLASH : render::VFX_EFF_SMOKE_PUFF, gun ? 1u : 0u, gun ? 1u : 0u);
+                    ev.pos[0], ev.pos[1] + (is_gun ? 0.0f : 0.35f), ev.pos[2], 0.0f, is_gun ? 0.4f : 0.65f, 0.0f, is_gun ? 0.18f : 0.95f,
+                    is_gun ? 3.2f : 0.66f, is_gun ? 2.1f : 0.56f, is_gun ? 0.6f : 0.42f, is_gun ? 0.90f : 0.38f,
+                    is_gun ? 0.5f * mag : 1.35f, is_gun ? 1.2f * mag : 3.10f,
+                    0.0f, is_gun ? render::VFX_EFF_MUZZLE_FLASH : render::VFX_EFF_DUST_CLOUD, is_gun ? 1u : 0u, is_gun ? 1u : 0u);
                 break;
             }
             case SimEventType::HitImpact: {
-                const bool heavy = (mag > 1.25f);
+                const bool is_heavy = (mag >= 1.8f);
                 out_spawns[written++] = render::make_particle_spawn(
-                    ev.pos[0], ev.pos[1] + 0.45f, ev.pos[2], 0.0f, heavy ? 4.2f : 1.9f, 0.0f,
-                    heavy ? 0.32f : 0.95f,
-                    heavy ? 2.8f : 0.68f, heavy ? 2.0f : 0.60f, heavy ? 0.75f : 0.46f, heavy ? 0.90f : 0.68f,
-                    heavy ? (0.35f * mag) : 1.35f, heavy ? (0.85f * mag) : 3.80f,
-                    heavy ? -9.8f : 0.35f, heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, heavy ? 1u : 0u, 0u);
+                    ev.pos[0], ev.pos[1] + (is_heavy ? 0.2f : 0.40f), ev.pos[2], 0.0f, is_heavy ? 3.5f : 0.85f, 0.0f, is_heavy ? 0.45f : 1.15f,
+                    is_heavy ? 2.6f : 0.66f, is_heavy ? 1.7f : 0.56f, is_heavy ? 0.6f : 0.42f, is_heavy ? 0.85f : 0.46f,
+                    is_heavy ? 0.7f * mag : 1.60f, is_heavy ? 2.2f * mag : 3.90f,
+                    is_heavy ? -6.0f : 0.12f, is_heavy ? render::VFX_EFF_SPARK_BURST : render::VFX_EFF_DUST_CLOUD, is_heavy ? 1u : 0u, 0u);
                 break;
             }
             case SimEventType::CraterCreated: {
@@ -837,8 +836,10 @@ u32 SimBridge::emit_projectile_tracers(
     for (u32 i = 0u; i < n && written < max_out; ++i) {
         const RenderProjectile& rp = snap.projectiles[i];
         const auto kind = static_cast<ProjectileKind>(rp.kind);
-        if (kind == ProjectileKind::NuclearIcbm || kind == ProjectileKind::CruiseMissile ||
-            kind == ProjectileKind::Atgm) {
+        const u8 owner_age = (rp.player_id < MAX_PLAYERS) ? snap.player_age[rp.player_id] : 0u;
+        const bool is_modern_missile = (kind == ProjectileKind::NuclearIcbm || kind == ProjectileKind::CruiseMissile ||
+            (kind == ProjectileKind::Atgm && owner_age >= 6u));
+        if (is_modern_missile) {
             // Rocket/missile bright exhaust + white contrail
             out_spawns[written++] = render::make_particle_spawn(
                 rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2],
@@ -859,7 +860,7 @@ u32 SimBridge::emit_projectile_tracers(
         } else {
             const float dx = rp.pos_curr[0] - rp.pos_prev[0], dz = rp.pos_curr[2] - rp.pos_prev[2];
             if (rp.pos_curr[1] < 1.0f || dx * dx + dz * dz < 0.04f) continue;
-            const bool is_shell = (kind != ProjectileKind::Bullet);
+            const bool is_shell = (kind == ProjectileKind::TankShell || kind == ProjectileKind::Artillery);
             out_spawns[written++] = render::make_particle_spawn(
                 rp.pos_curr[0], rp.pos_curr[1], rp.pos_curr[2], 0.0f, is_shell ? 0.18f : 0.01f, 0.0f, is_shell ? 0.06f : 0.02f,
                 is_shell ? 0.52f : 0.32f, is_shell ? 0.48f : 0.28f, is_shell ? 0.42f : 0.22f,
@@ -908,7 +909,7 @@ u32 SimBridge::emit_world_life_vfx(
             } else if ((b.type_id == 0u || b.type_id == 7u) && (((bi + static_cast<u32>(snap.tick)) & 3u) == 0u)) {
                 out_spawns[written++] = render::make_particle_spawn(
                     b.x + std::sin(phase * 0.3f) * 2.0f, 11.5f, b.z + std::cos(phase * 0.3f) * 2.0f,
-                    0.32f, 1.5f, 0.18f, 2.4f, 0.78f, 0.78f, 0.80f, 0.22f, 0.85f, 2.6f, 0.08f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
+                    0.32f, 1.5f, 0.18f, 2.4f, 0.78f, 0.78f, 0.80f, 0.28f, 0.85f, 3.2f, 0.08f, render::VFX_EFF_SMOKE_LOOP, 0u, 0u);
             }
         }
     }

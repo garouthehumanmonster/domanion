@@ -230,7 +230,7 @@ def make_projectile(id_str: str, target_dim: float) -> Model:
         length = s * 0.90
         r = 0.013
         parts.append(P(cylinder, r, r, length * 0.84, part=p_main, at=(-length * 0.05, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="bark", keep=True, name="shaft"))
-        parts.append(P(cylinder, r * 1.35, 0.0, length * 0.14, part=p_main, at=(length * 0.41, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="steel_worn", keep=True, name="tip"))
+        parts.append(P(cylinder, r * 1.35, 0.0, length * 0.14, part=p_main, at=(length * 0.41, 0.0, 0.0), rot=(0.0, 0.0, -90.0), trim="bark", keep=True, name="tip"))
         parts.append(P(box, length * 0.14, 0.044, 0.005, part=p_main, at=(-length * 0.39, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin1"))
         parts.append(P(box, length * 0.14, 0.005, 0.044, part=p_main, at=(-length * 0.39, 0.0, 0.0), trim="cloth_dark", keep=True, name="fin2"))
 

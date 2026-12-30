@@ -24,6 +24,7 @@ layout(location = 3) flat in uint v_owner;
 layout(location = 4) flat in uint v_flags;
 layout(location = 5) flat in uint v_tint_class;
 layout(location = 6) in float v_local_y;
+layout(location = 7) flat in vec2 v_inst_xz;
 
 layout(location = 0) out vec4 out_color;
 
@@ -65,22 +66,25 @@ void main() {
         } else {
             albedo = mix(albedo, max(albedo, vec3(0.28, 0.27, 0.25)), 0.24);
         }
+        if (trim_cell == 20) {
+            float tile_var = fract(sin(dot(floor(v_world_pos.xz * 1.35), vec2(91.7, 217.3))) * 43758.5453);
+            vec3 tile_tint = mix(vec3(0.86, 0.78, 0.72), vec3(1.14, 1.06, 0.92), tile_var);
+            albedo *= tile_tint;
+        }
         albedo = clamp(mix(vec3(luma_a), albedo, is_team_cloth ? 1.16 : 1.06), vec3(0.02), vec3(1.0));
     } else if (is_foliage) {
-        albedo = mix(albedo, vec3(0.22, 0.31, 0.075), 0.34);
-        vec2 tree_cell = floor(v_world_pos.xz * 0.16);
-        float tree_h = fract(sin(dot(tree_cell, vec2(127.1, 311.7))) * 43758.5453);
-        float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 1.1), vec2(269.5, 183.3))) * 43758.5453);
-        vec3 canopy_tint = vec3(1.04, 1.02, 0.82);
-        if (tree_h > 0.72) {
-            canopy_tint = vec3(1.48, 0.96, 0.34);
-        } else if (tree_h > 0.50) {
-            canopy_tint = vec3(1.32, 0.76, 0.36);
-        } else if (tree_h < 0.24) {
-            canopy_tint = vec3(0.84, 0.96, 0.74);
+        float tree_h = fract(sin(dot(floor(v_inst_xz * 0.5), vec2(127.1, 311.7))) * 43758.5453);
+        float leaf_val = clamp(dot(albedo, vec3(0.299, 0.587, 0.114)) * 7.2, 0.48, 1.38);
+        float leaf_dap = fract(sin(dot(floor(v_world_pos.xz * 1.4), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 target_leaf = vec3(0.11, 0.17, 0.032);
+        if (tree_h > 0.68) {
+            target_leaf = vec3(0.38, 0.21, 0.025);
+        } else if (tree_h > 0.46) {
+            target_leaf = vec3(0.32, 0.11, 0.022);
+        } else if (tree_h < 0.22) {
+            target_leaf = vec3(0.055, 0.125, 0.028);
         }
-        albedo *= mix(canopy_tint, canopy_tint * 1.12, leaf_dap * 0.35);
-        albedo = clamp(mix(vec3(luma_a), albedo, 1.10), vec3(0.015), vec3(1.0));
+        albedo = clamp(mix(albedo, target_leaf * leaf_val * (0.92 + 0.18 * leaf_dap), 0.78), vec3(0.015), vec3(1.0));
     } else {
         albedo = clamp(mix(vec3(luma_a), albedo, 1.08), vec3(0.015), vec3(1.0));
     }
@@ -125,7 +129,7 @@ void main() {
     vec3 V = normalize(u_cam_pos.xyz - v_world_pos);
     vec3 sun_rgb = u_sun_color.rgb * u_sun_dir.w;
     // Balanced ground-contact AO (grounds bases cleanly without crushing shadow sides)
-    float base_ao = mix(0.64, 1.0, smoothstep(0.0, 1.8, max(v_local_y, 0.0)));
+    float base_ao = is_foliage ? 1.0 : mix(0.64, 1.0, smoothstep(0.0, 1.05, max(v_local_y, 0.0)));
     float cav_ao  = mix(0.84, 1.0, clamp(world_n.y * 0.5 + 0.5, 0.0, 1.0));
     float eff_ao  = ao * base_ao * cav_ao;
     vec3 color = pbr_shade(albedo, rough, metal, eff_ao, world_n, V, L, sun_rgb, vis, u_ambient_sky.rgb, u_ambient_ground.rgb, u_ambient_sky.w);

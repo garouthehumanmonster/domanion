@@ -169,6 +169,17 @@ bool smoke_driver_tick(SmokeDriverState& st, SmokeDriverContext& ctx) {
             st.initial_hp_sum = total_unit_hp_proxy(ctx.sim_bridge.front());
             st.initial_ent_count = ctx.sim_bridge.front().entity_count;
             step_sim_ticks(ctx, 80u);
+            {
+                const auto& csnap = ctx.sim_bridge.front();
+                ctx.hud.selection().clear();
+                for (u32 i = 0u; i < csnap.entity_count && ctx.hud.selection().count < 8u; ++i) {
+                    if (csnap.entities[i].owner() != 0u) continue;
+                    const u32 arch = csnap.entities[i].model();
+                    if (arch == ARCHETYPE_CITIZEN || arch >= ARCHETYPE_COUNT) continue;
+                    if ((csnap.entities[i].flags() & render::FLAG_NEUTRAL_PROP) != 0u) continue;
+                    ctx.hud.selection().add(csnap.entity_handles[i]);
+                }
+            }
             st.wait_frames = 2;
             break;
         }

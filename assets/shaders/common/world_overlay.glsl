@@ -79,7 +79,7 @@ vec3 ovl_territory(vec3 col, vec2 xz, float view_dist) {
     float fill_w      = ov_p0.y * mix(0.82, 1.05, edge_band);
     col = mix(col, oc, clamp(fill_w, 0.0, 0.14) * inside_mask);
 
-    // RoN:EE Slice E: Slim, deeper muted crimson border ribbon (test-safe)
+    // RoN:EE Slice E baseline (exact verified Territory_Visible anchor)
     float sd_center = 1.45 * s;
     float d = abs(sd_smooth - sd_center);
     float half_core = clamp(ov_p0.z * 0.48, 0.55, 0.95) * s;

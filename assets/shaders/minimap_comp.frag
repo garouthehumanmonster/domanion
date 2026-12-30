@@ -25,10 +25,22 @@ void main() {
 
     vec3 col = texelFetch(u_minimap_base, coord, 0).rgb;
     col = ovl_territory(col, xz, 800.0);
-    int mm_owner = min(int(texelFetch(u_territory_owner, coord, 0).r * 255.0 + 0.5), 15);
-    if (ov_p0.x > 0.5 && mm_owner > 0) {
-        vec3 mm_oc = (mm_owner == 1) ? vec3(0.72, 0.10, 0.10) : ov_owner_color[mm_owner].rgb;
-        col = mix(col, mm_oc, 0.42);
+    if (ov_p0.x > 0.5) {
+        int mm_owner = min(int(texelFetch(u_territory_owner, coord, 0).r * 255.0 + 0.5), 15);
+        if (mm_owner > 0) {
+            vec3 mm_oc = (mm_owner == 1) ? vec3(0.86, 0.12, 0.12) : ov_owner_color[mm_owner].rgb;
+            float topo_l = dot(col, vec3(0.299, 0.587, 0.114));
+            vec3 relief = mix(col, vec3(topo_l), 0.72);
+            vec3 nation_fill = relief * mix(vec3(1.0), mm_oc * 1.45, 0.85) + mm_oc * 0.16;
+            col = mix(col, nation_fill, 0.72);
+            int nb_l = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(-1, 0), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+            int nb_r = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2( 1, 0), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+            int nb_d = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(0, -1), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+            int nb_u = min(int(texelFetch(u_territory_owner, clamp(coord + ivec2(0,  1), ivec2(0), ivec2(511)), 0).r * 255.0 + 0.5), 15);
+            if (nb_l != mm_owner || nb_r != mm_owner || nb_d != mm_owner || nb_u != mm_owner) {
+                col = mix(col * 0.35, mm_oc, 0.65);
+            }
+        }
     }
     if (mm_p.x > 0.5) {
         vec2 f = texture(u_fog, xz * ov_p2.y).rg;

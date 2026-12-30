@@ -247,6 +247,14 @@ void main() {
     albedo = mix(albedo, K_HUES[lod_idx], 0.85);
 #endif
 
+    if (v_world.y > 4.0 && v_world.y < 145.0 && slope_rock_w < 0.25) {
+        float mp = 0.5 + 0.5 * sin(v_world.x * 0.055 + cos(v_world.z * 0.048) * 1.9)
+                             * cos(v_world.z * 0.052 - sin(v_world.x * 0.044) * 1.7);
+        vec3 warm_meadow = vec3(1.07, 1.04, 0.88);
+        vec3 cool_clover = vec3(0.92, 0.99, 0.91);
+        albedo *= mix(cool_clover, warm_meadow, smoothstep(0.28, 0.74, mp));
+    }
+
 #if RON_OVERLAYS
     albedo = ovl_ground_decal(albedo, v_world.xz);
     albedo = ovl_crater_albedo(albedo, v_world.xz);

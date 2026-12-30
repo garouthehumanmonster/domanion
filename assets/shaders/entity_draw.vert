@@ -29,6 +29,7 @@ layout(location = 3) flat out uint v_owner;
 layout(location = 4) flat out uint v_flags;
 layout(location = 5) flat out uint v_tint_class;
 layout(location = 6) out float v_local_y;
+layout(location = 7) flat out vec2 v_inst_xz;
 
 vec3 decode_oct(vec2 e) {
     vec3 v = vec3(e.xy, 1.0 - abs(e.x) - abs(e.y));
@@ -56,6 +57,7 @@ void main() {
     // Interpolate transform
     float alpha = u_cam_alpha.w;
     vec3 pos = mix(inst.pos_yaw_prev.xyz, inst.pos_yaw_curr.xyz, alpha);
+    v_inst_xz = pos.xz;
     float yaw = lerp_yaw(inst.pos_yaw_prev.w, inst.pos_yaw_curr.w, alpha);
     float scale = inst.scale;
 

@@ -290,18 +290,16 @@ void draw_world_hud_markers(HudRenderer& hud_gfx, const InGameHudContext& ctx) {
         }
     }
 
-    // 7d-0. Slim Combat Projectile Motion Tracers
+    // 7d-0. Slim Combat Projectile Motion Tracers (heavy ordnance only; arrows use 3D mesh + particle wisps)
     for (u32 pr = 0u; pr < snap.projectile_count; ++pr) {
         const auto& rp = snap.projectiles[pr];
+        if (rp.kind == 0u) continue;
         const float g0 = sampler.height_m(rp.pos_prev[0], rp.pos_prev[2]);
         const float g1 = sampler.height_m(rp.pos_curr[0], rp.pos_curr[2]);
         float sx0 = 0.0f, sy0 = 0.0f, sx1 = 0.0f, sy1 = 0.0f;
         if (!project_world_to_screen(last_vp, rp.pos_prev[0], g0 + rp.pos_prev[1] + 1.5f, rp.pos_prev[2], win_w, win_h, sx0, sy0)) continue;
         if (!project_world_to_screen(last_vp, rp.pos_curr[0], g1 + rp.pos_curr[1] + 1.5f, rp.pos_curr[2], win_w, win_h, sx1, sy1)) continue;
-        const bool heavy = (rp.kind >= 1u);
-        const Vec4 tcol = heavy ? Vec4{1.0f, 0.58f, 0.22f, 0.86f} : Vec4{1.0f, 0.90f, 0.62f, 0.72f};
-        hud_gfx.line(sx0, sy0, sx1, sy1, heavy ? 2.2f : 1.5f, tcol);
-        hud_gfx.rect(sx1 - 1.5f, sy1 - 1.5f, 3.0f, 3.0f, Vec4{1.0f, 0.96f, 0.82f, 0.92f});
+        hud_gfx.line(sx0, sy0, sx1, sy1, 1.6f, Vec4{1.0f, 0.58f, 0.22f, 0.65f});
     }
 
     // 7d. Contracting ground-order ping (0.45s decay)
